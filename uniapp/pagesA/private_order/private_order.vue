@@ -1,9 +1,9 @@
 <template>
 	<view class="order-page">
-		<scroll-view class="tabs" scroll-x>
+		<view class="tabs">
 			<view class="tab" :class="{ active: activeStatus === item.value }" v-for="item in tabs" :key="String(item.value)"
-				@click="changeStatus(item.value)">{{ item.label }}</view>
-		</scroll-view>
+				:data-status="item.value" @click="changeStatus">{{ item.label }}</view>
+		</view>
 
 		<view class="list" v-if="list.length">
 			<view class="card" v-for="item in list" :key="item.orderNo" @click="openDetail(item)">
@@ -20,6 +20,9 @@
 					<view class="actions" v-if="Number(item.orderSource) !== 1 && Number(item.orderStatus) === 0">
 						<view class="btn ghost" @click.stop="confirmCancel(item)">取消订单</view>
 						<view class="btn primary" @click.stop="continuePay(item)">继续支付</view>
+					</view>
+					<view class="actions" v-else-if="Number(item.orderStatus) === 2 || Number(item.orderStatus) === 4">
+						<view class="btn ghost" @click.stop="openDetail(item)">查看详情</view>
 					</view>
 				</view>
 			</view>
@@ -59,7 +62,8 @@
 				loaded: false,
 				loading: false,
 				noMore: false,
-				paying: false
+				paying: false,
+				listRequestSeq: 0
 			}
 		},
 		onShow() {
@@ -72,13 +76,18 @@
 			if (!this.noMore) this.loadList(false);
 		},
 		methods: {
-			changeStatus(status) {
-				if (this.activeStatus === status) return;
+			changeStatus(event) {
+				const dataset = event && event.currentTarget ? event.currentTarget.dataset : null;
+				const rawStatus = dataset && dataset.status !== undefined ? dataset.status : '';
+				const status = rawStatus === '' ? '' : Number(rawStatus);
+				// 上一笔请求未结束时仍允许重新点击，避免标签变了但列表没有刷新。
+				if (this.activeStatus === status && !this.loading) return;
 				this.activeStatus = status;
 				this.loadList(true);
 			},
 			loadList(reset, done) {
-				if (this.loading) {
+				// 上拉翻页不重复请求；标签切换的 reset 请求允许发起，并用序号丢弃旧响应。
+				if (this.loading && !reset) {
 					done && done();
 					return;
 				}
@@ -86,10 +95,15 @@
 					this.page = 1;
 					this.noMore = false;
 				}
+				const requestSeq = ++this.listRequestSeq;
 				this.loading = true;
 				const params = { page: this.page, limit: this.limit };
 				if (this.activeStatus !== '') params.orderStatus = this.activeStatus;
 				getPrivateOrders(params).then((res) => {
+					if (requestSeq !== this.listRequestSeq) {
+						done && done();
+						return;
+					}
 					const data = res.data || {};
 					const rows = (data.list || []).map((item) => Object.assign({}, item, {
 						statusLabel: Number(item.orderSource) === 1 ? '赠送' : this.statusText(item.orderStatus),
@@ -103,6 +117,10 @@
 					this.loading = false;
 					done && done();
 				}).catch((e) => {
+					if (requestSeq !== this.listRequestSeq) {
+						done && done();
+						return;
+					}
 					this.loaded = true;
 					this.loading = false;
 					this.config.Toast((e && e.message) || '订单加载失败');
@@ -212,8 +230,9 @@
 <style lang="scss" scoped>
 	page { background: #F4F4F4; }
 	.order-page { min-height: 100vh; padding-bottom: 30rpx; background: #F4F4F4; }
-	.tabs { white-space: nowrap; padding: 20rpx 24rpx; background: #FFF; box-sizing: border-box; }
-	.tab { display: inline-flex; min-width: 112rpx; height: 60rpx; margin-right: 14rpx; padding: 0 20rpx; align-items: center; justify-content: center; border-radius: 30rpx; background: #F5F5F5; color: #777; font-size: 24rpx; box-sizing: border-box; }
+	.tabs { display: flex; width: 100%; padding: 20rpx 24rpx; background: #FFF; box-sizing: border-box; }
+	.tab { display: flex; flex: 1; min-width: 0; height: 60rpx; margin-right: 14rpx; padding: 0; align-items: center; justify-content: center; border-radius: 30rpx; background: #F5F5F5; color: #777; font-size: 24rpx; box-sizing: border-box; }
+	.tab:last-child { margin-right: 0; }
 	.tab.active { color: #FFF; background: #E15B00; font-weight: 700; }
 	.list { padding: 24rpx; }
 	.card { margin-bottom: 20rpx; padding: 26rpx; background: #FFF; border-radius: 18rpx; }
