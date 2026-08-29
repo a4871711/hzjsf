@@ -38,9 +38,10 @@
         LEFT JOIN card_order c ON c.orderNo = ipd.orderNo
         LEFT JOIN fit_card f ON f.fitCardId = c.cardId
         <where>
-            ipd.payType in (2,3,4,5,6,9,10,11,13)
+            <!-- 2=会员卡购买，13=自动续费；私教课、权益购买等其他业务在各自页面展示。 -->
+            ipd.payType in (2,13)
             <if test="cardNature!=null and cardNature!=''">
-                <!-- 关联不到 fit_card 的行(孤儿订单/非卡收支)按普通卡口径,保证普通卡+权益卡=全部 -->
+                <!-- 关联不到 fit_card 的历史购卡流水按普通卡口径，保证普通卡+权益卡=全部。 -->
                 AND IFNULL(f.cardNature, 0) = #{cardNature}
             </if>
             <if test="userName!=null and userName!=''">
@@ -118,9 +119,10 @@
         LEFT JOIN card_order c ON c.orderNo = ipd.orderNo
         LEFT JOIN fit_card f ON f.fitCardId = c.cardId
         <where>
-            ipd.payType in (2,3,4,5,6,9,10,11,13)
+            <!-- 与列表保持相同口径，避免分页总数包含非会员卡购买记录。 -->
+            ipd.payType in (2,13)
             <if test="cardNature!=null and cardNature!=''">
-                <!-- 关联不到 fit_card 的行(孤儿订单/非卡收支)按普通卡口径,保证普通卡+权益卡=全部 -->
+                <!-- 关联不到 fit_card 的历史购卡流水按普通卡口径，保证普通卡+权益卡=全部。 -->
                 AND IFNULL(f.cardNature, 0) = #{cardNature}
             </if>
             <if test="userName!=null and userName!=''">
