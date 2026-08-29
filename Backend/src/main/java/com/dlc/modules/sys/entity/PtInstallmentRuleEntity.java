@@ -19,6 +19,8 @@ public class PtInstallmentRuleEntity implements Serializable {
     private BigDecimal downPaymentAmount;
     private Integer installmentCount;
     private Integer installmentIntervalMonths;
+    /** 逐期配置 JSON：periodNo、durationDays、amount。 */
+    private String periodConfig;
     /** 逾期是否暂停预约：0否 1是 */
     private Integer overduePauseBooking;
     /** 状态：1启用 0停用 */
@@ -45,6 +47,9 @@ public class PtInstallmentRuleEntity implements Serializable {
 
     public Integer getInstallmentIntervalMonths() { return installmentIntervalMonths; }
     public void setInstallmentIntervalMonths(Integer installmentIntervalMonths) { this.installmentIntervalMonths = installmentIntervalMonths; }
+
+    public String getPeriodConfig() { return periodConfig; }
+    public void setPeriodConfig(String periodConfig) { this.periodConfig = periodConfig; }
 
     public Integer getOverduePauseBooking() { return overduePauseBooking; }
     public void setOverduePauseBooking(Integer overduePauseBooking) { this.overduePauseBooking = overduePauseBooking; }

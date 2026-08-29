@@ -64,6 +64,22 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
     }
 
     @Override
+    public void extendValidity(Long orderId, Integer durationDays) {
+        if (orderId == null || durationDays == null || durationDays <= 0) {
+            throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
+        }
+        // 回调侧已锁分期账单并完成幂等状态推进；这里按订单更新唯一权益记录。
+        if (ptMemberPrivateBenefitDao.extendValidityByOrderId(orderId, durationDays) == 0) {
+            PtMemberPrivateBenefitEntity benefit = ptMemberPrivateBenefitDao.selectByOrderId(orderId);
+            // 用户在发起支付到回调之间恰好用完全部课时，账单仍应正常入账，不能让微信反复重试。
+            if (benefit != null && Integer.valueOf(2).equals(benefit.getStatus())) {
+                return;
+            }
+            throw new RRException("未找到可续期的私教权益");
+        }
+    }
+
+    @Override
     public void freeze(Long benefitId, int n) {
         PtMemberPrivateBenefitEntity benefit = lockAndGet(benefitId, n);
         if (benefit.getStatus() == null || benefit.getStatus() != 1) {

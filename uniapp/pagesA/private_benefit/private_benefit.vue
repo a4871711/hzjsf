@@ -23,6 +23,29 @@
 				<view class="row"><text>权益编号</text><text>{{ item.benefitNo || '--' }}</text></view>
 				<view class="row"><text>有效期至</text><text>{{ item.expireAtText }}</text></view>
 				<view class="row"><text>上课规则</text><text>每日最多 {{ item.dailyLessonLimit || 1 }} 节，每节 {{ item.durationMinutes || 0 }} 分钟</text></view>
+				<view class="installment-box" v-if="item.installmentPlanId">
+					<view class="installment-head" @click="toggleInstallment(item)">
+						<view>
+							<text>课程分期记录</text>
+							<text class="installment-summary">已付 {{ paidPeriodCount(item) }}/{{ item.installmentCount || 0 }} 期</text>
+						</view>
+						<text>{{ item.installmentExpanded ? '收起' : '查看详情' }} ›</text>
+					</view>
+					<view v-if="item.installmentExpanded" class="installment-content">
+						<view v-if="item.installmentLoading" class="installment-loading">分期记录加载中...</view>
+						<view v-for="bill in item.installmentBills" :key="bill.id" class="installment-row">
+							<view class="installment-period">
+								<text>第{{ bill.periodNo }}期</text>
+								<text>{{ bill.durationDays || '--' }}天 · ¥{{ priceText(bill.dueAmount) }}</text>
+							</view>
+							<view class="installment-state" :class="installmentStatusClass(item, bill)">{{ installmentStatusText(item, bill) }}</view>
+							<view v-if="canPayInstallment(item, bill)" class="installment-pay"
+								:class="{ disabled: item.installmentPaying }" @click.stop="payInstallment(item, bill)">
+								{{ item.installmentPaying ? '支付中' : '立即支付' }}
+							</view>
+						</view>
+					</view>
+				</view>
 				<view class="foot" v-if="item.canBookFlag">
 					<view class="book-btn" @click="goBook(item)">立即预约</view>
 				</view>
@@ -38,7 +61,11 @@
 </template>
 
 <script>
-	import { getPrivateBenefits } from '@/api/private-training.js'
+	import {
+		getPrivateBenefits,
+		getPrivateInstallmentDetail,
+		payPrivateInstallmentBill
+	} from '@/api/private-training.js'
 
 	export default {
 		data() {
@@ -93,7 +120,12 @@
 						statusLabel: this.statusText(item),
 						statusClassName: this.statusClass(item),
 						canBookFlag: this.canBook(item),
-						expireAtText: this.expireText(item.expireAt)
+						expireAtText: this.expireText(item.expireAt),
+						installmentExpanded: false,
+						installmentLoading: false,
+						installmentPaying: false,
+						installmentPlan: null,
+						installmentBills: []
 					}));
 					this.total = Number(data.totalCount || 0);
 					this.list = reset ? rows : this.list.concat(rows);
@@ -108,6 +140,91 @@
 					this.config.Toast((e && e.message) || '权益加载失败');
 					done && done();
 				});
+			},
+			toggleInstallment(item) {
+				item.installmentExpanded = !item.installmentExpanded;
+				if (item.installmentExpanded && !item.installmentBills.length) this.loadInstallment(item);
+			},
+			loadInstallment(item) {
+				item.installmentLoading = true;
+				return getPrivateInstallmentDetail({ planId: item.installmentPlanId }).then((res) => {
+					const data = res.data || {};
+					item.installmentPlan = data.plan || {};
+					item.installmentBills = data.bills || [];
+					item.installmentCount = item.installmentPlan.installmentCount || item.installmentCount;
+					item.installmentCurrentPeriod = item.installmentPlan.currentPeriod || item.installmentCurrentPeriod;
+					item.installmentStatus = item.installmentPlan.status || item.installmentStatus;
+					item.installmentLoading = false;
+				}).catch((e) => {
+					item.installmentLoading = false;
+					this.config.Toast((e && e.message) || '分期记录加载失败');
+				});
+			},
+			paidPeriodCount(item) {
+				if (item.installmentBills && item.installmentBills.length) {
+					return item.installmentBills.filter((bill) => Number(bill.status) === 1).length;
+				}
+				if (Number(item.installmentStatus) === 2) return Number(item.installmentCount || 0);
+				return Math.max(1, Number(item.installmentCurrentPeriod || 1) - 1);
+			},
+			installmentStatusText(item, bill) {
+				if (Number(bill.status) === 1) return '已支付';
+				if (Number(bill.status) === 3) return '已关闭';
+				if (Number(bill.periodNo) === Number(item.installmentCurrentPeriod)) {
+					return Number(bill.status) === 2 ? '已逾期，待支付' : '待支付';
+				}
+				return '未开始';
+			},
+			installmentStatusClass(item, bill) {
+				if (Number(bill.status) === 1) return 'is-paid';
+				if (Number(bill.periodNo) === Number(item.installmentCurrentPeriod)) return 'is-current';
+				return 'is-waiting';
+			},
+			canPayInstallment(item, bill) {
+				return Number(item.status) !== 2 && Number(item.status) !== 4 &&
+					(Number(bill.status) === 0 || Number(bill.status) === 2) &&
+					Number(bill.periodNo) === Number(item.installmentCurrentPeriod);
+			},
+			payInstallment(item, bill) {
+				if (item.installmentPaying) return;
+				item.installmentPaying = true;
+				payPrivateInstallmentBill({ billId: bill.id }).then((res) => {
+					const data = res.data || {};
+					return this.requestWechatPay(data.payParams || {});
+				}).then(() => {
+					this.config.Toast('支付已提交，到账后自动延长有效期');
+					return this.delay(1200).then(() => this.loadInstallment(item));
+				}).catch((e) => {
+					const canceled = e && e.errMsg && e.errMsg.indexOf('cancel') !== -1;
+					this.config.Toast(canceled ? '支付已取消' : ((e && e.message) || '本期支付失败'));
+				}).then(() => {
+					item.installmentPaying = false;
+				});
+			},
+			requestWechatPay(params) {
+				return new Promise((resolve, reject) => {
+					if (!params || !params.timeStamp || !params.nonceStr || !params.package || !params.paySign) {
+						reject(new Error('微信支付参数不完整'));
+						return;
+					}
+					uni.requestPayment({
+						appId: params.appId,
+						timeStamp: params.timeStamp,
+						nonceStr: params.nonceStr,
+						package: params.package,
+						signType: params.signType,
+						paySign: params.paySign,
+						success: resolve,
+						fail: reject
+					});
+				});
+			},
+			delay(ms) {
+				return new Promise((resolve) => setTimeout(resolve, ms));
+			},
+			priceText(value) {
+				const n = Number(value || 0);
+				return isNaN(n) ? '0.00' : n.toFixed(2);
 			},
 			canBook(item) {
 				return Number(item.status) === 1 && Number(item.remainingLessons) > 0 && !this.isExpired(item.expireAt);
@@ -166,6 +283,22 @@
 	.lesson-box text:first-child { margin-bottom: 8rpx; color: #E15B00; font-size: 34rpx; font-weight: 900; }
 	.row { display: flex; min-height: 54rpx; align-items: center; color: #999; font-size: 22rpx; }
 	.row text:last-child { flex: 1; margin-left: 20rpx; color: #555; text-align: right; }
+	.installment-box { margin-top: 18rpx; border-top: 1rpx solid #EEE; }
+	.installment-head { display: flex; align-items: center; justify-content: space-between; padding: 22rpx 0 8rpx; color: #333; font-size: 24rpx; font-weight: 700; }
+	.installment-head > text { color: #E15B00; font-size: 22rpx; font-weight: 500; }
+	.installment-summary { margin-left: 14rpx; color: #999; font-size: 21rpx; font-weight: 500; }
+	.installment-content { margin-top: 12rpx; padding: 4rpx 20rpx; background: #FAFAFA; border-radius: 14rpx; }
+	.installment-loading { padding: 24rpx 0; color: #999; text-align: center; font-size: 22rpx; }
+	.installment-row { display: flex; min-height: 88rpx; align-items: center; border-bottom: 1rpx solid #EEE; }
+	.installment-row:last-child { border-bottom: 0; }
+	.installment-period { flex: 1; display: flex; flex-direction: column; color: #333; font-size: 24rpx; font-weight: 700; }
+	.installment-period text:last-child { margin-top: 6rpx; color: #999; font-size: 20rpx; font-weight: 400; }
+	.installment-state { margin-left: 12rpx; font-size: 21rpx; }
+	.installment-state.is-paid { color: #2FA65A; }
+	.installment-state.is-current { color: #E15B00; }
+	.installment-state.is-waiting { color: #AAA; }
+	.installment-pay { margin-left: 14rpx; padding: 10rpx 18rpx; color: #FFF; background: #E15B00; border-radius: 25rpx; font-size: 21rpx; }
+	.installment-pay.disabled { opacity: .55; }
 	.foot { display: flex; margin-top: 20rpx; padding-top: 20rpx; justify-content: flex-end; border-top: 1rpx solid #EEE; }
 	.book-btn { display: flex; height: 64rpx; padding: 0 30rpx; align-items: center; justify-content: center; color: #FFF; background: #E15B00; border-radius: 34rpx; font-size: 25rpx; font-weight: 700; }
 	.empty { min-height: 560rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #999; font-size: 26rpx; }

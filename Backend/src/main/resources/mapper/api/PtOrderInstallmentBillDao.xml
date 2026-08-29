@@ -7,7 +7,7 @@
 <mapper namespace="com.dlc.modules.api.dao.PtOrderInstallmentBillDao">
 
     <sql id="Base_Column_List">
-        id, plan_id, period_no, due_amount, paid_amount, due_date, paid_time,
+        id, plan_id, period_no, due_amount, duration_days, paid_amount, due_date, paid_time,
         status, created_at, updated_at, pay_order_no
     </sql>
 
@@ -15,9 +15,9 @@
     <insert id="insertOnDuplicate" parameterType="com.dlc.modules.api.entity.PtOrderInstallmentBillEntity"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO pt_order_installment_bill
-            (plan_id, period_no, due_amount, paid_amount, due_date, paid_time, status, pay_order_no)
+            (plan_id, period_no, due_amount, duration_days, paid_amount, due_date, paid_time, status, pay_order_no)
         VALUES
-            (#{planId}, #{periodNo}, #{dueAmount}, #{paidAmount}, #{dueDate}, #{paidTime}, #{status}, #{payOrderNo})
+            (#{planId}, #{periodNo}, #{dueAmount}, #{durationDays}, #{paidAmount}, #{dueDate}, #{paidTime}, #{status}, #{payOrderNo})
         ON DUPLICATE KEY UPDATE plan_id = plan_id
     </insert>
 

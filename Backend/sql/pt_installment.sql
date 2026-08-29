@@ -32,6 +32,7 @@ CREATE TABLE `pt_order_installment_bill` (
   `plan_id` BIGINT UNSIGNED NOT NULL COMMENT '分期计划ID',
   `period_no` INT NOT NULL COMMENT '期数',
   `due_amount` DECIMAL(10,2) NOT NULL COMMENT '应付金额',
+  `duration_days` INT DEFAULT NULL COMMENT '本期支付后增加的权益有效天数快照',
   `paid_amount` DECIMAL(10,2) NOT NULL DEFAULT 0.00 COMMENT '实付金额',
   `due_date` DATE NOT NULL COMMENT '应付日期',
   `paid_time` DATETIME DEFAULT NULL COMMENT '支付时间',
@@ -45,4 +46,3 @@ CREATE TABLE `pt_order_installment_bill` (
   KEY `idx_pt_order_installment_bill_due_date` (`due_date`),
   UNIQUE KEY `uk_pt_order_installment_bill_pay_order_no` (`pay_order_no`) -- 【补充】
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='私教订单分期账单表';
-

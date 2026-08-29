@@ -131,6 +131,7 @@ CREATE TABLE `pt_installment_rule` (
   `down_payment_amount` DECIMAL(10,2) DEFAULT NULL COMMENT '首付金额',
   `installment_count` INT DEFAULT NULL COMMENT '分期期数',
   `installment_interval_months` INT DEFAULT NULL COMMENT '每期间隔月数',
+  `period_config` TEXT DEFAULT NULL COMMENT '逐期配置JSON：periodNo、durationDays、amount',
   `overdue_pause_booking` TINYINT NOT NULL DEFAULT 1 COMMENT '逾期是否暂停预约：0否 1是',
   `status` TINYINT NOT NULL DEFAULT 1 COMMENT '状态：1启用 0停用',
   `created_by` BIGINT UNSIGNED DEFAULT NULL COMMENT '创建人ID',

@@ -21,6 +21,8 @@ public class PtOrderInstallmentBillEntity implements Serializable {
     private Integer periodNo;
     /** 本期应付 */
     private BigDecimal dueAmount;
+    /** 本期支付成功后增加的权益有效天数，下单时从商品规则快照。 */
+    private Integer durationDays;
     /** 本期实付(支付成功置=due_amount) */
     private BigDecimal paidAmount;
     /** 应付日期(按 installment_interval_months 推算) */
@@ -45,6 +47,9 @@ public class PtOrderInstallmentBillEntity implements Serializable {
 
     public BigDecimal getDueAmount() { return dueAmount; }
     public void setDueAmount(BigDecimal dueAmount) { this.dueAmount = dueAmount; }
+
+    public Integer getDurationDays() { return durationDays; }
+    public void setDurationDays(Integer durationDays) { this.durationDays = durationDays; }
 
     public BigDecimal getPaidAmount() { return paidAmount; }
     public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }

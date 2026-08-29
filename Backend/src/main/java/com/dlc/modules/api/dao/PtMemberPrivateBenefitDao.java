@@ -35,6 +35,9 @@ public interface PtMemberPrivateBenefitDao {
     /** 新建权益(回填自增 id;benefit_no 撞唯一键由调用方重试) */
     int save(PtMemberPrivateBenefitEntity entity);
 
+    /** 分期续期：延长到期日；已过期但仍有剩余课时的权益恢复为生效中。 */
+    int extendValidityByOrderId(@Param("orderId") Long orderId, @Param("durationDays") Integer durationDays);
+
     /** 冻结:remaining-=n,frozen+=n;条件 status=1 且 remaining>=n */
     int freezeLessons(@Param("id") Long id, @Param("n") int n);
 

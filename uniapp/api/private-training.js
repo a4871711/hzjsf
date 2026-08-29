@@ -67,6 +67,15 @@ export function getPrivateBenefits(params = {}) {
 	return post('/privateOrder/myBenefits', params, true);
 }
 
+// 私教课程按期续费：查看各期记录、主动支付当前期。
+export function getPrivateInstallmentDetail(params = {}) {
+	return post('/ptInstallment/detail', params, true);
+}
+
+export function payPrivateInstallmentBill(params = {}) {
+	return post('/ptInstallment/payBill', params, true);
+}
+
 // 私教营销券（与旧 coupon 体系分开）
 export function getUsablePrivateCoupons(params = {}) {
 	return post('/mkCoupon/usableForOrder', params, true);

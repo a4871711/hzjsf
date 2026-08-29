@@ -8,10 +8,10 @@
 
     <insert id="save" parameterType="com.dlc.modules.sys.entity.PtInstallmentRuleEntity" useGeneratedKeys="true" keyProperty="id">
         insert into pt_installment_rule
-        (`product_id`, `is_enabled`, `down_payment_amount`, `installment_count`, `installment_interval_months`,
+        (`product_id`, `is_enabled`, `down_payment_amount`, `installment_count`, `installment_interval_months`, `period_config`,
          `overdue_pause_booking`, `status`, `created_by`, `created_at`, `updated_by`, `updated_at`)
         values
-        (#{productId}, #{isEnabled}, #{downPaymentAmount}, #{installmentCount}, #{installmentIntervalMonths},
+        (#{productId}, #{isEnabled}, #{downPaymentAmount}, #{installmentCount}, #{installmentIntervalMonths}, #{periodConfig},
          #{overduePauseBooking}, #{status}, #{createdBy}, #{createdAt}, #{updatedBy}, #{updatedAt})
     </insert>
 
@@ -22,6 +22,7 @@
             <if test="downPaymentAmount != null">`down_payment_amount` = #{downPaymentAmount},</if>
             <if test="installmentCount != null">`installment_count` = #{installmentCount},</if>
             <if test="installmentIntervalMonths != null">`installment_interval_months` = #{installmentIntervalMonths},</if>
+            <if test="periodConfig != null">`period_config` = #{periodConfig},</if>
             <if test="overduePauseBooking != null">`overdue_pause_booking` = #{overduePauseBooking},</if>
             <if test="status != null">`status` = #{status},</if>
             <if test="updatedBy != null">`updated_by` = #{updatedBy},</if>

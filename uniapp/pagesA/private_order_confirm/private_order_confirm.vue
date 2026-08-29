@@ -79,12 +79,20 @@
 			<view class="payment-row no-border" :class="{ disabled: !installmentAvailable }" @click="selectPayMethod(4)">
 				<view class="pay-icon installment">期</view>
 				<view class="pay-copy">
-					<view>分期付款
-						<text v-if="installmentAvailable">首付 ¥{{ priceText(quote.installmentDownPaymentAmount) }} · 共 {{ quote.installmentCount }} 期</text>
+					<view>分期购买
+						<text v-if="installmentAvailable">第1期 ¥{{ priceText(quote.installmentDownPaymentAmount) }} · 共 {{ quote.installmentCount }} 期</text>
 						<text v-else>该商品不可分期</text>
 					</view>
 				</view>
 				<view class="radio" :class="{ checked: payMethod === 4 }"><text v-if="payMethod === 4">✓</text></view>
+			</view>
+			<view class="installment-preview" v-if="installmentAvailable && quote.installmentPeriods && quote.installmentPeriods.length">
+				<view v-for="period in quote.installmentPeriods" :key="period.periodNo">
+					<text>第{{ period.periodNo }}期</text>
+					<text>{{ period.durationDays }}天</text>
+					<text>¥{{ priceText(period.amount) }}</text>
+				</view>
+				<text class="installment-note">后续每期由您主动支付，不会自动扣款</text>
 			</view>
 		</view>
 
@@ -95,7 +103,7 @@
 
 		<view class="bottom-bar">
 			<view class="bottom-amount">
-				<text>{{ payMethod === 4 ? '本次首付' : '应付' }}</text>
+				<text>{{ payMethod === 4 ? '本次第1期' : '应付' }}</text>
 				<view>¥{{ priceText(currentPaymentAmount) }}</view>
 			</view>
 			<view class="submit-btn" :class="{ disabled: submitting || !canSubmit }" @click="submitOrder">
@@ -477,6 +485,12 @@
 	.pay-icon.installment { background: #8b60ec; }
 	.pay-copy { flex: 1; margin-left: 22rpx; font-size: 29rpx; font-weight: 700; }
 	.pay-copy text { margin-left: 12rpx; color: #a2a4ad; font-size: 22rpx; font-weight: 500; }
+	.installment-preview { margin: 0 24rpx 22rpx; padding: 16rpx 20rpx; background: #F7F4FF; border-radius: 14rpx; }
+	.installment-preview > view { display: flex; min-height: 48rpx; align-items: center; color: #666; font-size: 22rpx; }
+	.installment-preview > view text:first-child { width: 120rpx; color: #513a89; font-weight: 700; }
+	.installment-preview > view text:nth-child(2) { flex: 1; }
+	.installment-preview > view text:last-child { color: #513a89; font-weight: 700; }
+	.installment-note { display: block; margin-top: 8rpx; color: #999; font-size: 20rpx; }
 	.radio { width: 38rpx; height: 38rpx; border: 4rpx solid #d3d5dc; border-radius: 50%; box-sizing: border-box; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 22rpx; }
 	.radio.checked { border-color: #ff5418; background: #ff5418; }
 	.no-border { border-bottom: 0; }

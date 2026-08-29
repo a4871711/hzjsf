@@ -1,5 +1,7 @@
 package com.dlc.modules.api.service.impl;
 
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.dlc.common.exception.RRException;
 import com.dlc.common.utils.CodeAndMsg;
 import com.dlc.common.utils.ConfigConstant;
@@ -38,7 +40,9 @@ import org.springframework.stereotype.Service;
 import javax.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Date;
@@ -845,6 +849,26 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         }
         PtInstallmentRuleEntity rule = ptInstallmentRuleApiDao.selectByProductId(product.getId());
         BigDecimal total = scale(totalAmount);
+        boolean hasStagedConfig = rule != null && rule.getPeriodConfig() != null
+                && !rule.getPeriodConfig().trim().isEmpty();
+        List<Map<String, Object>> periods = readInstallmentPeriods(rule);
+        if (hasStagedConfig) {
+            BigDecimal sum = BigDecimal.ZERO.setScale(2);
+            for (Map<String, Object> period : periods) {
+                sum = sum.add((BigDecimal) period.get("amount"));
+            }
+            if (rule == null || !Integer.valueOf(1).equals(rule.getIsEnabled())
+                    || !Integer.valueOf(1).equals(rule.getStatus())
+                    || periods.size() < 2 || sum.compareTo(total) != 0) {
+                return result;
+            }
+            BigDecimal firstAmount = (BigDecimal) periods.get(0).get("amount");
+            result.put("installmentAvailable", true);
+            result.put("installmentDownPaymentAmount", firstAmount);
+            result.put("installmentCount", periods.size());
+            result.put("installmentPeriods", periods);
+            return result;
+        }
         BigDecimal down = rule == null ? BigDecimal.ZERO : scale(rule.getDownPaymentAmount());
         if (rule == null || !Integer.valueOf(1).equals(rule.getIsEnabled())
                 || !Integer.valueOf(1).equals(rule.getStatus())
@@ -858,6 +882,33 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         result.put("installmentCount", rule.getInstallmentCount());
         result.put("installmentIntervalMonths", rule.getInstallmentIntervalMonths());
         return result;
+    }
+
+    /** 解析新版逐期配置；任何一行不完整都视为配置不可用，避免前端展示无法落单的分期方案。 */
+    private List<Map<String, Object>> readInstallmentPeriods(PtInstallmentRuleEntity rule) {
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        if (rule == null || rule.getPeriodConfig() == null || rule.getPeriodConfig().trim().isEmpty()) {
+            return result;
+        }
+        try {
+            JSONArray array = JSON.parseArray(rule.getPeriodConfig());
+            for (int i = 0; i < array.size(); i++) {
+                Integer durationDays = array.getJSONObject(i).getInteger("durationDays");
+                BigDecimal amount = array.getJSONObject(i).getBigDecimal("amount");
+                if (durationDays == null || durationDays <= 0 || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    return new ArrayList<Map<String, Object>>();
+                }
+                Map<String, Object> period = new LinkedHashMap<String, Object>();
+                period.put("periodNo", i + 1);
+                period.put("durationDays", durationDays);
+                period.put("amount", scale(amount));
+                result.add(period);
+            }
+            return result;
+        } catch (Exception ex) {
+            log.warn("私教商品逐期分期配置解析失败 productId={}", rule.getProductId(), ex);
+            return new ArrayList<Map<String, Object>>();
+        }
     }
 
     /** 历史待支付订单继续支付时按订单总额重新读取同一商品分期规则。 */

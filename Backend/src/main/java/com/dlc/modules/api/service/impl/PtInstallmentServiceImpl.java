@@ -1,22 +1,26 @@
 package com.dlc.modules.api.service.impl;
 
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
 import com.dlc.common.exception.RRException;
 import com.dlc.common.utils.CodeAndMsg;
 import com.dlc.common.utils.ConfigConstant;
 import com.dlc.common.utils.OrderNoGenerator;
 import com.dlc.common.utils.PageUtils;
 import com.dlc.modules.api.dao.PtInstallmentRuleApiDao;
+import com.dlc.modules.api.dao.PtMemberPrivateBenefitDao;
 import com.dlc.modules.api.dao.PtOrderInstallmentBillDao;
 import com.dlc.modules.api.dao.PtOrderInstallmentPlanDao;
 import com.dlc.modules.api.dao.PtPrivateOrderDao;
 import com.dlc.modules.api.entity.PtInstallmentRuleEntity;
+import com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity;
 import com.dlc.modules.api.entity.PtOrderInstallmentBillEntity;
 import com.dlc.modules.api.entity.PtOrderInstallmentPlanEntity;
 import com.dlc.modules.api.entity.PtPrivateOrderEntity;
 import com.dlc.modules.api.service.IncomePayDetailService;
 import com.dlc.modules.api.service.MemberPrivateBenefitService;
-import com.dlc.modules.api.service.PayService;
 import com.dlc.modules.api.service.PtInstallmentService;
+import com.dlc.modules.api.service.WxPayService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +35,6 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.SortedMap;
 
 /**
  * 私教订单分期账单执行 Service 实现(第20步资金域)。落在 api.service.impl,命中事务切面(REQUIRED)。
@@ -65,11 +68,13 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
     @Autowired
     private PtPrivateOrderDao ptPrivateOrderDao;
     @Autowired
+    private PtMemberPrivateBenefitDao ptMemberPrivateBenefitDao;
+    @Autowired
     private IncomePayDetailService incomePayDetailService;
     @Autowired
     private MemberPrivateBenefitService memberPrivateBenefitService;
     @Autowired
-    private PayService payService;
+    private WxPayService wxPayService;
 
     /* ==================== 5.2 计划与账单生成(首付到账后,下单事务内) ==================== */
 
@@ -92,13 +97,18 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
         }
 
         BigDecimal total = scale(order.getPayableAmount());
-        BigDecimal down = scale(rule.getDownPaymentAmount());
-        int cnt = rule.getInstallmentCount();
+        List<Map<String, Object>> stagedPeriods = readInstallmentPeriods(rule);
+        boolean staged = !stagedPeriods.isEmpty();
+        BigDecimal down = staged ? (BigDecimal) stagedPeriods.get(0).get("amount") : scale(rule.getDownPaymentAmount());
+        int cnt = staged ? stagedPeriods.size() : rule.getInstallmentCount();
         int intervalMonths = rule.getInstallmentIntervalMonths() == null ? 1 : rule.getInstallmentIntervalMonths();
         BigDecimal firstPaid = scale(paidAmount);
+        if (staged && sumPeriodAmounts(stagedPeriods).compareTo(total) != 0) {
+            throw new RRException("分期各期金额合计与订单应付金额不一致,orderId=" + order.getId());
+        }
         if (down.compareTo(BigDecimal.ZERO) <= 0 || down.compareTo(total) >= 0
                 || firstPaid.compareTo(down) != 0) {
-            throw new RRException("分期首付金额与商品配置不一致,orderId=" + order.getId());
+            throw new RRException("分期第1期金额与商品配置不一致,orderId=" + order.getId());
         }
 
         // 1) 建计划(uk_order_id 兜底并发):首付即入账,已付=首付,当前期=2,激活时间=now,进行中
@@ -127,15 +137,23 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
         Long planId = plan.getId();
         Date today = truncateToDay(now);
 
-        // 2) 全量建账单(1..cnt),末期吸收尾差保证 Σdue=total;首付期直接落"已支付"(款已随主单到账)
+        // 2) 全量建账单。新版直接快照每期金额/有效天数；旧规则仍按原来的等额+月间隔生成。
         BigDecimal perRest = cnt > 1
                 ? scale((total.subtract(down)).divide(new BigDecimal(cnt - 1), 2, RoundingMode.HALF_UP))
                 : BigDecimal.ZERO;
         BigDecimal sumChk = down;
+        int accumulatedDays = 0;
         for (int p = 1; p <= cnt; p++) {
             BigDecimal due;
             Date dueDate;
-            if (p == 1) {
+            Integer durationDays = null;
+            if (staged) {
+                Map<String, Object> period = stagedPeriods.get(p - 1);
+                due = (BigDecimal) period.get("amount");
+                durationDays = (Integer) period.get("durationDays");
+                dueDate = addDays(today, accumulatedDays);
+                accumulatedDays += durationDays;
+            } else if (p == 1) {
                 due = down;
                 dueDate = today;
             } else if (p == cnt) {
@@ -150,6 +168,7 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
             bill.setPlanId(planId);
             bill.setPeriodNo(p);
             bill.setDueAmount(due);
+            bill.setDurationDays(durationDays);
             bill.setDueDate(dueDate);
             if (p == 1) {
                 // 首付期:款已到,直接已支付;pay_order_no=主单号(后缀 b)留痕,免与后续期"a"单撞唯一键
@@ -172,9 +191,10 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
             log.info("分期首付订单状态推进0行(可能已推进),orderId={}", order.getId());
         }
 
-        // 4) 首付激活权益(一次性激活全部课时,课时/有效期取订单快照);activate 内按 order_id 查重幂等
+        // 4) 新版首期只激活第1期天数；旧规则继续使用订单完整有效期，避免改变历史行为。
+        Integer firstDurationDays = staged ? (Integer) stagedPeriods.get(0).get("durationDays") : order.getValidityDays();
         memberPrivateBenefitService.activate(order.getId(), order.getMemberId(), order.getProductId(),
-                order.getStoreId(), order.getCoachId(), order.getLessonCount(), order.getValidityDays());
+                order.getStoreId(), order.getCoachId(), order.getLessonCount(), firstDurationDays);
 
         log.info("分期计划建立并首付激活 orderId={},planId={},total={},down={},cnt={}",
                 order.getId(), planId, total, down, cnt);
@@ -203,6 +223,9 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
             log.warn("分期首付回调:计划不存在 planId={}", bill.getPlanId());
             return;
         }
+        if (scale(amount).compareTo(scale(bill.getDueAmount())) != 0) {
+            throw new RRException("分期第1期回调金额与账单金额不一致");
+        }
         // 行锁订单(按计划冗余的 order_id 直接锁行)
         PtPrivateOrderEntity order = plan.getOrderId() == null ? null
                 : ptPrivateOrderDao.selectByIdForUpdate(plan.getOrderId());
@@ -222,8 +245,9 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
         // 订单转部分支付 + 激活权益
         if (order != null) {
             ptPrivateOrderDao.markInstallmentPartPaid(order.getId(), scale(amount));
+            Integer firstDurationDays = bill.getDurationDays() == null ? order.getValidityDays() : bill.getDurationDays();
             memberPrivateBenefitService.activate(order.getId(), order.getMemberId(), order.getProductId(),
-                    order.getStoreId(), order.getCoachId(), order.getLessonCount(), order.getValidityDays());
+                    order.getStoreId(), order.getCoachId(), order.getLessonCount(), firstDurationDays);
         }
         log.info("分期首付独立回调入账并激活 orderNo={},planId={}", downOrderNo, plan.getId());
     }
@@ -250,6 +274,9 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
             log.warn("分期后续期回调:计划不存在 planId={}", bill.getPlanId());
             return;
         }
+        if (scale(amount).compareTo(scale(bill.getDueAmount())) != 0) {
+            throw new RRException("分期回调金额与账单金额不一致");
+        }
         // 记账(真实收款)
         incomePayDetailService.saveIncomePayDetail(payOrderNo, transactionId, scale(amount), payType);
         // 账单入账(逾期 2→已支付 1 也允许;带 status IN(0,2) 条件幂等)
@@ -257,6 +284,10 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
         if (paidRows == 0) {
             log.info("分期后续期回调:账单入账0行(并发已处理),orderNo={}", payOrderNo);
             return;
+        }
+        // 新版账单支付成功即购买本期权益期限；旧账单 duration_days 为空，不重复延长历史权益。
+        if (bill.getDurationDays() != null && bill.getDurationDays() > 0 && plan.getOrderId() != null) {
+            memberPrivateBenefitService.extendValidity(plan.getOrderId(), bill.getDurationDays());
         }
         // 计划状态机
         BigDecimal newPaid = scale(nz(plan.getPaidAmount()).add(scale(amount)));
@@ -288,8 +319,8 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
     /* ==================== 4.4 会员付某期 ==================== */
 
     @Override
-    public Map<String, Object> payBill(Long userId, Long billId, HttpServletRequest request) {
-        if (userId == null || billId == null) {
+    public Map<String, Object> payBill(Long userId, String openId, Long billId, HttpServletRequest request) {
+        if (userId == null || isBlank(openId) || billId == null) {
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
         }
         // 行锁账单:并发/重复发起串行化
@@ -302,6 +333,12 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
         if (thePlan == null || thePlan.getMemberId() == null || !thePlan.getMemberId().equals(userId)) {
             // 越权按不存在处理,不暴露他人账单
             throw new RRException(CodeAndMsg.ERROR_INSTALLMENT_BILL_NOT_EXIST);
+        }
+        PtMemberPrivateBenefitEntity benefit = thePlan.getOrderId() == null ? null
+                : ptMemberPrivateBenefitDao.selectByOrderId(thePlan.getOrderId());
+        if (benefit == null || Integer.valueOf(2).equals(benefit.getStatus())
+                || Integer.valueOf(4).equals(benefit.getStatus())) {
+            throw new RRException("该课程权益已结束，无需继续支付");
         }
         // 已支付/已关闭不可付
         if (bill.getStatus() != null && bill.getStatus() == BILL_PAID) {
@@ -321,8 +358,13 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
 
         BigDecimal due = scale(bill.getDueAmount());
         try {
-            // 复用现有微信统一下单(充值通道),notifyType=null 走 NOTIFY_WX_URL(/api/pay/wxNotify),后缀"a"分发到本 service
-            SortedMap<String, String> payParams = payService.wxRechargePay(due, payOrderNo, null);
+            // 用户点击后发起一次普通微信 JSAPI 支付；不签约、不调用自动扣款接口。
+            Map<String, Object> product = new HashMap<String, Object>();
+            product.put("orderNo", payOrderNo);
+            product.put("body", "私教课程第" + bill.getPeriodNo() + "期");
+            product.put("totalFee", due.toPlainString());
+            product.put("openId", openId);
+            Map<String, Object> payParams = wxPayService.doPay(product, request);
             if (payParams == null) {
                 throw new RRException(CodeAndMsg.ERROR_PAY_ERROR);
             }
@@ -403,6 +445,45 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
         return ptOrderInstallmentPlanDao.selectByIdForUpdate(planId);
     }
 
+    /** 商品规则解析为按期金额和权益天数；旧规则没有 period_config 时返回空集合走兼容逻辑。 */
+    private List<Map<String, Object>> readInstallmentPeriods(PtInstallmentRuleEntity rule) {
+        List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+        if (rule == null || isBlank(rule.getPeriodConfig())) {
+            return result;
+        }
+        try {
+            JSONArray array = JSON.parseArray(rule.getPeriodConfig());
+            for (int i = 0; i < array.size(); i++) {
+                Integer durationDays = array.getJSONObject(i).getInteger("durationDays");
+                BigDecimal amount = array.getJSONObject(i).getBigDecimal("amount");
+                if (durationDays == null || durationDays <= 0 || amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+                    throw new RRException("分期第" + (i + 1) + "期配置不完整");
+                }
+                Map<String, Object> row = new HashMap<String, Object>();
+                row.put("periodNo", i + 1);
+                row.put("durationDays", durationDays);
+                row.put("amount", scale(amount));
+                result.add(row);
+            }
+            if (result.size() < 2) {
+                throw new RRException("分期方案至少需要2期");
+            }
+            return result;
+        } catch (RRException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RRException("分期逐期配置格式错误");
+        }
+    }
+
+    private BigDecimal sumPeriodAmounts(List<Map<String, Object>> periods) {
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (Map<String, Object> period : periods) {
+            total = total.add((BigDecimal) period.get("amount"));
+        }
+        return scale(total);
+    }
+
     private BigDecimal scale(BigDecimal amount) {
         return (amount == null ? BigDecimal.ZERO : amount).setScale(2, RoundingMode.HALF_UP);
     }
@@ -435,6 +516,14 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
         Calendar c = Calendar.getInstance();
         c.setTime(base);
         c.add(Calendar.MONTH, months);
+        return c.getTime();
+    }
+
+    /** 新版下一期应付日按前面各期有效天数累计。 */
+    private Date addDays(Date base, int days) {
+        Calendar c = Calendar.getInstance();
+        c.setTime(base);
+        c.add(Calendar.DAY_OF_MONTH, days);
         return c.getTime();
     }
 }

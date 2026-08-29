@@ -51,7 +51,7 @@ public interface PtInstallmentService {
      *
      * @return 微信调起参数 + 本期账单信息
      */
-    Map<String, Object> payBill(Long userId, Long billId, HttpServletRequest request);
+    Map<String, Object> payBill(Long userId, String openId, Long billId, HttpServletRequest request);
 
     /**
      * 会员端我的分期计划分页(含各期账单概况入口)。

@@ -310,30 +310,36 @@
           <el-row :gutter="16">
             <el-col :span="12">
               <el-form-item label="是否支持分期">
-                <el-switch v-model="form.installmentEnabled" :active-value="1" :inactive-value="0" />
+                <el-switch v-model="form.installmentEnabled" :active-value="1" :inactive-value="0"
+                           @change="onInstallmentEnabledChange" />
               </el-form-item>
             </el-col>
             <template v-if="form.installmentEnabled === 1">
-              <el-col :span="12">
-                <el-form-item label="首付金额" prop="installmentDownPaymentAmount">
-                  <el-input v-model="form.installmentDownPaymentAmount" placeholder="需 >0 且 <售价">
-                    <template slot="prepend">¥</template>
-                  </el-input>
+              <el-col :span="24">
+                <el-form-item label="分期方案">
+                  <div class="installment-period-list">
+                    <div v-for="(period, index) in form.installmentPeriods" :key="index" class="installment-period-row">
+                      <span class="installment-period-name">第{{ index + 1 }}期</span>
+                      <el-input v-model="period.durationDays" class="installment-days-input" placeholder="有效天数">
+                        <template slot="append">天</template>
+                      </el-input>
+                      <el-input v-model="period.amount" class="installment-amount-input" placeholder="本期金额">
+                        <template slot="prepend">¥</template>
+                      </el-input>
+                      <el-button v-if="form.installmentPeriods.length > 2" type="text" class="installment-delete"
+                                 @click="removeInstallmentPeriod(index)">删除</el-button>
+                    </div>
+                    <div class="installment-period-actions">
+                      <el-button type="primary" plain size="small" icon="el-icon-plus" @click="addInstallmentPeriod">增加一期</el-button>
+                      <span>共 {{ form.installmentPeriods.length }} 期，金额合计：<b>¥{{ installmentTotalAmount }}</b></span>
+                    </div>
+                    <div class="installment-tip">每期由用户主动支付；支付成功后，课程权益增加该期配置的有效天数。</div>
+                  </div>
                 </el-form-item>
               </el-col>
               <el-col :span="12">
-                <el-form-item label="分期期数" prop="installmentCount">
-                  <el-input v-model="form.installmentCount" placeholder="≥2" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="每期间隔(月)" prop="installmentIntervalMonths">
-                  <el-input v-model="form.installmentIntervalMonths" placeholder="≥1，默认按月" />
-                </el-form-item>
-              </el-col>
-              <el-col :span="12">
-                <el-form-item label="逾期暂停预约">
-                  <el-switch v-model="form.installmentOverduePauseBooking" :active-value="1" :inactive-value="0" />
+                <el-form-item label="到期未续费">
+                  <span>暂停预约，支付下一期后恢复</span>
                 </el-form-item>
               </el-col>
             </template>
@@ -568,6 +574,13 @@ export default {
       return this.groupClassOptions.filter(function (item) {
         return !currentId || Number(item.value) !== currentId
       })
+    },
+    installmentTotalAmount () {
+      var total = (this.form.installmentPeriods || []).reduce(function (sum, item) {
+        var amount = Number(item.amount)
+        return sum + (isFinite(amount) ? amount : 0)
+      }, 0)
+      return total.toFixed(2)
     }
   },
   mounted () {
@@ -628,6 +641,7 @@ export default {
         installmentCount: '',
         installmentIntervalMonths: '',
         installmentOverduePauseBooking: 1,
+        installmentPeriods: [],
         groupBenefitEnabled: 0,
         groupBenefitGiftCount: '',
         groupBenefitValidityDays: '',
@@ -791,6 +805,28 @@ export default {
         this.form.validityDays = 365
       }
     },
+    onInstallmentEnabledChange (enabled) {
+      if (enabled === 1 && (!this.form.installmentPeriods || this.form.installmentPeriods.length < 2)) {
+        this.form.installmentPeriods = [
+          { periodNo: 1, durationDays: 30, amount: '' },
+          { periodNo: 2, durationDays: 30, amount: '' }
+        ]
+      }
+    },
+    addInstallmentPeriod () {
+      this.form.installmentPeriods.push({
+        periodNo: this.form.installmentPeriods.length + 1,
+        durationDays: 30,
+        amount: ''
+      })
+    },
+    removeInstallmentPeriod (index) {
+      if (this.form.installmentPeriods.length <= 2) return
+      this.form.installmentPeriods.splice(index, 1)
+      this.form.installmentPeriods.forEach(function (item, i) {
+        item.periodNo = i + 1
+      })
+    },
     // ===== 封面上传 =====
     beforeCoverUpload (file) {
       var isImg = file.type === 'image/jpeg' || file.type === 'image/png'
@@ -835,6 +871,19 @@ export default {
       form.storeIds = Array.isArray(p.storeIds) ? p.storeIds.slice() : []
       form.coachIds = Array.isArray(p.coachIds) ? p.coachIds.slice() : []
       form.groupProductIds = Array.isArray(p.groupProductIds) ? p.groupProductIds.slice() : []
+      form.installmentPeriods = Array.isArray(p.installmentPeriods) ? p.installmentPeriods.map(function (item, index) {
+        return {
+          periodNo: index + 1,
+          durationDays: item.durationDays,
+          amount: item.amount
+        }
+      }) : []
+      if (form.installmentEnabled === 1 && form.installmentPeriods.length < 2) {
+        form.installmentPeriods = [
+          { periodNo: 1, durationDays: 30, amount: '' },
+          { periodNo: 2, durationDays: 30, amount: '' }
+        ]
+      }
       var vm = this
       form.benefitPrices = Array.isArray(p.benefitPrices) ? p.benefitPrices.map(function (item) {
         vm.benefitPriceRowSeq++
@@ -892,6 +941,19 @@ export default {
           benefitPrice: item.benefitPrice === '' ? null : Number(item.benefitPrice)
         }
       })
+      data.installmentPeriods = (f.installmentPeriods || []).map(function (item, index) {
+        return {
+          periodNo: index + 1,
+          durationDays: item.durationDays === '' ? null : Number(item.durationDays),
+          amount: item.amount === '' ? null : Number(item.amount)
+        }
+      })
+      if (f.installmentEnabled === 1 && data.installmentPeriods.length) {
+        data.installmentDownPaymentAmount = data.installmentPeriods[0].amount
+        data.installmentCount = data.installmentPeriods.length
+        data.installmentIntervalMonths = 1
+        data.installmentOverduePauseBooking = 1
+      }
       return data
     },
     submitForm () {
@@ -931,15 +993,25 @@ export default {
           return
         }
         if (f.installmentEnabled === 1) {
-          var down = Number(f.installmentDownPaymentAmount)
-          var cnt = Number(f.installmentCount)
-          var itv = Number(f.installmentIntervalMonths)
-          if (!(down > 0) || !(cnt >= 2) || !(itv >= 1)) {
-            this.$message.error('分期已开启：首付需>0、期数≥2、每期间隔≥1')
+          var periods = f.installmentPeriods || []
+          if (periods.length < 2) {
+            this.$message.error('分期已开启：请至少配置2期')
             return
           }
-          if (f.salePrice !== '' && down >= Number(f.salePrice)) {
-            this.$message.error('首付金额需小于售价')
+          for (var periodIndex = 0; periodIndex < periods.length; periodIndex++) {
+            var days = Number(periods[periodIndex].durationDays)
+            var amount = Number(periods[periodIndex].amount)
+            if (days % 1 !== 0 || days < 1 || days > 3650) {
+              this.$message.error('第' + (periodIndex + 1) + '期有效天数必须是1-3650之间的整数')
+              return
+            }
+            if (!(amount > 0)) {
+              this.$message.error('第' + (periodIndex + 1) + '期金额必须大于0')
+              return
+            }
+          }
+          if (Math.abs(Number(this.installmentTotalAmount) - Number(f.salePrice)) > 0.001) {
+            this.$message.error('各期金额合计必须等于商品售价 ¥' + Number(f.salePrice || 0).toFixed(2))
             return
           }
         }
@@ -1161,6 +1233,47 @@ export default {
 }
 .benefit-price-delete {
   color: #f56c6c;
+}
+.installment-period-list {
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid #ebeef5;
+  border-radius: 6px;
+  background: #fafafa;
+  box-sizing: border-box;
+}
+.installment-period-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.installment-period-name {
+  width: 62px;
+  color: #303133;
+  font-weight: 600;
+}
+.installment-days-input {
+  width: 220px;
+  margin-right: 12px;
+}
+.installment-amount-input {
+  width: 240px;
+  margin-right: 12px;
+}
+.installment-delete {
+  color: #f56c6c;
+}
+.installment-period-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #606266;
+  b { color: #f56c6c; }
+}
+.installment-tip {
+  margin-top: 10px;
+  color: #909399;
+  font-size: 12px;
 }
 .lesson-count-setting {
   display: flex;

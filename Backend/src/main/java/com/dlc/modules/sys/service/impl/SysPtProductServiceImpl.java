@@ -15,7 +15,9 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -301,6 +303,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
             newIr.setDownPaymentAmount(ir.getDownPaymentAmount());
             newIr.setInstallmentCount(ir.getInstallmentCount());
             newIr.setInstallmentIntervalMonths(ir.getInstallmentIntervalMonths());
+            newIr.setPeriodConfig(ir.getPeriodConfig());
             newIr.setOverduePauseBooking(ir.getOverduePauseBooking());
             newIr.setStatus(ir.getStatus());
             newIr.setCreatedBy(copy.getCreatedBy());
@@ -357,6 +360,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
             p.setInstallmentCount(ir.getInstallmentCount());
             p.setInstallmentIntervalMonths(ir.getInstallmentIntervalMonths());
             p.setInstallmentOverduePauseBooking(ir.getOverduePauseBooking());
+            p.setInstallmentPeriods(readInstallmentPeriods(ir, p.getSalePrice()));
         }
         PtProductGroupBenefitEntity gb = ptProductGroupBenefitDao.queryByProductId(p.getId());
         if (gb != null) {
@@ -420,12 +424,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
             throw new RRException("请至少选择一个适用门店");
         }
         if (Integer.valueOf(1).equals(e.getInstallmentEnabled())) {
-            if (e.getInstallmentDownPaymentAmount() == null || e.getInstallmentDownPaymentAmount().compareTo(BigDecimal.ZERO) < 0) {
-                throw new RRException("请填写合法的首付金额");
-            }
-            if (e.getInstallmentCount() == null || e.getInstallmentCount() < 2) {
-                throw new RRException("分期期数至少为2期");
-            }
+            validateInstallmentPeriods(e);
         }
         if (Integer.valueOf(1).equals(e.getGroupBenefitEnabled())) {
             if (e.getGroupBenefitGiftCount() == null || e.getGroupBenefitGiftCount() <= 0) {
@@ -631,6 +630,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         PtInstallmentRuleEntity existingIr = ptInstallmentRuleDao.queryByProductId(productId);
         Integer installmentEnabled = e.getInstallmentEnabled() == null ? 0 : e.getInstallmentEnabled();
         Integer installmentIntervalMonths = e.getInstallmentIntervalMonths() == null ? 1 : e.getInstallmentIntervalMonths();
+        String periodConfig = e.getInstallmentPeriods() == null ? null : JSON.toJSONString(e.getInstallmentPeriods());
         if (existingIr == null) {
             PtInstallmentRuleEntity ir = new PtInstallmentRuleEntity();
             ir.setProductId(productId);
@@ -638,6 +638,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
             ir.setDownPaymentAmount(e.getInstallmentDownPaymentAmount());
             ir.setInstallmentCount(e.getInstallmentCount());
             ir.setInstallmentIntervalMonths(installmentIntervalMonths);
+            ir.setPeriodConfig(periodConfig);
             ir.setOverduePauseBooking(1);
             ir.setStatus(1);
             ir.setCreatedBy(operatorId);
@@ -652,6 +653,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
             u.setDownPaymentAmount(e.getInstallmentDownPaymentAmount());
             u.setInstallmentCount(e.getInstallmentCount());
             u.setInstallmentIntervalMonths(installmentIntervalMonths);
+            u.setPeriodConfig(periodConfig);
             u.setUpdatedBy(operatorId);
             u.setUpdatedAt(now);
             ptInstallmentRuleDao.update(u);
@@ -698,6 +700,124 @@ public class SysPtProductServiceImpl implements SysPtProductService {
                 rel.setCreatedAt(now);
                 ptProductGroupBenefitRelDao.save(rel);
             }
+        }
+    }
+
+    /**
+     * 新版分期按“每期有效天数 + 每期金额”配置。这里同时把首期金额和总期数回填到旧字段，
+     * 让旧查询和历史接口仍能识别该商品支持分期。
+     */
+    private void validateInstallmentPeriods(PtProductEntity e) {
+        List<Map<String, Object>> periods = e.getInstallmentPeriods();
+        if (periods == null) {
+            // 兼容尚未升级的旧调用方，旧字段仍按原规则校验。
+            if (e.getInstallmentDownPaymentAmount() == null
+                    || e.getInstallmentDownPaymentAmount().compareTo(BigDecimal.ZERO) <= 0
+                    || e.getInstallmentCount() == null || e.getInstallmentCount() < 2) {
+                throw new RRException("请至少配置2期分期方案");
+            }
+            return;
+        }
+        if (periods.size() < 2) {
+            throw new RRException("请至少配置2期分期方案");
+        }
+        List<Map<String, Object>> normalized = new ArrayList<Map<String, Object>>();
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (int i = 0; i < periods.size(); i++) {
+            Map<String, Object> item = periods.get(i);
+            int durationDays = positiveInt(item == null ? null : item.get("durationDays"), "第" + (i + 1) + "期有效天数");
+            if (durationDays > 3650) {
+                throw new RRException("第" + (i + 1) + "期有效天数不能超过3650天");
+            }
+            BigDecimal amount = positiveAmount(item == null ? null : item.get("amount"), "第" + (i + 1) + "期金额");
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("periodNo", i + 1);
+            row.put("durationDays", durationDays);
+            row.put("amount", amount);
+            normalized.add(row);
+            total = total.add(amount);
+        }
+        BigDecimal salePrice = e.getSalePrice().setScale(2, BigDecimal.ROUND_HALF_UP);
+        if (total.compareTo(salePrice) != 0) {
+            throw new RRException("各期金额合计必须等于商品售价" + salePrice.toPlainString() + "元");
+        }
+        e.setInstallmentPeriods(normalized);
+        e.setInstallmentDownPaymentAmount((BigDecimal) normalized.get(0).get("amount"));
+        e.setInstallmentCount(normalized.size());
+        // 旧字段不再参与新版到期日计算，仅保留1作为兼容值。
+        e.setInstallmentIntervalMonths(1);
+    }
+
+    /** 编辑旧商品时把固定首付规则转换成可编辑的逐期行，不改数据库中的历史订单。 */
+    private List<Map<String, Object>> readInstallmentPeriods(PtInstallmentRuleEntity rule, BigDecimal salePrice) {
+        if (StringUtils.isNotBlank(rule.getPeriodConfig())) {
+            try {
+                JSONArray array = JSON.parseArray(rule.getPeriodConfig());
+                List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
+                for (int i = 0; i < array.size(); i++) {
+                    Map<String, Object> row = new LinkedHashMap<String, Object>();
+                    row.put("periodNo", i + 1);
+                    row.put("durationDays", array.getJSONObject(i).getInteger("durationDays"));
+                    row.put("amount", array.getJSONObject(i).getBigDecimal("amount"));
+                    result.add(row);
+                }
+                if (!result.isEmpty()) {
+                    return result;
+                }
+            } catch (Exception ignore) {
+                // 配置损坏时继续按旧字段回显，管理员可在页面重新保存修复。
+            }
+        }
+        List<Map<String, Object>> legacy = new ArrayList<Map<String, Object>>();
+        int count = rule.getInstallmentCount() == null ? 0 : rule.getInstallmentCount();
+        if (count < 2 || salePrice == null || rule.getDownPaymentAmount() == null) {
+            return legacy;
+        }
+        BigDecimal sale = salePrice.setScale(2, BigDecimal.ROUND_HALF_UP);
+        BigDecimal first = rule.getDownPaymentAmount().setScale(2, BigDecimal.ROUND_HALF_UP);
+        BigDecimal rest = sale.subtract(first);
+        BigDecimal each = rest.divide(new BigDecimal(count - 1), 2, BigDecimal.ROUND_HALF_UP);
+        BigDecimal assigned = first;
+        int days = Math.max(1, rule.getInstallmentIntervalMonths() == null ? 30 : rule.getInstallmentIntervalMonths() * 30);
+        for (int i = 1; i <= count; i++) {
+            BigDecimal amount = i == 1 ? first : (i == count ? sale.subtract(assigned) : each);
+            if (i > 1 && i < count) {
+                assigned = assigned.add(amount);
+            }
+            Map<String, Object> row = new LinkedHashMap<String, Object>();
+            row.put("periodNo", i);
+            row.put("durationDays", days);
+            row.put("amount", amount);
+            legacy.add(row);
+        }
+        return legacy;
+    }
+
+    private int positiveInt(Object value, String label) {
+        try {
+            BigDecimal number = new BigDecimal(String.valueOf(value));
+            if (number.scale() > 0 && number.stripTrailingZeros().scale() > 0) {
+                throw new NumberFormatException();
+            }
+            int result = number.intValueExact();
+            if (result <= 0) {
+                throw new NumberFormatException();
+            }
+            return result;
+        } catch (Exception ex) {
+            throw new RRException(label + "必须是大于0的整数");
+        }
+    }
+
+    private BigDecimal positiveAmount(Object value, String label) {
+        try {
+            BigDecimal amount = new BigDecimal(String.valueOf(value)).setScale(2, BigDecimal.ROUND_HALF_UP);
+            if (amount.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new NumberFormatException();
+            }
+            return amount;
+        } catch (Exception ex) {
+            throw new RRException(label + "必须大于0");
         }
     }
 

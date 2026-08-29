@@ -4,6 +4,7 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 私教商品主表 pt_product。
@@ -90,6 +91,8 @@ public class PtProductEntity implements Serializable {
     private Integer installmentCount;
     private Integer installmentIntervalMonths;
     private Integer installmentOverduePauseBooking;
+    /** 新分期配置：每项包含 periodNo、durationDays、amount。 */
+    private List<Map<String, Object>> installmentPeriods;
 
     /** 附赠团课权益规则（pt_product_group_benefit，1:1，随商品表单提交） */
     private Integer groupBenefitEnabled;
@@ -260,6 +263,9 @@ public class PtProductEntity implements Serializable {
 
     public Integer getInstallmentOverduePauseBooking() { return installmentOverduePauseBooking; }
     public void setInstallmentOverduePauseBooking(Integer installmentOverduePauseBooking) { this.installmentOverduePauseBooking = installmentOverduePauseBooking; }
+
+    public List<Map<String, Object>> getInstallmentPeriods() { return installmentPeriods; }
+    public void setInstallmentPeriods(List<Map<String, Object>> installmentPeriods) { this.installmentPeriods = installmentPeriods; }
 
     public Integer getGroupBenefitEnabled() { return groupBenefitEnabled; }
     public void setGroupBenefitEnabled(Integer groupBenefitEnabled) { this.groupBenefitEnabled = groupBenefitEnabled; }

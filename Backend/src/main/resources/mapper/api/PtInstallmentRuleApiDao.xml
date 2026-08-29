@@ -8,7 +8,7 @@
     <select id="selectByProductId" resultType="com.dlc.modules.api.entity.PtInstallmentRuleEntity">
         SELECT
             id, product_id, is_enabled, down_payment_amount, installment_count,
-            installment_interval_months, overdue_pause_booking, status, created_at, updated_at
+            installment_interval_months, period_config, overdue_pause_booking, status, created_at, updated_at
         FROM pt_installment_rule
         WHERE product_id = #{productId}
         LIMIT 1

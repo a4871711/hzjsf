@@ -52,7 +52,7 @@ public class ApiPtInstallmentController extends BaseController {
     @RequestMapping("/payBill")
     public R payBill(Long billId, HttpServletRequest request) {
         UserInfoVo user = getUserVo(request);
-        Map<String, Object> data = ptInstallmentService.payBill(user.getUserId(), billId, request);
+        Map<String, Object> data = ptInstallmentService.payBill(user.getUserId(), user.getOpenId(), billId, request);
         return R.reOk(data);
     }
 }

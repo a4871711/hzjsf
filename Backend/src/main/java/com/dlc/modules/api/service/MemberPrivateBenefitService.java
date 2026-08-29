@@ -28,6 +28,9 @@ public interface MemberPrivateBenefitService {
                                           Long storeId, Long coachId,
                                           Integer lessonCount, Integer validityDays);
 
+    /** 后续期支付成功：从“现有到期时间与当前时间较晚者”起增加本期天数，并恢复已过期权益。 */
+    void extendValidity(Long orderId, Integer durationDays);
+
     /** 预约冻结:remaining-=n,frozen+=n;须 status=1 且未过期且 remaining>=n */
     void freeze(Long benefitId, int n);
 
