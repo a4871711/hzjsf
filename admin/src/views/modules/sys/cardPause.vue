@@ -14,6 +14,7 @@
     <el-dialog title="停卡详情" :visible.sync="detailVisible" width="600px">
       <el-form label-width="120px" :model="detailData" size="small">
         <el-form-item label="会员">{{ detailData.nickname }} {{ detailData.phone }}</el-form-item>
+        <el-form-item label="会员所属门店">{{ detailData.memberStoreName || '—' }}</el-form-item>
         <el-form-item label="卡">{{ detailData.cardName }}</el-form-item>
         <el-form-item label="类型">{{ detailData.pauseType == 1 ? '付费停卡' : '免费停卡' }}</el-form-item>
         <el-form-item label="金额">{{ amountText(detailData) }}</el-form-item>
@@ -59,11 +60,14 @@ export default {
       searchHandle: [
         { label: "搜索", type: "primary", handle: e => this.getData() },
       ],
-      tableHandles: [],
+      tableHandles: [
+        { label: "导出数据", type: "primary", handle: e => this.exportData() }
+      ],
       tableData: [],
       tableCols: [
         { label: "ID", prop: "pauseId", width: 70 },
         { label: "会员", prop: "nickname", formatter: e => (e.nickname || '') + ' ' + (e.phone || '') },
+        { label: "会员所属门店", prop: "memberStoreName", formatter: e => e.memberStoreName || '—' },
         { label: "卡", prop: "cardName" },
         { label: "类型", prop: "pauseType", type: "html", html: e => this.pauseTypeTag(e.pauseType) },
         { label: "金额", prop: "amount", formatter: e => this.amountText(e) },
@@ -149,6 +153,17 @@ export default {
     },
     page() {
       this.getData();
+    },
+    exportData() {
+      // 导出条件与当前列表一致，但不传分页参数，由后端导出筛选范围内的全部记录。
+      var parts = [];
+      for (var key in this.searchData) {
+        var value = this.searchData[key];
+        if (value !== '' && value !== null && value !== undefined) {
+          parts.push(key + '=' + encodeURIComponent(value));
+        }
+      }
+      window.open('/sys/cardPause/export?' + parts.join('&'));
     },
     openDetail(row) {
       this.detailData = Object.assign({}, row);
