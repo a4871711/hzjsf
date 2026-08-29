@@ -10,6 +10,8 @@
     <sql id="Filter">
         <where>
             o.deleted = 0
+            <!-- 购买记录只展示已进入支付流程的有效订单；待支付和已取消订单不参与列表、统计及导出。 -->
+            AND o.order_status NOT IN (0, 3)
             <if test="orderNo != null and orderNo != ''">
                 AND o.order_no LIKE concat('%', #{orderNo}, '%')
             </if>
