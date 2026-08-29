@@ -214,7 +214,7 @@
 				{
 					"path": "private_benefit/private_benefit",
 					"style": {
-						"navigationBarTitleText": "私教权益",
+						"navigationBarTitleText": "我的私教课程",
 						"enablePullDownRefresh": true
 					}
 				},

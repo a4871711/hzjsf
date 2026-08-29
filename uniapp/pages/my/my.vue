@@ -120,7 +120,7 @@
 					{
 						id: 9,
 						url: '/pagesA/private_benefit/private_benefit',
-						title: '私教权益',
+						title: '我的私教课程',
 						icon_img: '/static/image/my_icon02.png'
 					},
 					{

@@ -6,12 +6,12 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.springframework.stereotype.Repository;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
 /**
- * 私教购买记录后台 Dao。查询、后台手工建单及关联数据删除均在此收口。
- * 退款仍委托 api 侧 PrivateOrderService.refund。
+ * 私教购买记录后台 Dao。查询、后台手工建单、退款登记及关联数据删除均在此收口。
  *
  * @author claude
  */
@@ -63,6 +63,21 @@ public interface SysPrivateOrderDao {
                             @Param("storeId") Long storeId);
 
     int saveManualOrder(PtPrivateOrderEntity entity);
+
+    /** 锁内读取退款登记目标；门店越权与不存在统一返回 null。 */
+    PtPrivateOrderEntity queryOrderForRefund(@Param("id") Long id,
+                                             @Param("storeIds") String storeIds);
+
+    /**
+     * 仅登记本地退款信息，不调用第三方退款、不冲减权益。
+     * refund_amount 作为并发版本条件，避免重复提交导致累计金额越界。
+     */
+    int recordRefund(@Param("id") Long id,
+                     @Param("newRefundAmount") BigDecimal newRefundAmount,
+                     @Param("oldRefundAmount") BigDecimal oldRefundAmount,
+                     @Param("fullRefund") boolean fullRefund,
+                     @Param("refundRemark") String refundRemark,
+                     @Param("operatorId") Long operatorId);
 
     /** 锁内读取删除目标；门店越权与不存在统一返回 null。 */
     PtPrivateOrderEntity queryOrderForDelete(@Param("id") Long id,

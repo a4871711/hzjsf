@@ -8,7 +8,6 @@ import com.dlc.modules.api.entity.PtPrivateOrderEntity;
 import com.dlc.modules.api.entity.PtProduct;
 import com.dlc.modules.api.service.IncomePayDetailService;
 import com.dlc.modules.api.service.MemberPrivateBenefitService;
-import com.dlc.modules.api.service.PrivateOrderService;
 import com.dlc.modules.sys.dao.PtCoachMonthlyCommissionRuleDao;
 import com.dlc.modules.sys.dao.SysPrivateOrderDao;
 import com.dlc.modules.sys.entity.PtCoachFeeRuleEntity;
@@ -32,7 +31,7 @@ import org.slf4j.LoggerFactory;
 /**
  * 私教购买记录后台 Service 实现。
  * createManual/deleteCascade 显式声明事务，保证订单、权益、流水和计数要么全部成功，要么全部回滚。
- * refund 继续委托 api 侧 PrivateOrderService.refund 并加入同一事务。
+ * recordRefund 仅登记本地退款信息，绝不触发支付渠道退款或权益冲减。
  */
 @Service("sysPrivateOrderService")
 public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
@@ -42,8 +41,6 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
 
     @Autowired
     private SysPrivateOrderDao sysPrivateOrderDao;
-    @Autowired
-    private PrivateOrderService privateOrderService;
     @Autowired
     private PtPrivateOrderDao ptPrivateOrderDao;
     @Autowired
@@ -191,8 +188,51 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
     }
 
     @Override
-    public void refund(Long orderId, BigDecimal refundAmount, Integer refundLessons, String remark, Long operatorId) {
-        privateOrderService.refund(orderId, refundAmount, refundLessons, remark, operatorId);
+    @Transactional(rollbackFor = Exception.class)
+    public void recordRefund(Long orderId, BigDecimal refundAmount, String remark,
+                             Long operatorId, String storeIds) {
+        if (orderId == null || operatorId == null) {
+            throw new RRException("缺少参数:orderId/operatorId");
+        }
+        BigDecimal amount = normalizeRefundAmount(refundAmount);
+        String refundRemark = normalizeRefundRemark(remark);
+
+        // 行锁内同时完成门店权限、订单状态和累计金额校验，避免重复点击或并发登记超额。
+        PtPrivateOrderEntity order = sysPrivateOrderDao.queryOrderForRefund(orderId, storeIds);
+        if (order == null) {
+            throw new RRException("订单不存在或不在当前门店权限范围内");
+        }
+        if (Integer.valueOf(1).equals(order.getOrderSource())) {
+            throw new RRException("赠送订单没有实付金额，不支持退款登记");
+        }
+        if (order.getOrderStatus() == null
+                || (order.getOrderStatus() != 1 && order.getOrderStatus() != 2)) {
+            throw new RRException("仅首付已付或已结清订单支持退款登记");
+        }
+
+        BigDecimal paid = money(order.getPaidAmount());
+        BigDecimal refunded = money(order.getRefundAmount());
+        BigDecimal refundable = paid.subtract(refunded);
+        if (refundable.compareTo(BigDecimal.ZERO) <= 0 || amount.compareTo(refundable) > 0) {
+            throw new RRException("退款登记金额不可超过剩余可登记金额"
+                    + refundable.max(BigDecimal.ZERO).toPlainString() + "元");
+        }
+
+        BigDecimal newRefunded = refunded.add(amount).setScale(2, RoundingMode.UNNECESSARY);
+        boolean fullRefund = newRefunded.compareTo(paid) == 0;
+        if (sysPrivateOrderDao.recordRefund(orderId, newRefunded, refunded, fullRefund,
+                refundRemark, operatorId) != 1) {
+            throw new RRException("订单状态已变化，请刷新后重试");
+        }
+
+        // 这条流水只是本系统的退款登记凭证，不代表微信、支付宝等渠道已经退回资金。
+        int tradeType = order.getPayMethod() == null ? 9 : order.getPayMethod();
+        if (incomePayDetailService.savePtOrderRefund(order.getOrderNo(), amount,
+                order.getMemberId(), order.getStoreId(), tradeType) != 1) {
+            throw new RRException("退款登记流水保存失败");
+        }
+        log.info("后台人工退款登记成功 orderId={},orderNo={},amount={},operatorId={}",
+                orderId, order.getOrderNo(), amount, operatorId);
     }
 
     private PtPrivateOrderEntity buildManualOrder(Map<String, Object> member, PtProduct product,
@@ -353,6 +393,34 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         } catch (NumberFormatException e) {
             throw new RRException("实付金额格式不正确");
         }
+    }
+
+    private BigDecimal normalizeRefundAmount(BigDecimal value) {
+        if (value == null || value.compareTo(BigDecimal.ZERO) <= 0
+                || value.compareTo(MAX_MANUAL_AMOUNT) > 0) {
+            throw new RRException("退款登记金额须大于0且不超过99999999.99");
+        }
+        try {
+            return value.setScale(2, RoundingMode.UNNECESSARY);
+        } catch (ArithmeticException e) {
+            throw new RRException("退款登记金额最多保留两位小数");
+        }
+    }
+
+    private BigDecimal money(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO.setScale(2)
+                : value.setScale(2, RoundingMode.HALF_UP);
+    }
+
+    private String normalizeRefundRemark(String value) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        String remark = value.trim();
+        if (remark.length() > 200) {
+            throw new RRException("退款登记备注不能超过200个字符");
+        }
+        return remark;
     }
 
     private String buildManualRemark(Object value) {

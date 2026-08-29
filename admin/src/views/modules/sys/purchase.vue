@@ -2,7 +2,7 @@
   <div>
     <div class="page-head">
       <h2 class="page-title">购买记录</h2>
-      <p class="page-sub">私教商品购买订单查看、后台手工新增、退款与关联数据删除</p>
+      <p class="page-sub">私教商品购买订单查看、后台手工新增、退款登记与关联数据删除</p>
     </div>
     <el-row :gutter="16" class="stat-row">
       <el-col :xs="12" :sm="6" v-for="(card, idx) in statCards" :key="idx">
@@ -208,27 +208,29 @@
       </div>
     </el-drawer>
 
-    <!-- 退款弹窗:退款金额/退款课时/备注,顶部显示已付/已退 -->
-    <el-dialog title="订单退款" :visible.sync="refundVisible" width="520px" :append-to-body="true">
+    <!-- 退款登记只记录本地账务信息，不触发第三方退款和课时冲减。 -->
+    <el-dialog title="退款登记" :visible.sync="refundVisible" width="520px" :append-to-body="true">
+      <el-alert
+        title="这里只登记退款记录，不会向微信等支付渠道发起实际退款，也不会恢复或扣减课时。"
+        type="warning"
+        :closable="false"
+        show-icon
+        class="refund-alert" />
       <div v-if="refundRow" class="refund-tip">
         <p>订单编号：<b>{{ refundRow.orderNo }}</b></p>
-        <p>已付金额：<b>{{ money(refundRow.paidAmount) }}</b>　已退金额：<b class="text-danger">{{ money(refundRow.refundAmount) }}</b>　可退：<b>{{ money(refundableAmount) }}</b></p>
-        <p>剩余可退课时：<b>{{ refundRow.remainingLessons != null ? refundRow.remainingLessons : '—' }}</b></p>
+        <p>已付金额：<b>{{ money(refundRow.paidAmount) }}</b>　已登记退款：<b class="text-danger">{{ money(refundRow.refundAmount) }}</b>　剩余可登记：<b>{{ money(refundableAmount) }}</b></p>
       </div>
       <el-form :model="refundForm" label-width="110px" size="medium">
-        <el-form-item label="退款金额" required>
-          <el-input v-model="refundForm.refundAmount" placeholder="不可超过可退金额" style="width:280px"></el-input>
-        </el-form-item>
-        <el-form-item label="退款课时">
-          <el-input v-model="refundForm.refundLessons" placeholder="留空=按剩余课时全冲；填0=只退钱不冲课时" style="width:280px"></el-input>
+        <el-form-item label="登记金额" required>
+          <el-input v-model="refundForm.refundAmount" placeholder="不可超过剩余可登记金额" style="width:280px"></el-input>
         </el-form-item>
         <el-form-item label="备注">
-          <el-input v-model="refundForm.remark" type="textarea" :rows="3" placeholder="退款原因/备注" style="width:280px"></el-input>
+          <el-input v-model="refundForm.remark" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="退款登记原因/备注" style="width:280px"></el-input>
         </el-form-item>
       </el-form>
       <div slot="footer">
         <el-button @click="refundVisible = false">取消</el-button>
-        <el-button type="primary" :loading="refundLoading" @click="submitRefund">确认退款</el-button>
+        <el-button type="primary" :loading="refundLoading" @click="submitRefund">确认登记</el-button>
       </div>
     </el-dialog>
   </div>
@@ -291,6 +293,7 @@ export default {
         { label: "支付方式", prop: "payMethod", width: 90, formatter: e => this.payMethodText(e.payMethod) },
         { label: "实付金额", prop: "paidAmount", width: 100, formatter: e => this.money(e.paidAmount) },
         { label: "退款金额", prop: "refundAmount", width: 100, type: "html", html: e => e.refundAmount > 0 ? '<span style="color:#F56C6C">' + this.money(e.refundAmount) + '</span>' : this.money(e.refundAmount) },
+        { label: "备注", prop: "remark", width: 180, formatter: e => e.remark || '—' },
         { label: "课时(剩余/总)", prop: "remainingLessons", width: 110, formatter: e => e.benefitId ? (e.remainingLessons + '/' + e.totalLessons) : '—' },
         { label: "到期时间", prop: "expireAt", width: 160, formatter: e => e.benefitId ? (e.expireAt || '长期') : '—' },
         { label: "订单状态", prop: "orderStatus", width: 90, type: "html", html: e => this.orderStatusTag(e.orderStatus) },
@@ -303,11 +306,11 @@ export default {
           btnList: [
             { label: "详情", type: "primary", size: "mini", handle: (row) => this.openDetail(row) },
             {
-              label: "退款",
+              label: "退款登记",
               type: "danger",
               size: "mini",
               isShow: (row) => this.checkBtn('sys:privateOrder:refund') && Number(row.orderSource) !== 1,
-              // 仅 首付已付(1)/已结清(2) 可退;已退款/已取消/待支付禁用
+              // 后台手工订单和用户购买订单都可登记；赠送单无实付金额不展示按钮。
               disabled: (row) => row.orderStatus != 1 && row.orderStatus != 2,
               handle: (row) => this.openRefund(row)
             },
@@ -328,7 +331,7 @@ export default {
       refundVisible: false,
       refundRow: null,
       refundLoading: false,
-      refundForm: { refundAmount: '', refundLessons: '', remark: '' },
+      refundForm: { refundAmount: '', remark: '' },
       createVisible: false,
       createLoading: false,
       memberLoading: false,
@@ -369,14 +372,11 @@ export default {
         { label: '退款金额', value: money(stats.refundAmount), unit: '', color: '#F56C6C' }
       ];
     },
-    // 本单还可退金额 = 已付 - 已退 - 已赠课时按实付单价折算金额
+    // 退款登记只按真实收款控制上限，不因赠课或权益状态改变登记金额。
     refundableAmount() {
       if (!this.refundRow) return 0;
       var paid = Number(this.refundRow.paidAmount || 0);
-      var totalLessons = Number(this.refundRow.lessonCount || 0);
-      var giftedLessons = Number(this.refundRow.giftedLessons || 0);
-      var giftedAmount = totalLessons > 0 ? Math.round((paid * giftedLessons / totalLessons) * 100) / 100 : 0;
-      var v = paid - Number(this.refundRow.refundAmount || 0) - giftedAmount;
+      var v = paid - Number(this.refundRow.refundAmount || 0);
       return v > 0 ? v : 0;
     }
   },
@@ -640,7 +640,7 @@ export default {
     },
     openRefund(row) {
       this.refundRow = row;
-      this.refundForm = { refundAmount: '', refundLessons: '', remark: '' };
+      this.refundForm = { refundAmount: '', remark: '' };
       this.refundVisible = true;
     },
     deleteOrder(row) {
@@ -670,32 +670,35 @@ export default {
       });
     },
     submitRefund() {
-      var amt = Number(this.refundForm.refundAmount);
-      if (!this.refundForm.refundAmount || isNaN(amt) || amt <= 0) {
-        this.$message.warning('请输入正确的退款金额');
+      var amountText = String(this.refundForm.refundAmount || '').trim();
+      var amt = Number(amountText);
+      if (!/^\d+(\.\d{1,2})?$/.test(amountText) || isNaN(amt) || amt <= 0) {
+        this.$message.warning('请输入正确的退款登记金额，最多两位小数');
         return;
       }
       if (amt > this.refundableAmount) {
-        this.$message.warning('退款金额不可超过可退金额 ' + this.money(this.refundableAmount));
+        this.$message.warning('退款登记金额不可超过 ' + this.money(this.refundableAmount));
         return;
       }
       var data = {
         orderId: this.refundRow.id,
-        refundAmount: this.refundForm.refundAmount,
+        refundAmount: amountText,
         remark: this.refundForm.remark
       };
-      // 退款课时:留空不传(后端按剩余全冲);填了(含0)才传
-      if (this.refundForm.refundLessons !== '' && this.refundForm.refundLessons !== null) {
-        data.refundLessons = this.refundForm.refundLessons;
-      }
-      this.refundLoading = true;
-      this.apis.privateOrder_refund(data).then((res) => {
+      this.$confirm('该操作只登记本地退款记录，不会自动把资金退回用户。请确认线下退款已处理或正在处理。', '确认退款登记', {
+        confirmButtonText: '确认登记',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }).then(() => {
+        this.refundLoading = true;
+        return this.apis.privateOrder_refund(data);
+      }).then((res) => {
         if (res && res.code === 0) {
-          this.$message.success('退款成功');
+          this.$message.success('退款登记已保存');
           this.refundVisible = false;
           this.getData();
         }
-      }).catch(() => { /* 失败已由响应拦截器弹错误提示 */ }).then(() => {
+      }).catch(() => { /* 用户取消或接口失败均不重复提示 */ }).then(() => {
         this.refundLoading = false;
       });
     },
@@ -722,5 +725,6 @@ export default {
 .text-danger { color: #F56C6C; }
 .refund-tip { background: #f5f7fa; padding: 10px 14px; border-radius: 4px; margin-bottom: 14px; line-height: 24px; font-size: 13px; }
 .refund-tip p { margin: 0; }
+.refund-alert { margin-bottom: 12px; }
 .create-alert { margin-bottom: 18px; }
 </style>

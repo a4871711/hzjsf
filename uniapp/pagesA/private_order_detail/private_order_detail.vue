@@ -32,7 +32,7 @@
 			<view class="row"><text>支付方式</text><text>{{ Number(order.orderSource) === 1 ? '赠送' : payMethodText(order.payMethod) }}</text></view>
 		</view>
 
-		<view class="button" v-if="Number(order.orderStatus) === 2" @click="goBenefits">查看私教权益</view>
+		<view class="button" v-if="Number(order.orderStatus) === 2" @click="goBenefits">查看我的私教课程</view>
 		<view class="button ghost" @click="goOrders">返回订单列表</view>
 	</view>
 </template>

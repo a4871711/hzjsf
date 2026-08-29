@@ -311,6 +311,49 @@
              0, #{remark}, NOW(), NOW(), #{createdBy}, NOW(), #{updatedBy}, NOW(), 0)
     </insert>
 
+    <!-- 退款登记锁内快照：后台手工订单和用户购买订单都走同一查询；赠送订单由 Service 拒绝。 -->
+    <select id="queryOrderForRefund" resultType="com.dlc.modules.api.entity.PtPrivateOrderEntity">
+        SELECT o.id,
+               o.order_no AS orderNo,
+               o.member_id AS memberId,
+               o.store_id AS storeId,
+               o.paid_amount AS paidAmount,
+               o.refund_amount AS refundAmount,
+               o.pay_method AS payMethod,
+               o.order_status AS orderStatus,
+               o.order_source AS orderSource
+        FROM pt_private_order o
+        WHERE o.id = #{id} AND o.deleted = 0
+        <if test="storeIds != null and storeIds != ''">
+            AND o.store_id IN (${storeIds})
+        </if>
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <!--
+      仅登记本地退款：不修改权益、课时、提成、库存和分期账单，也不调用任何支付渠道。
+      全额登记时只把订单展示状态改为已退款；部分登记保留原订单状态。
+    -->
+    <update id="recordRefund">
+        UPDATE pt_private_order
+        SET refund_amount = #{newRefundAmount},
+            refund_at = NOW(),
+            <if test="fullRefund">
+                order_status = 4,
+                pay_status = 3,
+            </if>
+            <if test="refundRemark != null and refundRemark != ''">
+                remark = CONCAT_WS(CHAR(10), NULLIF(remark, ''), CONCAT('退款登记：', #{refundRemark})),
+            </if>
+            updated_by = #{operatorId},
+            updated_at = NOW()
+        WHERE id = #{id}
+          AND deleted = 0
+          AND order_status IN (1, 2)
+          AND IFNULL(refund_amount, 0) = #{oldRefundAmount}
+    </update>
+
     <sql id="DeleteOrderColumns">
         o.id,
         o.order_no AS orderNo,

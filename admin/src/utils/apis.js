@@ -1516,7 +1516,7 @@ export default {
 			data: $http.adornData({ ...data }, false, 'json')
 		});
 	},
-	// 私教购买记录-退款({orderId,refundAmount,refundLessons?,remark?})
+	// 私教购买记录-人工退款登记({orderId,refundAmount,remark?})，只记本地记录，不调用支付渠道
 	privateOrder_refund(data) {
 		return $http({
 			url: $http.adornUrl('/sys/privateOrder/refund'),

@@ -269,29 +269,26 @@ public class SysPrivateOrderController extends AbstractController {
     }
 
     /**
-     * 退款:{orderId, refundAmount, refundLessons?, remark?}。
-     * refundLessons 不传=按权益剩余课时全冲,传0=只退钱不冲课时;
-     * 校验/渠道分支/负向流水在 api 侧 PrivateOrderService.refund 单事务内收口。
+     * 人工退款登记:{orderId, refundAmount, remark?}。
+     * 只保存本地记录，不调用第三方退款接口，也不冲减权益课时。
      */
     @RequestMapping("/refund")
     @RequiresPermissions("sys:privateOrder:refund")
     public R refund(@RequestBody Map<String, Object> params) {
-        Object orderIdObj = params.get("orderId");
+        Long orderId = parseLong(params.get("orderId"));
         Object amountObj = params.get("refundAmount");
-        if (orderIdObj == null || amountObj == null || amountObj.toString().trim().isEmpty()) {
+        if (orderId == null || amountObj == null || amountObj.toString().trim().isEmpty()) {
             return R.error("缺少参数:orderId/refundAmount");
         }
-        Long orderId = Long.valueOf(orderIdObj.toString());
-        BigDecimal refundAmount = new BigDecimal(amountObj.toString());
-        Integer refundLessons = params.get("refundLessons") == null
-                || params.get("refundLessons").toString().trim().isEmpty()
-                ? null : Integer.valueOf(params.get("refundLessons").toString());
-        String remark = params.get("remark") == null ? null : params.get("remark").toString();
-        // 越权校验:订单必须在管辖门店范围内,否则按不存在处理
-        if (!sysPrivateOrderService.existsInScope(orderId, ShiroUtils.getUserEntity().getStoreAddrIds())) {
-            return R.error(404, "订单不存在");
+        BigDecimal refundAmount;
+        try {
+            refundAmount = new BigDecimal(amountObj.toString().trim());
+        } catch (NumberFormatException e) {
+            return R.error("退款登记金额格式不正确");
         }
-        sysPrivateOrderService.refund(orderId, refundAmount, refundLessons, remark, getUserId());
+        String remark = params.get("remark") == null ? null : params.get("remark").toString();
+        sysPrivateOrderService.recordRefund(orderId, refundAmount, remark, getUserId(),
+                ShiroUtils.getUserEntity().getStoreAddrIds());
         return R.ok();
     }
 

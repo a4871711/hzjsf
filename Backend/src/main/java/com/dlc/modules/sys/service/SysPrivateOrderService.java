@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 私教购买记录后台 Service：列表/详情/退款，以及后台手工建单和关联数据删除。
+ * 私教购买记录后台 Service：列表/详情/退款登记，以及后台手工建单和关联数据删除。
  *
  * @author claude
  */
@@ -21,7 +21,7 @@ public interface SysPrivateOrderService {
     /** 详情(订单+权益课时+券明细);查不到或不在 storeIds 门店范围返回 null(controller 按 404 处理) */
     Map<String, Object> queryDetail(Long id, String storeIds);
 
-    /** 门店范围内判存(退款前越权校验) */
+    /** 门店范围内判存。 */
     boolean existsInScope(Long id, String storeIds);
 
     /** 后台建单会员候选；仅返回当前管理员管辖门店的会员。 */
@@ -47,8 +47,9 @@ public interface SysPrivateOrderService {
     void deleteCascade(Long orderId, String confirmOrderNo, Long operatorId, String storeIds);
 
     /**
-     * 退款冲减:整体委托 api 侧 PrivateOrderService.refund(单事务,行锁+金额上限校验防重复)。
-     * 校验/渠道/冲减/负向流水口径见该方法注释。
+     * 人工退款登记：只记录累计退款金额、时间、操作人、备注及退款流水。
+     * 不调用第三方退款接口，不恢复课时，不回滚佣金、库存或其他业务数据。
      */
-    void refund(Long orderId, BigDecimal refundAmount, Integer refundLessons, String remark, Long operatorId);
+    void recordRefund(Long orderId, BigDecimal refundAmount, String remark,
+                      Long operatorId, String storeIds);
 }
