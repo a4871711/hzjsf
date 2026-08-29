@@ -10,6 +10,8 @@
       :tablePage="pagination"
       :loading="tableLoading"
       :tableHandles="tableHandles"
+      rowKey="_displayKey"
+      :spanMethod="spanMethod"
       @refresh="page()" />
     <r-form labelWidth="130px" :isHandle="true" :formRules="formRules" :formCols="formCols" :formHandle="formHandle" :formData="formData" ref="elForm" :inline="false" dialogWidth="640px" />
   </div>
@@ -61,9 +63,14 @@ export default {
       tableCols: [
         { label: 'ID', prop: 'id', width: 70 },
         { label: '规则名称', prop: 'ruleName' },
-        { label: '教练', prop: 'coachName', width: 100, formatter: e => e.coachName || this.coachMap[e.coachId] || ('#' + e.coachId) },
-        { label: '适用门店', prop: 'storeId', width: 130, formatter: e => e.storeId ? (e.storeName || this.storeMap[e.storeId] || ('#' + e.storeId)) : '全部门店' },
-        { label: '适用课程', prop: 'productId', width: 140, formatter: e => e.productId ? (e.productName || this.productMap[e.productId] || ('#' + e.productId)) : '全部课程' },
+        { label: '教练', prop: 'coachNameCsv', width: 160, formatter: e => this.coachText(e) },
+        { label: '适用门店', prop: 'storeNameCsv', width: 180, formatter: e => this.storeText(e) },
+        {
+          label: '适用课程',
+          prop: 'courseName',
+          width: 180,
+          formatter: e => e.courseName
+        },
         { label: '提成方式', type: 'tag', width: 180, prop: 'ruleType', theme: (row) => row.ruleType === 1 ? '' : 'warning', formatter: e => this.ruleTypeText(e) },
         { label: '提成比例', prop: 'commissionRate', width: 160, formatter: e => this.amountText(e) },
         { label: '生效时间', prop: 'effectiveTime', width: 160, formatter: e => e.effectiveTime ? this.parseTime(e.effectiveTime) : '立即生效' },
@@ -91,7 +98,7 @@ export default {
       formData: this.blankForm(),
       formCols: [
         { type: 'input', label: '规则名称', width: 320, prop: 'ruleName' },
-        { type: 'select', label: '教练', width: 320, prop: 'coachId', options: [] },
+        { type: 'select', label: '教练', width: 320, prop: 'coachIds', multiple: true, options: [], placeholder: '请选择一个或多个教练' },
         { type: 'select', label: '适用门店', width: 320, prop: 'storeIds', multiple: true, options: [], placeholder: '留空=全部门店' },
         { type: 'select', label: '适用课程', width: 320, prop: 'productIds', multiple: true, options: [], placeholder: '留空=全部非包月课程' },
         { type: 'radio',
@@ -115,8 +122,8 @@ export default {
         ruleName: [
           { required: true, message: '请输入规则名称', trigger: 'blur' }
         ],
-        coachId: [
-          { required: true, message: '请选择教练', trigger: 'change' }
+        coachIds: [
+          { type: 'array', required: true, min: 1, message: '请至少选择一名教练', trigger: 'change' }
         ],
         ruleType: [
           { required: true, message: '请选择提成方式', trigger: 'change' }
@@ -137,8 +144,9 @@ export default {
     blankForm () {
       return {
         id: '',
+        ids: [],
         ruleName: '',
-        coachId: '',
+        coachIds: [],
         storeIds: [],
         productIds: [],
         ruleType: 1,
@@ -147,6 +155,57 @@ export default {
         effectiveTime: '',
         status: 1
       }
+    },
+    csvIds (csv, fallback) {
+      var value = (csv !== undefined && csv !== null && csv !== '') ? csv : fallback
+      if (value === undefined || value === null || value === '') return []
+      var values = Array.isArray(value) ? value : String(value).split(',')
+      var result = []
+      values.forEach(function (item) {
+        var id = Number(item)
+        if (!isNaN(id) && result.indexOf(id) === -1) result.push(id)
+      })
+      return result
+    },
+    groupIds (row) {
+      return this.csvIds(row.idCsv, row.id).filter(function (id) { return id > 0 })
+    },
+    coachText (row) {
+      return row.coachNameCsv || row.coachName || this.coachMap[row.coachId] || ('#' + row.coachId)
+    },
+    storeText (row) {
+      if (row.storeNameCsv) return row.storeNameCsv
+      return row.storeId ? (row.storeName || this.storeMap[row.storeId] || ('#' + row.storeId)) : '全部门店'
+    },
+    courseNames (row) {
+      var text = row.productNameCsv || (row.productId
+        ? (row.productName || this.productMap[row.productId] || ('#' + row.productId))
+        : '全部课程')
+      return String(text).split('、').map(function (name) {
+        return name.trim()
+      }).filter(function (name) {
+        return name !== ''
+      })
+    },
+    expandCourseRows (rows) {
+      var displayRows = []
+      rows.forEach((row, groupIndex) => {
+        var courseNames = this.courseNames(row)
+        courseNames.forEach(function (courseName, courseIndex) {
+          displayRows.push(Object.assign({}, row, {
+            courseName: courseName,
+            _displayKey: String(row.id) + '-' + groupIndex + '-' + courseIndex,
+            _groupStart: courseIndex === 0,
+            _groupSize: courseNames.length
+          }))
+        })
+      })
+      return displayRows
+    },
+    spanMethod ({ row, columnIndex }) {
+      // 课程列每门课程保持一条真实表格行，其他列按同一规则纵向合并。
+      if (columnIndex === 4) return [1, 1]
+      return row._groupStart ? [row._groupSize, 1] : [0, 0]
     },
     amountText (row) {
       if (row.commissionRate != null && Number(row.commissionRate) > 0) {
@@ -174,7 +233,7 @@ export default {
           status: this.searchData.status
         })
         var page = res.page || {}
-        this.tableData = page.list || []
+        this.tableData = this.expandCourseRows(page.list || [])
         this.pagination.total = page.totalCount || 0
       } finally {
         this.tableLoading = false
@@ -231,9 +290,12 @@ export default {
       Object.keys(form).forEach(function (key) {
         if (row[key] !== undefined && row[key] !== null) form[key] = row[key]
       })
-      // 单条规则回显：门店/课程用其单值填入多选数组（0 视为全部=空数组）
-      form.storeIds = (row.storeId && row.storeId !== 0) ? [row.storeId] : []
-      form.productIds = (row.productId && row.productId !== 0) ? [row.productId] : []
+      // 合并列表返回CSV；0表示“全部”，在多选框中继续用空数组表达。
+      form.id = row.id
+      form.ids = this.groupIds(row)
+      form.coachIds = this.csvIds(row.coachIdCsv, row.coachId).filter(function (id) { return id > 0 })
+      form.storeIds = this.csvIds(row.storeIdCsv, row.storeId).filter(function (id) { return id > 0 })
+      form.productIds = this.csvIds(row.productIdCsv, row.productId).filter(function (id) { return id > 0 })
       form.effectiveTime = row.effectiveTime ? this.parseTime(row.effectiveTime) : ''
       this.formData = form
       this.elFormVisible('编辑')
@@ -247,8 +309,8 @@ export default {
           return
         }
         var message = this.formData.id
-          ? '确定保存当前单条分成规则的修改？'
-          : '将按「门店 × 课程」组合生成多条规则，确定保存？'
+          ? '将整体更新这组分成规则，确定保存？'
+          : '将按「教练 × 门店 × 课程」组合生成规则，确定保存？'
         this.$confirm(message, '提示', {
           confirmButtonText: '确定',
           cancelButtonText: '取消',
@@ -260,14 +322,6 @@ export default {
     },
     async submit () {
       var data = Object.assign({}, this.formData)
-      if (data.id) {
-        if (data.storeIds.length > 1 || data.productIds.length > 1) {
-          this.$message.error('编辑单条规则时，门店和课程最多各选一个；多组合请使用新增')
-          return
-        }
-        data.storeId = data.storeIds.length ? data.storeIds[0] : 0
-        data.productId = data.productIds.length ? data.productIds[0] : 0
-      }
       data.commissionRate = Number(data.commissionRate)
       data.lessonFee = 0
       if (!data.effectiveTime) data.effectiveTime = null
@@ -284,7 +338,7 @@ export default {
     },
     async changeStatus (row) {
       try {
-        var res = await this.apis.commission_changeStatus({ id: row.id, status: row.status })
+        var res = await this.apis.commission_changeStatus({ id: row.id, ids: this.groupIds(row), status: row.status })
         if (res && res.code === 0) {
           this.$message.success(row.status === 1 ? '已启用' : '已停用')
         } else {
@@ -300,7 +354,7 @@ export default {
         cancelButtonText: '取消',
         type: 'warning'
       }).then(() => {
-        return this.apis.commission_delete([row.id])
+        return this.apis.commission_delete(this.groupIds(row))
       }).then((res) => {
         if (res && res.code === 0) {
           this.$message.success('删除成功')

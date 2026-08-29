@@ -62,6 +62,7 @@
 				:height="height"
 				:header-cell-style="{ backgroundColor: '#f5f7fa', fontWeight: 'bold', color: '#909399' }"
 				:tree-props="treeProps"
+				:span-method="spanMethod"
 			>
 				<el-table-column v-if="isSelection" type="selection" align="center"></el-table-column>
 				<el-table-column v-if="isIndex" type="index" :label="indexLabel" align="center" width="50" :index="indexMethod"></el-table-column>
@@ -321,6 +322,11 @@ export default {
 		tableCols: {
 			type: Array,
 			default: () => []
+		},
+		// Element UI 单元格合并方法，业务页按需传入。
+		spanMethod: {
+			type: Function,
+			default: null
 		},
 		// 是否显示表格复选框
 		isSelection: {

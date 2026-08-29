@@ -14,6 +14,25 @@
         select * from pt_coach_fee_rule where id = #{id} for update
     </select>
 
+    <select id="queryByIds" resultType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity">
+        select * from pt_coach_fee_rule
+        where id in
+        <foreach item="id" collection="ids" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        order by id
+    </select>
+
+    <select id="queryByIdsForUpdate" resultType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity">
+        select * from pt_coach_fee_rule
+        where id in
+        <foreach item="id" collection="ids" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+        order by id
+        for update
+    </select>
+
     <select id="queryList" resultType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity">
         select f.*,
                (select coach_name from pt_coach where id = f.coach_id) as coachName,
@@ -84,6 +103,110 @@
                 WHERE p.id = f.product_id AND p.deleted = 0 AND p.product_type_id = 3
             ))
         </where>
+    </select>
+
+    <!--
+      后台管理按“一次保存的一组规则”展示。底层仍保留教练×门店×课程明细，
+      所以订单结算的精确匹配逻辑不受影响。一次保存生成的明细共享 created_at。
+    -->
+    <select id="queryGroupedList" resultType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity">
+        select min(f.id) as id,
+               group_concat(distinct f.id order by f.id) as idCsv,
+               min(f.coach_id) as coachId,
+               group_concat(distinct f.coach_id order by f.coach_id) as coachIdCsv,
+               group_concat(distinct c.coach_name order by c.coach_name separator '、') as coachNameCsv,
+               min(f.store_id) as storeId,
+               group_concat(distinct f.store_id order by f.store_id) as storeIdCsv,
+               case when max(case when f.store_id = 0 then 1 else 0 end) = 1
+                    then '全部门店'
+                    else group_concat(distinct s.storeName order by s.storeName separator '、')
+               end as storeNameCsv,
+               min(f.product_id) as productId,
+               group_concat(distinct f.product_id order by f.product_id) as productIdCsv,
+               case when max(case when f.product_id = 0 then 1 else 0 end) = 1
+                    then '全部课程'
+                    else group_concat(distinct p.product_name order by p.product_name separator '、')
+               end as productNameCsv,
+               f.rule_name as ruleName,
+               f.rule_type as ruleType,
+               f.lesson_fee as lessonFee,
+               f.commission_rate as commissionRate,
+               f.effective_time as effectiveTime,
+               f.status as status,
+               f.created_by as createdBy,
+               f.created_at as createdAt,
+               max(f.updated_at) as updatedAt,
+               max((select count(*)
+                      from pt_coach_fee_rule other_rule
+                     where other_rule.coach_id = f.coach_id
+                       and f.status = 1
+                       and (other_rule.product_id = f.product_id or other_rule.product_id = 0 or f.product_id = 0)
+                       and (other_rule.store_id = f.store_id or other_rule.store_id = 0 or f.store_id = 0)
+                       and other_rule.rule_type &lt;&gt; f.rule_type
+                       and other_rule.status = 1)) as conflictCount
+          from pt_coach_fee_rule f
+          left join pt_coach c on c.id = f.coach_id
+          left join store_address sa on sa.storeAddrId = f.store_id
+          left join store s on s.storeId = sa.storeId
+          left join pt_product p on p.id = f.product_id
+        <where>
+            <if test="coachId != null and coachId != ''">AND f.coach_id = #{coachId}</if>
+            <if test="coachName != null and coachName != ''">
+                AND EXISTS (select 1 from pt_coach coach_filter
+                            where coach_filter.id = f.coach_id
+                              and coach_filter.coach_name LIKE concat('%', #{coachName}, '%'))
+            </if>
+            <if test="ruleType != null and ruleType != ''">AND f.rule_type = #{ruleType}</if>
+            <if test="status != null and status != ''">AND f.status = #{status}</if>
+            <if test="storeId != null and storeId != ''">AND f.store_id = #{storeId}</if>
+            <if test="productId != null and productId != ''">AND f.product_id = #{productId}</if>
+            <if test="storeIds != null and storeIds != ''">
+                AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
+            </if>
+            AND (f.product_id = 0 OR NOT EXISTS (
+                SELECT 1 FROM pt_product product_filter
+                WHERE product_filter.id = f.product_id
+                  AND product_filter.deleted = 0
+                  AND product_filter.product_type_id = 3
+            ))
+        </where>
+         group by f.rule_name, f.rule_type, f.lesson_fee, f.commission_rate,
+                  f.effective_time, f.status, f.created_by, f.created_at
+         order by max(f.id) desc
+        <if test="offset != null and limit != null">
+            limit #{offset}, #{limit}
+        </if>
+    </select>
+
+    <select id="queryGroupedTotal" resultType="int">
+        select count(*)
+          from (
+                select 1
+                  from pt_coach_fee_rule f
+                <where>
+                    <if test="coachId != null and coachId != ''">AND f.coach_id = #{coachId}</if>
+                    <if test="coachName != null and coachName != ''">
+                        AND EXISTS (select 1 from pt_coach coach_filter
+                                    where coach_filter.id = f.coach_id
+                                      and coach_filter.coach_name LIKE concat('%', #{coachName}, '%'))
+                    </if>
+                    <if test="ruleType != null and ruleType != ''">AND f.rule_type = #{ruleType}</if>
+                    <if test="status != null and status != ''">AND f.status = #{status}</if>
+                    <if test="storeId != null and storeId != ''">AND f.store_id = #{storeId}</if>
+                    <if test="productId != null and productId != ''">AND f.product_id = #{productId}</if>
+                    <if test="storeIds != null and storeIds != ''">
+                        AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
+                    </if>
+                    AND (f.product_id = 0 OR NOT EXISTS (
+                        SELECT 1 FROM pt_product product_filter
+                        WHERE product_filter.id = f.product_id
+                          AND product_filter.deleted = 0
+                          AND product_filter.product_type_id = 3
+                    ))
+                </where>
+                 group by f.rule_name, f.rule_type, f.lesson_fee, f.commission_rate,
+                          f.effective_time, f.status, f.created_by, f.created_at
+               ) grouped_rule
     </select>
 
     <insert id="save" parameterType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity" useGeneratedKeys="true" keyProperty="id">

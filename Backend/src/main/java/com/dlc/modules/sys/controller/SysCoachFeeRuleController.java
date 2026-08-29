@@ -38,8 +38,8 @@ public class SysCoachFeeRuleController extends AbstractController {
     public R list(@RequestParam Map<String, Object> params) {
         params.put("storeIds", ShiroUtils.getUserEntity().getStoreAddrIds());
         Query query = new Query(params);
-        List<PtCoachFeeRuleEntity> list = sysCoachFeeRuleService.queryList(query);
-        int total = sysCoachFeeRuleService.queryTotal(query);
+        List<PtCoachFeeRuleEntity> list = sysCoachFeeRuleService.queryGroupedList(query);
+        int total = sysCoachFeeRuleService.queryGroupedTotal(query);
         PageUtils pageUtil = new PageUtils(list, total, query.getLimit(), query.getPage());
         return R.ok().put("page", pageUtil);
     }
@@ -95,7 +95,11 @@ public class SysCoachFeeRuleController extends AbstractController {
     @RequestMapping("/changeStatus")
     @RequiresPermissions("sys:commission:changeStatus")
     public R changeStatus(@RequestBody PtCoachFeeRuleEntity feeRule) {
-        sysCoachFeeRuleService.changeStatus(feeRule.getId(), feeRule.getStatus());
+        if (feeRule.getIds() == null || feeRule.getIds().isEmpty()) {
+            sysCoachFeeRuleService.changeStatus(feeRule.getId(), feeRule.getStatus());
+        } else {
+            sysCoachFeeRuleService.changeStatus(feeRule.getIds(), feeRule.getStatus());
+        }
         return R.ok();
     }
 }

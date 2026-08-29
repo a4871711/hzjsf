@@ -35,10 +35,28 @@ public class PtCoachFeeRuleEntity implements Serializable {
     private Long updatedBy;
     private Date updatedAt;
 
-    /** 非持久字段：保存时按门店×课程笛卡尔展开 */
+    /** 非持久字段：整组编辑、启停、删除时对应的数据库明细ID */
+    private List<Long> ids;
+    /** 非持久字段：保存时按教练×门店×课程笛卡尔展开 */
+    private List<Long> coachIds;
+    /** 非持久字段：保存时按教练×门店×课程笛卡尔展开 */
     private List<Long> storeIds;
-    /** 非持久字段：保存时按门店×课程笛卡尔展开 */
+    /** 非持久字段：保存时按教练×门店×课程笛卡尔展开 */
     private List<Long> productIds;
+    /** 非持久字段：合并列表中的数据库明细ID，逗号分隔 */
+    private String idCsv;
+    /** 非持久字段：合并列表中的教练ID，逗号分隔 */
+    private String coachIdCsv;
+    /** 非持久字段：合并列表中的门店ID，逗号分隔 */
+    private String storeIdCsv;
+    /** 非持久字段：合并列表中的课程ID，逗号分隔 */
+    private String productIdCsv;
+    /** 非持久字段：合并列表展示用教练名 */
+    private String coachNameCsv;
+    /** 非持久字段：合并列表展示用门店名 */
+    private String storeNameCsv;
+    /** 非持久字段：合并列表展示用课程名 */
+    private String productNameCsv;
     /** 非持久字段：列表展示用教练名 */
     private String coachName;
     /** 非持久字段：列表展示用门店名 */
@@ -90,11 +108,38 @@ public class PtCoachFeeRuleEntity implements Serializable {
     public Date getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Date updatedAt) { this.updatedAt = updatedAt; }
 
+    public List<Long> getIds() { return ids; }
+    public void setIds(List<Long> ids) { this.ids = ids; }
+
+    public List<Long> getCoachIds() { return coachIds; }
+    public void setCoachIds(List<Long> coachIds) { this.coachIds = coachIds; }
+
     public List<Long> getStoreIds() { return storeIds; }
     public void setStoreIds(List<Long> storeIds) { this.storeIds = storeIds; }
 
     public List<Long> getProductIds() { return productIds; }
     public void setProductIds(List<Long> productIds) { this.productIds = productIds; }
+
+    public String getIdCsv() { return idCsv; }
+    public void setIdCsv(String idCsv) { this.idCsv = idCsv; }
+
+    public String getCoachIdCsv() { return coachIdCsv; }
+    public void setCoachIdCsv(String coachIdCsv) { this.coachIdCsv = coachIdCsv; }
+
+    public String getStoreIdCsv() { return storeIdCsv; }
+    public void setStoreIdCsv(String storeIdCsv) { this.storeIdCsv = storeIdCsv; }
+
+    public String getProductIdCsv() { return productIdCsv; }
+    public void setProductIdCsv(String productIdCsv) { this.productIdCsv = productIdCsv; }
+
+    public String getCoachNameCsv() { return coachNameCsv; }
+    public void setCoachNameCsv(String coachNameCsv) { this.coachNameCsv = coachNameCsv; }
+
+    public String getStoreNameCsv() { return storeNameCsv; }
+    public void setStoreNameCsv(String storeNameCsv) { this.storeNameCsv = storeNameCsv; }
+
+    public String getProductNameCsv() { return productNameCsv; }
+    public void setProductNameCsv(String productNameCsv) { this.productNameCsv = productNameCsv; }
 
     public String getCoachName() { return coachName; }
     public void setCoachName(String coachName) { this.coachName = coachName; }

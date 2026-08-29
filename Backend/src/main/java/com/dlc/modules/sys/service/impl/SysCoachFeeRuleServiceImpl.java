@@ -11,9 +11,13 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * 教练课时费/分成规则 Service 实现。事务由 sys.service.impl 切面统一管理。
@@ -44,66 +48,54 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
     }
 
     @Override
+    public List<PtCoachFeeRuleEntity> queryGroupedList(Map<String, Object> map) {
+        return ptCoachFeeRuleDao.queryGroupedList(map);
+    }
+
+    @Override
+    public int queryGroupedTotal(Map<String, Object> map) {
+        return ptCoachFeeRuleDao.queryGroupedTotal(map);
+    }
+
+    @Override
     public void save(PtCoachFeeRuleEntity entity) {
         validateType(entity);
-        if (entity.getCoachId() == null) {
-            throw new RRException("请选择教练");
-        }
-        // 同一教练的规则写入串行化，避免两种提成方式并发通过“先查再存”。
-        ptCoachFeeRuleDao.lockCoachForUpdate(entity.getCoachId());
-        // 门店×课程 笛卡尔展开（空集合 = 不限 = 0）
-        List<Long> storeIds = (entity.getStoreIds() == null || entity.getStoreIds().isEmpty())
-                ? singletonZero() : entity.getStoreIds();
-        List<Long> productIds = (entity.getProductIds() == null || entity.getProductIds().isEmpty())
-                ? singletonZero() : entity.getProductIds();
+        List<Long> coachIds = normalizeCoachIds(entity.getCoachIds(), entity.getCoachId());
+        List<Long> storeIds = normalizeScopeIds(entity.getStoreIds(), entity.getStoreId());
+        List<Long> productIds = normalizeScopeIds(entity.getProductIds(), entity.getProductId());
+
+        // 多教练必须按固定顺序加锁，否则两个请求反向选择教练时容易形成交叉死锁。
+        lockCoachIds(coachIds);
         Date now = new Date();
-        for (Long storeId : storeIds) {
-            for (Long productId : productIds) {
-                Long sid = storeId == null ? 0L : storeId;
-                Long pid = productId == null ? 0L : productId;
-                validateOrdinaryProduct(pid);
-                if (ptCoachFeeRuleDao.countByUk(entity.getCoachId(), pid, sid, entity.getRuleType(), null) > 0) {
-                    throw new RRException("规则已存在（教练+门店+课程+类型重复）");
-                }
-                Integer status = entity.getStatus() == null ? 1 : entity.getStatus();
-                if (Integer.valueOf(1).equals(status)) {
-                    ensureOnlyOneEnabledType(entity.getCoachId(), pid, sid, entity.getRuleType(), null);
-                }
-                PtCoachFeeRuleEntity row = new PtCoachFeeRuleEntity();
-                row.setCoachId(entity.getCoachId());
-                row.setProductId(pid);
-                row.setStoreId(sid);
-                row.setRuleName(entity.getRuleName());
-                row.setRuleType(entity.getRuleType());
-                row.setLessonFee(entity.getLessonFee());
-                row.setCommissionRate(entity.getCommissionRate());
-                row.setEffectiveTime(entity.getEffectiveTime());
-                row.setStatus(status);
-                row.setCreatedBy(entity.getCreatedBy());
-                row.setUpdatedBy(entity.getCreatedBy());
-                row.setCreatedAt(now);
-                row.setUpdatedAt(now);
-                ptCoachFeeRuleDao.save(row);
-            }
-        }
+        createRows(entity, coachIds, storeIds, productIds, now, entity.getCreatedBy(), entity.getCreatedBy());
     }
 
     @Override
     public void update(PtCoachFeeRuleEntity entity) {
+        if (entity.getIds() != null && !entity.getIds().isEmpty()) {
+            replaceGroup(entity);
+            return;
+        }
         if (entity.getId() == null) {
             throw new RRException("缺少参数：id");
         }
+        PtCoachFeeRuleEntity snapshot = ptCoachFeeRuleDao.queryObject(entity.getId());
+        if (snapshot == null) {
+            throw new RRException("规则不存在");
+        }
+        Long requestedCoachId = entity.getCoachId() != null ? entity.getCoachId() : snapshot.getCoachId();
+        lockCoachScope(snapshot.getCoachId(), requestedCoachId);
+
         PtCoachFeeRuleEntity old = ptCoachFeeRuleDao.queryObjectForUpdate(entity.getId());
         if (old == null) {
             throw new RRException("规则不存在");
         }
-        // 单行编辑：以提交值与旧值合并后校验类型
+        // 单行兼容接口：以提交值与锁定后的旧值合并，再执行原有唯一性校验。
         Integer ruleType = entity.getRuleType() != null ? entity.getRuleType() : old.getRuleType();
         Long coachId = entity.getCoachId() != null ? entity.getCoachId() : old.getCoachId();
         Long storeId = entity.getStoreId() != null ? entity.getStoreId() : old.getStoreId();
         Long productId = entity.getProductId() != null ? entity.getProductId() : old.getProductId();
         Integer status = entity.getStatus() != null ? entity.getStatus() : old.getStatus();
-        lockCoachScope(old.getCoachId(), coachId);
         entity.setRuleType(ruleType);
         entity.setCoachId(coachId);
         entity.setStoreId(storeId);
@@ -131,24 +123,247 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
 
     @Override
     public void changeStatus(Long id, Integer status) {
-        if (id == null || (status == null || (status != 0 && status != 1))) {
+        if (id == null) {
             throw new RRException("规则状态非法");
         }
-        PtCoachFeeRuleEntity old = ptCoachFeeRuleDao.queryObjectForUpdate(id);
-        if (old == null) {
-            throw new RRException("规则不存在");
+        List<Long> ids = new ArrayList<>(1);
+        ids.add(id);
+        changeStatus(ids, status);
+    }
+
+    @Override
+    public void changeStatus(List<Long> ids, Integer status) {
+        if (status == null || (status != 0 && status != 1)) {
+            throw new RRException("规则状态非法");
         }
-        ptCoachFeeRuleDao.lockCoachForUpdate(old.getCoachId());
-        if (Integer.valueOf(1).equals(status)) {
-            validateOrdinaryProduct(old.getProductId());
-            ensureOnlyOneEnabledType(old.getCoachId(), old.getProductId(), old.getStoreId(),
-                    old.getRuleType(), old.getId());
+        List<Long> normalizedIds = normalizeRuleIds(ids);
+        List<PtCoachFeeRuleEntity> snapshot = requireRows(normalizedIds, false);
+        lockCoachIds(coachIdsOf(snapshot));
+        List<PtCoachFeeRuleEntity> lockedRows = requireRows(normalizedIds, true);
+
+        Date now = new Date();
+        for (PtCoachFeeRuleEntity old : lockedRows) {
+            if (Integer.valueOf(1).equals(status)) {
+                validateOrdinaryProduct(old.getProductId());
+                ensureOnlyOneEnabledType(old.getCoachId(), old.getProductId(), old.getStoreId(),
+                        old.getRuleType(), old.getId());
+            }
+            PtCoachFeeRuleEntity update = new PtCoachFeeRuleEntity();
+            update.setId(old.getId());
+            update.setStatus(status);
+            update.setUpdatedAt(now);
+            ptCoachFeeRuleDao.update(update);
         }
-        PtCoachFeeRuleEntity u = new PtCoachFeeRuleEntity();
-        u.setId(id);
-        u.setStatus(status);
-        u.setUpdatedAt(new Date());
-        ptCoachFeeRuleDao.update(u);
+    }
+
+    /**
+     * 整组编辑采用“锁定旧组合 -> 删除旧明细 -> 重新展开”的方式。
+     * 方法运行在 Spring 事务内，任何一个新组合校验失败都会回滚，旧规则不会丢失。
+     */
+    private void replaceGroup(PtCoachFeeRuleEntity entity) {
+        List<Long> ids = normalizeRuleIds(entity.getIds());
+        List<PtCoachFeeRuleEntity> snapshot = requireRows(ids, false);
+        ensureSameGroup(snapshot);
+
+        List<Long> coachIds = entity.getCoachIds() == null
+                ? coachIdsOf(snapshot) : normalizeCoachIds(entity.getCoachIds(), entity.getCoachId());
+        Set<Long> allCoachIds = new LinkedHashSet<>(coachIdsOf(snapshot));
+        allCoachIds.addAll(coachIds);
+        lockCoachIds(new ArrayList<>(allCoachIds));
+
+        List<PtCoachFeeRuleEntity> lockedRows = requireRows(ids, true);
+        ensureSameGroup(lockedRows);
+        PtCoachFeeRuleEntity old = lockedRows.get(0);
+        mergeMissingGroupFields(entity, old);
+        validateType(entity);
+
+        List<Long> storeIds = entity.getStoreIds() == null
+                ? storeIdsOf(lockedRows) : normalizeScopeIds(entity.getStoreIds(), entity.getStoreId());
+        List<Long> productIds = entity.getProductIds() == null
+                ? productIdsOf(lockedRows) : normalizeScopeIds(entity.getProductIds(), entity.getProductId());
+
+        ptCoachFeeRuleDao.deleteBatch(ids.toArray(new Long[ids.size()]));
+        Date createdAt = old.getCreatedAt() == null ? new Date() : old.getCreatedAt();
+        createRows(entity, coachIds, storeIds, productIds, createdAt,
+                old.getCreatedBy(), entity.getUpdatedBy());
+    }
+
+    /** 先完整校验所有组合，再写入数据库，避免错误发生到一半才暴露。 */
+    private void createRows(PtCoachFeeRuleEntity entity, List<Long> coachIds,
+                            List<Long> storeIds, List<Long> productIds,
+                            Date createdAt, Long createdBy, Long updatedBy) {
+        long combinationCount = (long) coachIds.size() * storeIds.size() * productIds.size();
+        if (combinationCount > 5000L) {
+            throw new RRException("一次最多生成5000条教练分成明细，请减少教练、门店或课程数量");
+        }
+        Integer status = entity.getStatus() == null ? 1 : entity.getStatus();
+        for (Long productId : productIds) {
+            validateOrdinaryProduct(productId);
+        }
+        for (Long coachId : coachIds) {
+            for (Long storeId : storeIds) {
+                for (Long productId : productIds) {
+                    if (ptCoachFeeRuleDao.countByUk(coachId, productId, storeId,
+                            entity.getRuleType(), null) > 0) {
+                        throw new RRException("规则已存在（教练+门店+课程+类型重复）");
+                    }
+                    if (Integer.valueOf(1).equals(status)) {
+                        ensureOnlyOneEnabledType(coachId, productId, storeId,
+                                entity.getRuleType(), null);
+                    }
+                }
+            }
+        }
+
+        Date updatedAt = new Date();
+        Long actualUpdatedBy = updatedBy == null ? createdBy : updatedBy;
+        for (Long coachId : coachIds) {
+            for (Long storeId : storeIds) {
+                for (Long productId : productIds) {
+                    PtCoachFeeRuleEntity row = new PtCoachFeeRuleEntity();
+                    row.setCoachId(coachId);
+                    row.setProductId(productId);
+                    row.setStoreId(storeId);
+                    row.setRuleName(entity.getRuleName());
+                    row.setRuleType(entity.getRuleType());
+                    row.setLessonFee(entity.getLessonFee());
+                    row.setCommissionRate(entity.getCommissionRate());
+                    row.setEffectiveTime(entity.getEffectiveTime());
+                    row.setStatus(status);
+                    row.setCreatedBy(createdBy);
+                    row.setUpdatedBy(actualUpdatedBy);
+                    row.setCreatedAt(createdAt);
+                    row.setUpdatedAt(updatedAt);
+                    ptCoachFeeRuleDao.save(row);
+                }
+            }
+        }
+    }
+
+    private void mergeMissingGroupFields(PtCoachFeeRuleEntity entity, PtCoachFeeRuleEntity old) {
+        if (entity.getRuleName() == null) { entity.setRuleName(old.getRuleName()); }
+        if (entity.getRuleType() == null) { entity.setRuleType(old.getRuleType()); }
+        if (entity.getLessonFee() == null) { entity.setLessonFee(old.getLessonFee()); }
+        if (entity.getCommissionRate() == null) { entity.setCommissionRate(old.getCommissionRate()); }
+        // 整组编辑页面始终提交 effectiveTime；null 明确表示用户改成“立即生效”，不能补回旧时间。
+        if (entity.getStatus() == null) { entity.setStatus(old.getStatus()); }
+    }
+
+    private List<PtCoachFeeRuleEntity> requireRows(List<Long> ids, boolean forUpdate) {
+        List<PtCoachFeeRuleEntity> rows = forUpdate
+                ? ptCoachFeeRuleDao.queryByIdsForUpdate(ids) : ptCoachFeeRuleDao.queryByIds(ids);
+        if (rows == null || rows.size() != ids.size()) {
+            throw new RRException("部分分成规则不存在，请刷新页面后重试");
+        }
+        return rows;
+    }
+
+    /** 防止调用方把几组互不相关的规则ID拼在一起执行整组编辑。 */
+    private void ensureSameGroup(List<PtCoachFeeRuleEntity> rows) {
+        PtCoachFeeRuleEntity first = rows.get(0);
+        for (PtCoachFeeRuleEntity row : rows) {
+            if (!Objects.equals(first.getRuleName(), row.getRuleName())
+                    || !Objects.equals(first.getRuleType(), row.getRuleType())
+                    || !Objects.equals(first.getLessonFee(), row.getLessonFee())
+                    || !Objects.equals(first.getCommissionRate(), row.getCommissionRate())
+                    || !Objects.equals(first.getEffectiveTime(), row.getEffectiveTime())
+                    || !Objects.equals(first.getStatus(), row.getStatus())
+                    || !Objects.equals(first.getCreatedBy(), row.getCreatedBy())
+                    || !Objects.equals(first.getCreatedAt(), row.getCreatedAt())) {
+                throw new RRException("所选分成规则不属于同一组，请刷新页面后重试");
+            }
+        }
+    }
+
+    private List<Long> normalizeCoachIds(List<Long> coachIds, Long fallbackCoachId) {
+        Set<Long> normalized = new LinkedHashSet<>();
+        if (coachIds != null) {
+            for (Long coachId : coachIds) {
+                if (coachId != null && coachId > 0) { normalized.add(coachId); }
+            }
+        }
+        if (normalized.isEmpty() && fallbackCoachId != null && fallbackCoachId > 0) {
+            normalized.add(fallbackCoachId);
+        }
+        if (normalized.isEmpty()) {
+            throw new RRException("请选择教练");
+        }
+        List<Long> result = new ArrayList<>(normalized);
+        Collections.sort(result);
+        return result;
+    }
+
+    /** 空数组表示“不限”，统一落库为0；正数ID自动去重并排序。 */
+    private List<Long> normalizeScopeIds(List<Long> ids, Long fallbackId) {
+        Set<Long> normalized = new LinkedHashSet<>();
+        if (ids != null) {
+            for (Long id : ids) {
+                if (id != null && id > 0) { normalized.add(id); }
+            }
+        } else if (fallbackId != null && fallbackId > 0) {
+            normalized.add(fallbackId);
+        }
+        if (normalized.isEmpty()) {
+            normalized.add(0L);
+        }
+        List<Long> result = new ArrayList<>(normalized);
+        Collections.sort(result);
+        return result;
+    }
+
+    private List<Long> normalizeRuleIds(List<Long> ids) {
+        Set<Long> normalized = new LinkedHashSet<>();
+        if (ids != null) {
+            for (Long id : ids) {
+                if (id != null && id > 0) { normalized.add(id); }
+            }
+        }
+        if (normalized.isEmpty()) {
+            throw new RRException("请选择分成规则");
+        }
+        List<Long> result = new ArrayList<>(normalized);
+        Collections.sort(result);
+        return result;
+    }
+
+    private List<Long> coachIdsOf(List<PtCoachFeeRuleEntity> rows) {
+        Set<Long> ids = new LinkedHashSet<>();
+        for (PtCoachFeeRuleEntity row : rows) {
+            if (row.getCoachId() != null && row.getCoachId() > 0) { ids.add(row.getCoachId()); }
+        }
+        List<Long> result = new ArrayList<>(ids);
+        Collections.sort(result);
+        return result;
+    }
+
+    private List<Long> storeIdsOf(List<PtCoachFeeRuleEntity> rows) {
+        Set<Long> ids = new LinkedHashSet<>();
+        for (PtCoachFeeRuleEntity row : rows) {
+            ids.add(row.getStoreId() == null ? 0L : row.getStoreId());
+        }
+        List<Long> result = new ArrayList<>(ids);
+        Collections.sort(result);
+        return result;
+    }
+
+    private List<Long> productIdsOf(List<PtCoachFeeRuleEntity> rows) {
+        Set<Long> ids = new LinkedHashSet<>();
+        for (PtCoachFeeRuleEntity row : rows) {
+            ids.add(row.getProductId() == null ? 0L : row.getProductId());
+        }
+        List<Long> result = new ArrayList<>(ids);
+        Collections.sort(result);
+        return result;
+    }
+
+    private void lockCoachIds(List<Long> coachIds) {
+        List<Long> sortedIds = new ArrayList<>(new LinkedHashSet<>(coachIds));
+        Collections.sort(sortedIds);
+        for (Long coachId : sortedIds) {
+            if (coachId == null || coachId <= 0 || ptCoachFeeRuleDao.lockCoachForUpdate(coachId) == null) {
+                throw new RRException("教练不存在或已删除，请刷新页面后重试");
+            }
+        }
     }
 
     @Override
@@ -216,26 +431,9 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
 
     /** 按ID顺序锁定涉及的教练行，避免规则迁移教练时出现交叉死锁。 */
     private void lockCoachScope(Long oldCoachId, Long newCoachId) {
-        if (oldCoachId == null && newCoachId == null) {
-            return;
-        }
-        if (oldCoachId == null || oldCoachId.equals(newCoachId)) {
-            ptCoachFeeRuleDao.lockCoachForUpdate(newCoachId);
-            return;
-        }
-        if (newCoachId == null) {
-            ptCoachFeeRuleDao.lockCoachForUpdate(oldCoachId);
-            return;
-        }
-        Long first = oldCoachId < newCoachId ? oldCoachId : newCoachId;
-        Long second = oldCoachId < newCoachId ? newCoachId : oldCoachId;
-        ptCoachFeeRuleDao.lockCoachForUpdate(first);
-        ptCoachFeeRuleDao.lockCoachForUpdate(second);
-    }
-
-    private List<Long> singletonZero() {
-        List<Long> list = new ArrayList<>(1);
-        list.add(0L);
-        return list;
+        List<Long> coachIds = new ArrayList<>(2);
+        if (oldCoachId != null) { coachIds.add(oldCoachId); }
+        if (newCoachId != null) { coachIds.add(newCoachId); }
+        lockCoachIds(coachIds);
     }
 }

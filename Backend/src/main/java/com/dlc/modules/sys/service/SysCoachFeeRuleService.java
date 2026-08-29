@@ -19,6 +19,10 @@ public interface SysCoachFeeRuleService {
 
     int queryTotal(Map<String, Object> map);
 
+    List<PtCoachFeeRuleEntity> queryGroupedList(Map<String, Object> map);
+
+    int queryGroupedTotal(Map<String, Object> map);
+
     void save(PtCoachFeeRuleEntity entity);
 
     void update(PtCoachFeeRuleEntity entity);
@@ -26,6 +30,8 @@ public interface SysCoachFeeRuleService {
     void deleteBatch(Long[] ids);
 
     void changeStatus(Long id, Integer status);
+
+    void changeStatus(List<Long> ids, Integer status);
 
     /**
      * 按 4 级优先级匹配教练规则：
