@@ -54,7 +54,18 @@
 				</view>
 			</picker>
 			<view class="price-row"><text>商品原价</text><text class="strong">¥{{ priceText(productOriginalAmount) }}</text></view>
-			<view class="price-row"><text>优惠金额</text><text class="discount">- ¥{{ priceText(displayDiscountAmount) }}</text></view>
+			<view class="price-row" v-if="hasBenefitPrice">
+				<text>权益优惠后金额</text>
+				<text class="discount">¥{{ priceText(quote.benefitPrice) }}</text>
+			</view>
+			<picker v-else-if="isNormalPurchase" :range="benefitPurchaseOptions" range-key="label"
+				:value="benefitOptionIndex" :disabled="!benefitPurchaseOptions.length" @change="onBenefitChange">
+				<view class="price-row clickable">
+					<text>权益优惠</text>
+					<text class="muted">{{ benefitPurchaseOptions.length ? '选择权益优惠 ›' : '暂无可购权益' }}</text>
+				</view>
+			</picker>
+			<view class="price-row" v-else><text>优惠金额</text><text class="discount">- ¥{{ priceText(displayDiscountAmount) }}</text></view>
 			<view class="price-row total no-border"><text>应付金额</text><text>¥{{ priceText(payableAmount) }}</text></view>
 		</view>
 
@@ -122,6 +133,8 @@
 				selectedCoachId: '',
 				coupons: [],
 				couponIndex: 0,
+				benefitOptionIndex: 0,
+				waitingForBenefitReturn: false,
 				quote: {},
 				payMethod: 1,
 				loaded: false,
@@ -148,6 +161,25 @@
 			},
 			selectedCoupon() {
 				return this.couponOptions[this.couponIndex] || this.couponOptions[0];
+			},
+			isNormalPurchase() {
+				return Number(this.marketingType) === 0;
+			},
+			hasBenefitPrice() {
+				if (!this.isNormalPurchase) return false;
+				const explicitFlag = this.quote.hasBenefitPrice;
+				if (explicitFlag !== undefined && explicitFlag !== null) {
+					return explicitFlag === true || Number(explicitFlag) === 1;
+				}
+				// 兼容尚未返回 hasBenefitPrice 的旧接口；ID=0 表示没有实际命中权益。
+				return Number(this.quote.benefitVipCardId) > 0
+					&& this.quote.benefitPrice !== undefined && this.quote.benefitPrice !== null;
+			},
+			benefitPurchaseOptions() {
+				const list = Array.isArray(this.quote.benefitPriceOptions) ? this.quote.benefitPriceOptions : [];
+				return list.map((item) => Object.assign({}, item, {
+					label: (item.cardName || '权益卡') + ' · 优惠后 ¥' + this.priceText(item.benefitPrice)
+				}));
 			},
 			productOriginalAmount() {
 				const amount = this.quote.productOriginalAmount;
@@ -182,6 +214,20 @@
 			this.marketingType = Number(options.marketingType || 0);
 			this.marketingActivityId = options.marketingActivityId || '';
 			this.loadPage();
+		},
+		onShow() {
+			if (!this.waitingForBenefitReturn) return;
+			this.waitingForBenefitReturn = false;
+			if (!this.loaded || !this.selectedStore) return;
+			// 权益购买成功回来后，清空旧券选择并重新让后端判定权益价。
+			this.couponIndex = 0;
+			uni.showLoading({ title: '更新权益价' });
+			this.refreshPricing(true).then(() => {
+				uni.hideLoading();
+			}).catch((err) => {
+				uni.hideLoading();
+				this.config.Toast((err && err.message) || '权益价更新失败');
+			});
 		},
 		methods: {
 			loadPage() {
@@ -267,6 +313,7 @@
 			onStoreChange(e) {
 				this.storeIndex = Number(e.detail.value || 0);
 				this.couponIndex = 0;
+				this.benefitOptionIndex = 0;
 				this.quote = {};
 				uni.showLoading({ title: '更新中' });
 				this.refreshStoreData(true).then(() => uni.hideLoading()).catch((err) => {
@@ -278,6 +325,24 @@
 				this.couponIndex = Number(e.detail.value || 0);
 				this.refreshPricing(false).catch((err) => {
 					this.config.Toast((err && err.message) || '价格试算失败');
+				});
+			},
+			onBenefitChange(e) {
+				const index = Number(e.detail.value || 0);
+				const option = this.benefitPurchaseOptions[index];
+				if (!option || !option.vipCardId || !this.selectedStore) return;
+				this.benefitOptionIndex = index;
+				const store = this.selectedStore;
+				let url = '/pagesA/vip_card_detail/vip_card_detail?vipCardId=' + encodeURIComponent(option.vipCardId);
+				if (store.parentStoreId) url += '&storeId=' + encodeURIComponent(store.parentStoreId);
+				if (store.storeId) url += '&storeAddrId=' + encodeURIComponent(store.storeId);
+				this.waitingForBenefitReturn = true;
+				uni.navigateTo({
+					url: url,
+					fail: () => {
+						this.waitingForBenefitReturn = false;
+						this.config.Toast('权益购买页打开失败');
+					}
 				});
 			},
 			onCoachChange(e) {

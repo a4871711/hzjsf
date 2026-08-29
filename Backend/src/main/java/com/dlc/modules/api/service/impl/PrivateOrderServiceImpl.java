@@ -96,6 +96,10 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
                                      Long memberCouponId, Integer marketingType, Long marketingActivityId) {
         PriceResult priced = checkAndPrice(user, productId, storeId, memberCouponId, marketingType, marketingActivityId);
         Map<String, Object> result = priced.toMap();
+        // 只有普通购买可以先购买 VIP 权益再享受权益价；活动价不与权益价叠加。
+        result.put("benefitPriceOptions", priced.marketingType == MARKETING_NONE
+                ? ptPrivateOrderDao.selectBenefitPriceOptions(productId, storeId)
+                : java.util.Collections.emptyList());
         result.putAll(buildInstallmentOption(priced.product, priced.payableAmount));
         return result;
     }
@@ -941,6 +945,8 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
             map.put("productName", product.getProductName());
             map.put("productOriginalAmount", productOriginalAmount);
             map.put("originalAmount", originalAmount);
+            // 是否真正命中会员权益由后端定价结果决定，前端不能通过 0/null 金额自行猜测。
+            map.put("hasBenefitPrice", benefitVipCardId != null && benefitPrice != null);
             map.put("benefitVipCardId", benefitVipCardId);
             map.put("benefitPrice", benefitPrice);
             map.put("benefitDiscountAmount", benefitDiscountAmount);

@@ -124,6 +124,22 @@
         LIMIT 1
     </select>
 
+    <!--
+        确认订单页的权益购买选项：只返回商品已配置、权益卡已上架且适用当前门店的记录。
+        storeId 是 pt_product_store_rel 使用的 store_address.storeAddrId，与权益卡 store_addr_ids 口径一致。
+    -->
+    <select id="selectBenefitPriceOptions" resultType="java.util.HashMap">
+        SELECT r.vip_card_id AS vipCardId,
+               c.card_name AS cardName,
+               r.benefit_price AS benefitPrice
+        FROM pt_product_benefit_price r
+        INNER JOIN vip_benefit_card c ON c.vip_card_id = r.vip_card_id
+        WHERE r.product_id = #{productId}
+          AND c.status = 1
+          AND FIND_IN_SET(CAST(#{storeId} AS CHAR), c.store_addr_ids) &gt; 0
+        ORDER BY r.benefit_price ASC, r.id ASC
+    </select>
+
     <select id="countMemberActivityOrders" resultType="int">
         SELECT COUNT(*)
         FROM pt_private_order

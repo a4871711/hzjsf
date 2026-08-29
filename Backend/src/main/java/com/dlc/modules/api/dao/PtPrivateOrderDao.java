@@ -59,6 +59,10 @@ public interface PtPrivateOrderDao {
     Map<String, Object> selectBestBenefitPrice(@Param("memberId") Long memberId,
                                                @Param("productId") Long productId);
 
+    /** 当前商品在所选门店可购买的上架 VIP 权益及对应优惠后价格。 */
+    List<Map<String, Object>> selectBenefitPriceOptions(@Param("productId") Long productId,
+                                                        @Param("storeId") Long storeId);
+
     /** 商品绑定教练；包月下单时必须恰好一名，用于将归属快照写入订单。 */
     List<Long> queryProductCoachIds(@Param("productId") Long productId);
 
