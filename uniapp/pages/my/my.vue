@@ -126,7 +126,7 @@
 					{
 						id: 10,
 						url: '/pagesA/private_appointment/private_appointment',
-						title: '私教预约',
+						title: '上课记录',
 						icon_img: '/static/image/my_icon03.png'
 					},
 					{
