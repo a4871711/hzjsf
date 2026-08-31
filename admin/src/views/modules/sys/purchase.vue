@@ -289,7 +289,7 @@ export default {
         { label: "购买商品", prop: "productName" },
         { label: "服务类型", prop: "serviceType", width: 90, formatter: e => this.serviceTypeText(e.serviceType) },
         { label: "购买门店", prop: "storeName" },
-        { label: "营销活动", prop: "marketingType", width: 90, formatter: e => this.marketingText(e.marketingType) },
+        { label: "会员类型", prop: "benefitVipCardId", width: 90, formatter: e => this.memberTypeText(e) },
         { label: "支付方式", prop: "payMethod", width: 90, formatter: e => this.payMethodText(e.payMethod) },
         { label: "实付金额", prop: "paidAmount", width: 100, formatter: e => this.money(e.paidAmount) },
         { label: "退款金额", prop: "refundAmount", width: 100, type: "html", html: e => e.refundAmount > 0 ? '<span style="color:#F56C6C">' + this.money(e.refundAmount) + '</span>' : this.money(e.refundAmount) },
@@ -400,6 +400,11 @@ export default {
     },
     sourceText(source) {
       return Number(source) === 1 ? '赠送' : '正常购买';
+    },
+    memberTypeText(order) {
+      return order && order.benefitVipCardId !== null && order.benefitVipCardId !== undefined && order.benefitVipCardId !== ''
+        ? '权益会员'
+        : '普通会员';
     },
     marketingText(t) {
       var map = { 0: '普通', 1: '拼团', 2: '秒杀' };
