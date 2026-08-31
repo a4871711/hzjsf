@@ -55,6 +55,11 @@
 		<view class="course-list" v-if="list.length">
 			<view class="course-card" v-for="item in list" :key="item.id" @click="openDetail(item)">
 				<image class="course-cover" :src="item.coverUrl || fallbackCover" mode="aspectFill"></image>
+				<view class="benefit-price-box" v-if="hasBenefitPrice(item)">
+					<text class="benefit-price-label">权益价</text>
+					<text class="benefit-price-currency">¥</text>
+					<text class="benefit-price-value">{{ priceText(item.benefitPrice) }}</text>
+				</view>
 				<view class="course-content">
 					<view class="course-name ellipsis">{{ item.productName }}</view>
 					<view class="tag-row">
@@ -320,6 +325,10 @@
 				const n = Number(value);
 				return isNaN(n) ? '0' : (Number.isInteger(n) ? String(n) : n.toFixed(2));
 			},
+			hasBenefitPrice(item) {
+				const value = item && item.benefitPrice;
+				return value !== null && value !== undefined && String(value).trim() !== '' && !isNaN(Number(value));
+			},
 			showOrigin(item) {
 				return Number(item.originalPrice) > Number(item.salePrice);
 			},
@@ -368,11 +377,15 @@
 	.filter-label { display: block; width: 100%; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 	.filter-arrow { position: absolute; top: 50%; right: 15rpx; transform: translateY(-50%); }
 	.course-list { padding: 22rpx 22rpx 0; }
-	.course-card { display: flex; min-height: 250rpx; margin-bottom: 20rpx; padding: 22rpx; border-radius: 24rpx; background: #FFF; box-shadow: 0 8rpx 28rpx rgba(35, 36, 42, .05); box-sizing: border-box; }
+	.course-card { position: relative; display: flex; min-height: 250rpx; margin-bottom: 20rpx; padding: 22rpx; border-radius: 24rpx; background: #FFF; box-shadow: 0 8rpx 28rpx rgba(35, 36, 42, .05); box-sizing: border-box; }
 	.course-cover { width: 210rpx; height: 210rpx; flex-shrink: 0; border-radius: 20rpx; background: #F0F0F0; }
 	.course-content { flex: 1; min-width: 0; margin-left: 22rpx; }
 	.ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-	.course-name { color: #22232A; font-size: 30rpx; line-height: 42rpx; font-weight: 800; }
+	.course-name { padding-right: 180rpx; color: #22232A; font-size: 30rpx; line-height: 42rpx; font-weight: 800; }
+	.benefit-price-box { position: absolute; top: 22rpx; right: 22rpx; display: flex; align-items: center; }
+	.benefit-price-label { margin-right: 8rpx; padding: 4rpx 8rpx; border-radius: 7rpx; background: #FF541A; color: #FFF; font-size: 18rpx; }
+	.benefit-price-currency { margin-right: 4rpx; color: #F54718; font-size: 22rpx; font-weight: 800; }
+	.benefit-price-value { color: #F54718; font-size: 38rpx; font-weight: 900; }
 	.tag-row { display: flex; margin-top: 12rpx; overflow: hidden; }
 	.tag { flex-shrink: 0; margin-right: 8rpx; padding: 5rpx 12rpx; border-radius: 8rpx; background: #F2F2F4; color: #777984; font-size: 20rpx; line-height: 26rpx; }
 	.tag.primary { background: #FFF0E7; color: #FF541A; }

@@ -31,6 +31,8 @@ public class PtProduct implements Serializable {
     private String targetDesc;
     private BigDecimal originalPrice;
     private BigDecimal salePrice;
+    /** 课程列表展示用：该课程关联的第一条已上架权益价 */
+    private BigDecimal benefitPrice;
     private BigDecimal memberPrice;
     private BigDecimal newUserPrice;
     private Integer lessonCount;
@@ -111,6 +113,9 @@ public class PtProduct implements Serializable {
 
     public BigDecimal getSalePrice() { return salePrice; }
     public void setSalePrice(BigDecimal salePrice) { this.salePrice = salePrice; }
+
+    public BigDecimal getBenefitPrice() { return benefitPrice; }
+    public void setBenefitPrice(BigDecimal benefitPrice) { this.benefitPrice = benefitPrice; }
 
     public BigDecimal getMemberPrice() { return memberPrice; }
     public void setMemberPrice(BigDecimal memberPrice) { this.memberPrice = memberPrice; }
