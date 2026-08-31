@@ -2070,6 +2070,14 @@ export default {
 		});
 	},
 
+	// 私教收入报表-教练远程搜索候选
+	privateReport_coachOptions(data) {
+		return $http({
+			url: $http.adornUrl('/sys/privateReport/coachOptions'),
+			method: 'get',
+			params: $http.adornParams({ ...data })
+		});
+	},
 	// 私教收入报表-顶部汇总(beginDate/endDate 必填)
 	privateReport_summary(data) {
 		return $http({

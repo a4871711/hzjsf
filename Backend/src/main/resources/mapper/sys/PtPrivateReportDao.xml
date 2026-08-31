@@ -1,17 +1,46 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
-<!-- 私教收入报表(第23步 §19)。sys 目录 XML 热刷新,改完免重启。纯只读聚合,无写。
-     口径(§5.4,逐行对齐详细实现文档):
-       1) 收入确认基准=已完成预约(appointment_status=3),按 finish_at 落统计日;beginDate/endDate 必填,门店隔离 storeIds。
+<!-- 私教收入报表。sys 目录 XML 支持热刷新,本文件仅做只读聚合。
+     销售口径:
+       1) 销售收入按订单购买时间 created_at 统计,按订单购买门店 store_id 归属。
+       2) 实收总额=SUM(paid_amount),退款登记=SUM(refund_amount),净收入=实收总额-退款登记。
+       3) 赠送订单不属于销售收入;只纳入首付已付、已结清、已退款且已经产生实收的正常购买订单。
+     消课口径:
+       1) 已完成预约(appointment_status=3)按 finish_at 落统计日;beginDate/endDate 必填,门店隔离 storeIds。
        2) 单次收入 = 净实收(o.paid_amount-o.refund_amount) / 订单总课时(o.lesson_count) * 本次完成课时(a.lesson_count)。
           【先算后汇总】: 逐 appointment 行算 unitIncome 再 SUM,严禁"先 SUM 金额/课时再除"(多订单口径会串味)。
        3) 单次课时提成成本 = 单次收入 * 按课时提成比例;历史固定 lesson_fee 规则仍按固定金额兼容;
           缺配按课时提成规则视为 0 且该行进 abnormalList 异常分流。用标量子查询 LIMIT 1 保证每行仅 1 个成本值。
        4) o.lesson_count>0 强约束防除零(=0 进异常列表,不进正式汇总)。
        5) 毛利=收入-成本;毛利率=毛利/收入*100,收入=0 显示 0。金额一律 ROUND(...,2)。
-     门店表为既有 `store`(列 storeId/storeName),非 sys_store。 -->
+     订单及预约中的 store_id 对应 `store_address.storeAddrId`,不是旧表 `store.storeId`。 -->
 <mapper namespace="com.dlc.modules.sys.dao.PtPrivateReportDao">
+
+    <!-- 报表教练候选：手机号取教练绑定的会员账号，不使用教练档案中的手填手机号。 -->
+    <select id="queryCoachOptions" resultType="java.util.LinkedHashMap">
+        SELECT
+            c.id,
+            c.coach_name AS coachName,
+            u.phone AS boundMobile
+        FROM pt_coach c
+        LEFT JOIN user_info u ON u.userId = c.user_id AND u.isDel = 0
+        WHERE c.deleted = 0
+          AND (CAST(c.id AS CHAR) LIKE concat('%', #{keyword}, '%')
+               OR c.coach_name LIKE concat('%', #{keyword}, '%')
+               OR u.phone LIKE concat('%', #{keyword}, '%'))
+        <if test="storeIds != null and storeIds != ''">
+            AND EXISTS (SELECT 1 FROM pt_coach_store_rel r
+                        WHERE r.coach_id = c.id AND r.store_id IN (${storeIds}))
+        </if>
+        ORDER BY
+            CASE WHEN u.phone = #{keyword} THEN 0
+                 WHEN CAST(c.id AS CHAR) = #{keyword} THEN 1
+                 ELSE 2 END,
+            c.sort_no DESC,
+            c.id DESC
+        LIMIT 20
+    </select>
 
     <!-- 单行净实收折算(先算): 净实收/订单总课时*本次完成课时 -->
     <sql id="RowIncome">
@@ -51,6 +80,12 @@
         <if test="storeIds != null and storeIds != ''">
             AND a.store_id IN (${storeIds})
         </if>
+        <if test="storeId != null and storeId != ''">
+            AND a.store_id = #{storeId}
+        </if>
+        <if test="coachId != null and coachId != ''">
+            AND c.id = #{coachId}
+        </if>
         <if test="coachName != null and coachName != ''">
             AND c.coach_name LIKE concat('%', #{coachName}, '%')
         </if>
@@ -59,8 +94,48 @@
         </if>
     </sql>
 
-    <!-- ========== 1) 汇总卡片 ========== -->
+    <!-- 销售公共筛选: 正常购买且已产生实收的订单,按购买时间和购买门店统计。 -->
+    <sql id="SalesFilter">
+        o.deleted = 0
+        AND o.order_source = 0
+        AND o.order_status IN (1, 2, 4)
+        AND o.pay_status IN (1, 2, 3)
+        AND o.created_at &gt;= #{beginDate}
+        AND o.created_at &lt; DATE_ADD(#{endDate}, INTERVAL 1 DAY)
+        <if test="storeIds != null and storeIds != ''">
+            AND o.store_id IN (${storeIds})
+        </if>
+        <if test="storeId != null and storeId != ''">
+            AND o.store_id = #{storeId}
+        </if>
+        <if test="coachId != null and coachId != ''">
+            AND c.id = #{coachId}
+        </if>
+        <if test="coachName != null and coachName != ''">
+            AND c.coach_name LIKE concat('%', #{coachName}, '%')
+        </if>
+        <if test="productName != null and productName != ''">
+            AND o.product_name LIKE concat('%', #{productName}, '%')
+        </if>
+    </sql>
+
+    <!-- ========== 1) 销售汇总卡片 ========== -->
     <select id="summary" resultType="com.dlc.modules.sys.vo.PrivateReportSummaryVo">
+        SELECT
+            COUNT(1)                                                   AS salesOrderCount,
+            COUNT(DISTINCT o.store_id)                                 AS storeCount,
+            ROUND(IFNULL(SUM(o.paid_amount), 0), 2)                    AS paidAmount,
+            ROUND(IFNULL(SUM(o.refund_amount), 0), 2)                  AS refundAmount,
+            ROUND(IFNULL(SUM(o.paid_amount - o.refund_amount), 0), 2) AS netAmount
+        FROM pt_private_order o
+        LEFT JOIN pt_coach c ON c.id = o.coach_id AND c.deleted = 0
+        <where>
+            <include refid="SalesFilter"/>
+        </where>
+    </select>
+
+    <!-- 消课与提成仍按预约完成日期统计,作为销售汇总的辅助指标。 -->
+    <select id="lessonSummary" resultType="com.dlc.modules.sys.vo.PrivateReportSummaryVo">
         SELECT
             IFNULL(SUM(a.lesson_count), 0)                              AS totalLessons,
             ROUND(IFNULL(SUM(<include refid="RowIncome"/>), 0), 2)      AS income,
@@ -80,29 +155,23 @@
         </where>
     </select>
 
-    <!-- ========== 2) 门店分组报表 ========== -->
+    <!-- ========== 2) 购买门店收入汇总 ========== -->
     <select id="storeReport" resultType="com.dlc.modules.sys.vo.PrivateReportRowVo">
         SELECT
-            s.storeName                                                AS groupName,
-            IFNULL(SUM(a.lesson_count), 0)                             AS finishLessons,
-            ROUND(IFNULL(SUM(<include refid="RowIncome"/>), 0), 2)     AS income,
-            ROUND(IFNULL(SUM(<include refid="RowCost"/>), 0), 2)       AS cost,
-            ROUND(IFNULL(SUM(<include refid="RowIncome"/>), 0)
-                  - IFNULL(SUM(<include refid="RowCost"/>), 0), 2)     AS grossProfit,
-            CASE WHEN IFNULL(SUM(<include refid="RowIncome"/>), 0) = 0 THEN 0
-                 ELSE ROUND( (IFNULL(SUM(<include refid="RowIncome"/>), 0)
-                              - IFNULL(SUM(<include refid="RowCost"/>), 0))
-                           / SUM(<include refid="RowIncome"/>) * 100, 2)
-            END                                                        AS grossRate
-        FROM pt_private_appointment a
-        JOIN pt_private_order o ON o.id = a.order_id
-        LEFT JOIN pt_coach c ON c.id = a.coach_id AND c.deleted = 0
-        LEFT JOIN store s ON s.storeId = a.store_id
+            o.store_id                                                  AS storeId,
+            COALESCE(sa.storeName, CONCAT('门店#', o.store_id), '未关联门店') AS groupName,
+            COUNT(1)                                                    AS orderCount,
+            ROUND(IFNULL(SUM(o.paid_amount), 0), 2)                    AS paidAmount,
+            ROUND(IFNULL(SUM(o.refund_amount), 0), 2)                  AS refundAmount,
+            ROUND(IFNULL(SUM(o.paid_amount - o.refund_amount), 0), 2) AS netAmount
+        FROM pt_private_order o
+        LEFT JOIN pt_coach c ON c.id = o.coach_id AND c.deleted = 0
+        LEFT JOIN store_address sa ON sa.storeAddrId = o.store_id
         <where>
-            <include refid="BaseFilter"/>
+            <include refid="SalesFilter"/>
         </where>
-        GROUP BY a.store_id, s.storeName
-        ORDER BY income DESC
+        GROUP BY o.store_id, sa.storeName
+        ORDER BY netAmount DESC, o.store_id
         <if test="offset != null and limit != null">
             LIMIT #{offset}, #{limit}
         </if>
@@ -110,14 +179,13 @@
 
     <select id="storeReportTotal" resultType="int">
         SELECT COUNT(1) FROM (
-            SELECT a.store_id
-            FROM pt_private_appointment a
-            JOIN pt_private_order o ON o.id = a.order_id
-            LEFT JOIN pt_coach c ON c.id = a.coach_id AND c.deleted = 0
+            SELECT o.store_id
+            FROM pt_private_order o
+            LEFT JOIN pt_coach c ON c.id = o.coach_id AND c.deleted = 0
             <where>
-                <include refid="BaseFilter"/>
+                <include refid="SalesFilter"/>
             </where>
-            GROUP BY a.store_id
+            GROUP BY o.store_id
         ) t
     </select>
 
@@ -139,7 +207,7 @@
         FROM pt_private_appointment a
         JOIN pt_private_order o ON o.id = a.order_id
         LEFT JOIN pt_coach c ON c.id = a.coach_id AND c.deleted = 0
-        LEFT JOIN store s ON s.storeId = a.store_id
+        LEFT JOIN store_address s ON s.storeAddrId = a.store_id
         <where>
             <include refid="BaseFilter"/>
         </where>
@@ -203,28 +271,33 @@
         ) t
     </select>
 
-    <!-- ========== 5) 明细报表(一行=一次已完成核销) ========== -->
+    <!-- ========== 5) 销售订单明细(一行=一笔购买订单) ========== -->
     <select id="detailReport" resultType="com.dlc.modules.sys.vo.PrivateReportDetailVo">
         SELECT
-            DATE_FORMAT(a.finish_at, '%Y-%m-%d')       AS finishDate,
-            s.storeName                                AS storeName,
-            c.coach_name                               AS coachName,
-            o.product_name                             AS productName,
-            IFNULL(o.member_name, o.member_mobile)     AS memberInfo,
-            o.order_no                                 AS orderNo,
-            o.lesson_count                             AS totalLessons,
-            a.lesson_count                             AS finishLessons,
-            ROUND(<include refid="RowIncome"/>, 2)     AS unitIncome,
-            ROUND(<include refid="RowCost"/>, 2)       AS unitCost,
-            ROUND(<include refid="RowIncome"/> - <include refid="RowCost"/>, 2)  AS unitGross
-        FROM pt_private_appointment a
-        JOIN pt_private_order o ON o.id = a.order_id
-        LEFT JOIN pt_coach c ON c.id = a.coach_id AND c.deleted = 0
-        LEFT JOIN store s ON s.storeId = a.store_id
+            DATE_FORMAT(o.created_at, '%Y-%m-%d %H:%i:%s')             AS purchaseDate,
+            sa.storeName                                               AS storeName,
+            c.coach_name                                               AS coachName,
+            o.product_name                                             AS productName,
+            TRIM(CONCAT_WS(' ', NULLIF(o.member_name, ''),
+                                NULLIF(o.member_mobile, '')))           AS memberInfo,
+            o.order_no                                                  AS orderNo,
+            CASE WHEN o.benefit_vip_card_id IS NULL
+                       OR o.benefit_vip_card_id = 0 THEN '普通会员'
+                 ELSE '权益会员' END                                    AS memberType,
+            o.order_status                                              AS orderStatus,
+            o.pay_method                                                AS payMethod,
+            ROUND(IFNULL(o.original_amount, 0), 2)                      AS originalAmount,
+            ROUND(IFNULL(o.discount_amount, 0), 2)                      AS discountAmount,
+            ROUND(IFNULL(o.paid_amount, 0), 2)                          AS paidAmount,
+            ROUND(IFNULL(o.refund_amount, 0), 2)                        AS refundAmount,
+            ROUND(IFNULL(o.paid_amount - o.refund_amount, 0), 2)        AS netAmount
+        FROM pt_private_order o
+        LEFT JOIN pt_coach c ON c.id = o.coach_id AND c.deleted = 0
+        LEFT JOIN store_address sa ON sa.storeAddrId = o.store_id
         <where>
-            <include refid="BaseFilter"/>
+            <include refid="SalesFilter"/>
         </where>
-        ORDER BY a.finish_at DESC, a.id DESC
+        ORDER BY o.created_at DESC, o.id DESC
         <if test="offset != null and limit != null">
             LIMIT #{offset}, #{limit}
         </if>
@@ -232,11 +305,10 @@
 
     <select id="detailReportTotal" resultType="int">
         SELECT COUNT(1)
-        FROM pt_private_appointment a
-        JOIN pt_private_order o ON o.id = a.order_id
-        LEFT JOIN pt_coach c ON c.id = a.coach_id AND c.deleted = 0
+        FROM pt_private_order o
+        LEFT JOIN pt_coach c ON c.id = o.coach_id AND c.deleted = 0
         <where>
-            <include refid="BaseFilter"/>
+            <include refid="SalesFilter"/>
         </where>
     </select>
 
@@ -252,13 +324,19 @@
         <if test="storeIds != null and storeIds != ''">
             AND a.store_id IN (${storeIds})
         </if>
+        <if test="storeId != null and storeId != ''">
+            AND a.store_id = #{storeId}
+        </if>
+        <if test="coachId != null and coachId != ''">
+            AND c.id = #{coachId}
+        </if>
         <if test="coachName != null and coachName != ''">
             AND c.coach_name LIKE concat('%', #{coachName}, '%')
         </if>
         <if test="productName != null and productName != ''">
             AND o.product_name LIKE concat('%', #{productName}, '%')
         </if>
-        AND ( s.storeId IS NULL
+        AND ( s.storeAddrId IS NULL
               OR c.id IS NULL
               OR fr.id IS NULL
               OR (IFNULL(fr.commission_rate, 0) &lt;= 0 AND IFNULL(fr.lesson_fee, 0) &lt;= 0)
@@ -289,7 +367,7 @@
             a.store_id                            AS storeId,
             a.coach_id                            AS coachId,
             CASE
-                WHEN s.storeId IS NULL       THEN '完成记录缺少门店'
+                WHEN s.storeAddrId IS NULL   THEN '完成记录缺少门店'
                 WHEN c.id IS NULL            THEN '完成记录缺少教练'
                 WHEN o.lesson_count &lt;= 0    THEN '订单总课时非法(无法折算收入)'
                 WHEN fr.id IS NULL           THEN '按课时提成未配置(课时成本按0)'
@@ -300,7 +378,7 @@
         FROM pt_private_appointment a
         JOIN pt_private_order o ON o.id = a.order_id
         LEFT JOIN pt_coach c ON c.id = a.coach_id AND c.deleted = 0
-        LEFT JOIN store s ON s.storeId = a.store_id
+        LEFT JOIN store_address s ON s.storeAddrId = a.store_id
         <include refid="AbnormalFeeJoin"/>
         <where>
             <include refid="AbnormalFilter"/>
@@ -316,7 +394,7 @@
         FROM pt_private_appointment a
         JOIN pt_private_order o ON o.id = a.order_id
         LEFT JOIN pt_coach c ON c.id = a.coach_id AND c.deleted = 0
-        LEFT JOIN store s ON s.storeId = a.store_id
+        LEFT JOIN store_address s ON s.storeAddrId = a.store_id
         <include refid="AbnormalFeeJoin"/>
         <where>
             <include refid="AbnormalFilter"/>

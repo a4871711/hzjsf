@@ -4,14 +4,32 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 
 /**
- * 私教收入报表 · 明细行 VO（一行=一次已完成核销，第23步 §19）。
- * unitIncome = 净实收(paid-refund) ÷ 订单总课时 × 本次完成课时（按 appointment 行先算，不先汇总）。
- * unitCost = unitIncome × 按课时提成比例（历史固定课时费兼容）；unitGross = unitIncome - unitCost。
+ * 私教收入报表 · 订单收款明细 VO。
+ * 新字段用于销售收款明细；原消课字段保留，避免旧调用方反序列化失败。
  *
  * @author claude
  */
 public class PrivateReportDetailVo implements Serializable {
     private static final long serialVersionUID = 1L;
+
+    /** 购买时间 */
+    private String purchaseDate;
+    /** 会员类型：普通会员/权益会员 */
+    private String memberType;
+    /** 订单状态 */
+    private Integer orderStatus;
+    /** 支付方式 */
+    private Integer payMethod;
+    /** 商品原价 */
+    private BigDecimal originalAmount;
+    /** 优惠合计 */
+    private BigDecimal discountAmount;
+    /** 实收金额 */
+    private BigDecimal paidAmount;
+    /** 退款登记 */
+    private BigDecimal refundAmount;
+    /** 净收入 */
+    private BigDecimal netAmount;
 
     /** 完成日期 DATE(finish_at) */
     private String finishDate;
@@ -35,6 +53,33 @@ public class PrivateReportDetailVo implements Serializable {
     private BigDecimal unitCost;
     /** 单次毛利 */
     private BigDecimal unitGross;
+
+    public String getPurchaseDate() { return purchaseDate; }
+    public void setPurchaseDate(String purchaseDate) { this.purchaseDate = purchaseDate; }
+
+    public String getMemberType() { return memberType; }
+    public void setMemberType(String memberType) { this.memberType = memberType; }
+
+    public Integer getOrderStatus() { return orderStatus; }
+    public void setOrderStatus(Integer orderStatus) { this.orderStatus = orderStatus; }
+
+    public Integer getPayMethod() { return payMethod; }
+    public void setPayMethod(Integer payMethod) { this.payMethod = payMethod; }
+
+    public BigDecimal getOriginalAmount() { return originalAmount; }
+    public void setOriginalAmount(BigDecimal originalAmount) { this.originalAmount = originalAmount; }
+
+    public BigDecimal getDiscountAmount() { return discountAmount; }
+    public void setDiscountAmount(BigDecimal discountAmount) { this.discountAmount = discountAmount; }
+
+    public BigDecimal getPaidAmount() { return paidAmount; }
+    public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
+
+    public BigDecimal getRefundAmount() { return refundAmount; }
+    public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }
+
+    public BigDecimal getNetAmount() { return netAmount; }
+    public void setNetAmount(BigDecimal netAmount) { this.netAmount = netAmount; }
 
     public String getFinishDate() { return finishDate; }
     public void setFinishDate(String finishDate) { this.finishDate = finishDate; }

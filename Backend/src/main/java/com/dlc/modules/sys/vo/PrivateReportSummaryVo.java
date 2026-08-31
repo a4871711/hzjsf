@@ -4,14 +4,24 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 
 /**
- * 私教收入报表 · 顶部汇总卡片 VO（第23步 §19）。
- * 口径：按已完成预约 finish_at 落统计日；单次收入=净实收÷订单总课时×本次完成课时（按行先算再 SUM）；
- * 课时成本命中 pt_coach_fee_rule(rule_type=1) 后按单次收入×比例计算，历史固定课时费兼容，缺配=0。
+ * 私教收入报表汇总 VO。
+ * 销售字段按订单购买时间统计；消课字段按预约完成时间统计，两者不混用。
  *
  * @author claude
  */
 public class PrivateReportSummaryVo implements Serializable {
     private static final long serialVersionUID = 1L;
+
+    /** 有效销售订单数（不含赠送单） */
+    private Long salesOrderCount;
+    /** 产生销售收款的购买门店数 */
+    private Long storeCount;
+    /** 实收总额（退款前的累计收款） */
+    private BigDecimal paidAmount;
+    /** 累计退款登记 */
+    private BigDecimal refundAmount;
+    /** 净收入 = 实收总额 - 退款登记 */
+    private BigDecimal netAmount;
 
     /** 核销课时（本次完成课时合计） */
     private Long totalLessons;
@@ -23,6 +33,21 @@ public class PrivateReportSummaryVo implements Serializable {
     private BigDecimal grossProfit;
     /** 毛利率(%) = grossProfit/income*100，income=0 显示 0 */
     private BigDecimal grossRate;
+
+    public Long getSalesOrderCount() { return salesOrderCount; }
+    public void setSalesOrderCount(Long salesOrderCount) { this.salesOrderCount = salesOrderCount; }
+
+    public Long getStoreCount() { return storeCount; }
+    public void setStoreCount(Long storeCount) { this.storeCount = storeCount; }
+
+    public BigDecimal getPaidAmount() { return paidAmount; }
+    public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
+
+    public BigDecimal getRefundAmount() { return refundAmount; }
+    public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }
+
+    public BigDecimal getNetAmount() { return netAmount; }
+    public void setNetAmount(BigDecimal netAmount) { this.netAmount = netAmount; }
 
     public Long getTotalLessons() { return totalLessons; }
     public void setTotalLessons(Long totalLessons) { this.totalLessons = totalLessons; }

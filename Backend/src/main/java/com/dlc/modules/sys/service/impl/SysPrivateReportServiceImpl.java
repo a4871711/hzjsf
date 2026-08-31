@@ -14,8 +14,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 私教收入报表 Service 实现（第23步 §19）。纯只读聚合查询，无写。
- * 分页在此层拼 offset/limit（默认 page=1、limit=10），口径全部落在 SQL（见 PtPrivateReportDao.xml）。
+ * 私教收入报表 Service 实现。纯只读聚合查询，无写。
+ * 销售收款与消课提成分别查询，在此合并为一份概览；分页口径落在 SQL。
  *
  * @author claude
  */
@@ -26,15 +26,44 @@ public class SysPrivateReportServiceImpl implements SysPrivateReportService {
     private PtPrivateReportDao ptPrivateReportDao;
 
     @Override
+    public List<Map<String, Object>> queryCoachOptions(String keyword, String storeIds) {
+        return ptPrivateReportDao.queryCoachOptions(keyword, storeIds);
+    }
+
+    @Override
     public PrivateReportSummaryVo summary(Map<String, Object> params) {
         PrivateReportSummaryVo vo = ptPrivateReportDao.summary(params);
         if (vo == null) {
-            // 区间内无数据：返回全 0，避免前端拿到 null
             vo = new PrivateReportSummaryVo();
+        }
+        if (vo.getSalesOrderCount() == null) { vo.setSalesOrderCount(0L); }
+        if (vo.getStoreCount() == null) { vo.setStoreCount(0L); }
+        if (vo.getPaidAmount() == null) { vo.setPaidAmount(BigDecimal.ZERO); }
+        if (vo.getRefundAmount() == null) { vo.setRefundAmount(BigDecimal.ZERO); }
+        if (vo.getNetAmount() == null) { vo.setNetAmount(BigDecimal.ZERO); }
+
+        // 消课数据只表示履约和提成成本，不再冒充销售收款；但保留在概览中供经营对照。
+        PrivateReportSummaryVo lesson = ptPrivateReportDao.lessonSummary(params);
+        if (lesson != null) {
+            vo.setTotalLessons(lesson.getTotalLessons());
+            vo.setIncome(lesson.getIncome());
+            vo.setCost(lesson.getCost());
+            vo.setGrossProfit(lesson.getGrossProfit());
+            vo.setGrossRate(lesson.getGrossRate());
+        }
+        if (vo.getTotalLessons() == null) {
             vo.setTotalLessons(0L);
+        }
+        if (vo.getIncome() == null) {
             vo.setIncome(BigDecimal.ZERO);
+        }
+        if (vo.getCost() == null) {
             vo.setCost(BigDecimal.ZERO);
+        }
+        if (vo.getGrossProfit() == null) {
             vo.setGrossProfit(BigDecimal.ZERO);
+        }
+        if (vo.getGrossRate() == null) {
             vo.setGrossRate(BigDecimal.ZERO);
         }
         return vo;

@@ -13,9 +13,9 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * 私教收入报表(第23步 §19)。路径 /sys/privateReport。纯统计查询,无写操作。
- * 权限统一 sys:privateReport:list;beginDate/endDate 必填;门店隔离 storeIds。
- * 口径见 mapper/sys/PtPrivateReportDao.xml(先按 appointment 行算单次收入再 SUM,成本命中课时费缺配=0 进异常分流)。
+ * 私教收入报表。路径 /sys/privateReport。纯统计查询，无写操作。
+ * 销售收款按订单购买时间/购买门店统计；消课成本和提成仍按预约完成时间统计。
+ * 权限统一 sys:privateReport:list；beginDate/endDate 必填；门店隔离使用 store_address 主键集合。
  *
  * @author claude
  */
@@ -26,7 +26,19 @@ public class SysPrivateReportController extends AbstractController {
     @Autowired
     private SysPrivateReportService sysPrivateReportService;
 
-    /** 顶部 4 卡片汇总。 */
+    /** 报表教练候选：按绑定手机号、教练姓名或 ID 远程搜索。 */
+    @RequestMapping("/coachOptions")
+    @RequiresPermissions("sys:privateReport:list")
+    public R coachOptions(@RequestParam(value = "keyword", required = false) String keyword) {
+        String value = StringUtils.trimToNull(keyword);
+        if (value == null) {
+            return R.ok().put("list", java.util.Collections.emptyList());
+        }
+        return R.ok().put("list", sysPrivateReportService.queryCoachOptions(
+                value, ShiroUtils.getUserEntity().getStoreAddrIds()));
+    }
+
+    /** 销售收款 + 消课成本汇总。 */
     @RequestMapping("/summary")
     @RequiresPermissions("sys:privateReport:list")
     public R summary(@RequestParam Map<String, Object> params) {
@@ -35,7 +47,7 @@ public class SysPrivateReportController extends AbstractController {
         return R.ok().put("summary", sysPrivateReportService.summary(params));
     }
 
-    /** 门店分组报表。 */
+    /** 按订单购买门店汇总销售收款。 */
     @RequestMapping("/storeReport")
     @RequiresPermissions("sys:privateReport:list")
     public R storeReport(@RequestParam Map<String, Object> params) {
@@ -62,7 +74,7 @@ public class SysPrivateReportController extends AbstractController {
         return R.ok().put("page", sysPrivateReportService.courseReport(params));
     }
 
-    /** 明细报表（一行=一次已完成核销）。 */
+    /** 销售收款明细（一行=一笔有效购买订单）。 */
     @RequestMapping("/detailReport")
     @RequiresPermissions("sys:privateReport:list")
     public R detailReport(@RequestParam Map<String, Object> params) {
@@ -91,8 +103,8 @@ public class SysPrivateReportController extends AbstractController {
                 || end == null || StringUtils.isBlank(end.toString())) {
             return R.error("请选择统计日期");
         }
-        // 门店数据隔离：非超管按所属门店过滤（超管 storeIds 为空则不过滤）
-        params.put("storeIds", ShiroUtils.getUserEntity().getStoreIds());
+        // 私教订单和预约的 store_id 对应 store_address.storeAddrId，不能使用旧 store 表的 storeIds。
+        params.put("storeIds", ShiroUtils.getUserEntity().getStoreAddrIds());
         return null;
     }
 }

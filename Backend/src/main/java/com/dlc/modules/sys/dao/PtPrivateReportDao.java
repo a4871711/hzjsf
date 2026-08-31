@@ -4,17 +4,15 @@ import com.dlc.modules.sys.vo.PrivateReportDetailVo;
 import com.dlc.modules.sys.vo.PrivateReportRowVo;
 import com.dlc.modules.sys.vo.PrivateReportSummaryVo;
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
 import java.util.Map;
 
 /**
- * 私教收入报表 Dao（第23步 §19，纯只读聚合查询，无写）。
- * 口径统一（见 mapper/sys/PtPrivateReportDao.xml）：
- * - 按已完成预约 finish_at 落统计日；beginDate/endDate 必填，门店隔离 storeIds。
- * - 单次收入 = 净实收(paid-refund) ÷ 订单总课时 × 本次完成课时（按 appointment 行先算再 SUM）。
- * - 成本命中 pt_coach_fee_rule(rule_type=1，先(coach,product)后(coach,0))，缺配=0 且进异常列表。
+ * 私教收入报表 Dao（纯只读聚合查询，无写）。
+ * 销售收款与消课提成分开统计，详细口径见 mapper/sys/PtPrivateReportDao.xml。
  * - lesson_count>0 防除零；毛利率 income=0 显示 0。
  *
  * @author claude
@@ -23,8 +21,15 @@ import java.util.Map;
 @Repository
 public interface PtPrivateReportDao {
 
-    /** 顶部 4 卡片汇总。 */
+    /** 报表教练远程搜索候选，受管理员门店范围限制。 */
+    List<Map<String, Object>> queryCoachOptions(@Param("keyword") String keyword,
+                                                @Param("storeIds") String storeIds);
+
+    /** 销售订单收款汇总。 */
     PrivateReportSummaryVo summary(Map<String, Object> params);
+
+    /** 已完成预约的消课、成本和毛利汇总。 */
+    PrivateReportSummaryVo lessonSummary(Map<String, Object> params);
 
     /** 门店分组报表。 */
     List<PrivateReportRowVo> storeReport(Map<String, Object> params);
@@ -41,7 +46,7 @@ public interface PtPrivateReportDao {
 
     int courseReportTotal(Map<String, Object> params);
 
-    /** 明细报表（一行=一次已完成核销）。 */
+    /** 销售订单收款明细（一行=一笔有效购买订单）。 */
     List<PrivateReportDetailVo> detailReport(Map<String, Object> params);
 
     int detailReportTotal(Map<String, Object> params);

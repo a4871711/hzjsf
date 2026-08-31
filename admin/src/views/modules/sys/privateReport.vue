@@ -14,15 +14,31 @@
         </el-date-picker>
       </el-form-item>
       <el-form-item label="门店">
-        <el-select v-model="filter.storeId" filterable clearable placeholder="全部门店" style="width:160px">
+        <el-select v-model="filters.storeId" filterable clearable placeholder="全部门店" style="width:160px">
           <el-option v-for="op in storeOptions" :label="op.label" :value="op.value" :key="op.value"></el-option>
         </el-select>
       </el-form-item>
       <el-form-item label="教练">
-        <el-input v-model="filter.coachName" placeholder="教练姓名" style="width:140px"></el-input>
+        <el-select
+          v-model="filters.coachId"
+          filterable
+          remote
+          clearable
+          reserve-keyword
+          :remote-method="searchCoachOptions"
+          :loading="coachLoading"
+          placeholder="输入绑定手机号、姓名或ID"
+          style="width:220px">
+          <el-option
+            v-for="op in coachOptions"
+            :key="op.id"
+            :label="coachOptionLabel(op)"
+            :value="op.id">
+          </el-option>
+        </el-select>
       </el-form-item>
       <el-form-item label="课程">
-        <el-input v-model="filter.productName" placeholder="课程/商品" style="width:140px"></el-input>
+        <el-input v-model="filters.productName" placeholder="课程/商品" style="width:140px"></el-input>
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" @click="query">查询</el-button>
@@ -31,74 +47,79 @@
 
     <!-- 口径说明 -->
     <div class="pr-caliber">
-      口径说明：收入 = 净实收 ÷ 订单总课时 × 完成课时；课时成本 = 单次收入 × 按课时提成比例；预约完成即核销（按完成日期统计）。
+      销售收入按订单购买时间、购买门店统计；净收入 = 实收总额 - 退款登记。教练/课程消课与提成仍按预约完成日期统计。
     </div>
 
     <!-- 统计卡片 -->
     <el-row :gutter="16" class="pr-stat">
       <el-col :span="6">
         <div class="pr-card">
-          <div class="pr-num">{{ summary.totalLessons || 0 }}</div>
-          <div class="pr-label">核销课时(节)</div>
+          <div class="pr-num">{{ summary.salesOrderCount || 0 }}</div>
+          <div class="pr-label">销售订单（{{ summary.storeCount || 0 }} 家门店）</div>
         </div>
       </el-col>
       <el-col :span="6">
         <div class="pr-card">
-          <div class="pr-num">¥{{ money(summary.income) }}</div>
-          <div class="pr-label">收入金额</div>
+          <div class="pr-num">¥{{ money(summary.paidAmount) }}</div>
+          <div class="pr-label">实收总额</div>
         </div>
       </el-col>
       <el-col :span="6">
         <div class="pr-card">
-          <div class="pr-num">¥{{ money(summary.cost) }}</div>
-          <div class="pr-label">课时成本</div>
+          <div class="pr-num pr-refund">¥{{ money(summary.refundAmount) }}</div>
+          <div class="pr-label">退款登记</div>
         </div>
       </el-col>
       <el-col :span="6">
         <div class="pr-card pr-card-profit">
-          <div class="pr-num">¥{{ money(summary.grossProfit) }}</div>
-          <div class="pr-label">毛利 / 毛利率 {{ rate(summary.grossRate) }}</div>
+          <div class="pr-num">¥{{ money(summary.netAmount) }}</div>
+          <div class="pr-label">净收入</div>
         </div>
       </el-col>
     </el-row>
 
-    <!-- 6 个报表 Tab -->
+    <!-- 销售收入为主报表，消课与提成作为辅助报表 -->
     <el-tabs v-model="activeTab" @tab-click="onTab">
-      <el-tab-pane label="概览" name="summary">
+      <el-tab-pane label="销售概览" name="summary">
+        <el-descriptions :column="2" border size="medium">
+          <el-descriptions-item label="销售订单">{{ summary.salesOrderCount || 0 }} 单</el-descriptions-item>
+          <el-descriptions-item label="涉及门店">{{ summary.storeCount || 0 }} 家</el-descriptions-item>
+          <el-descriptions-item label="实收总额">¥{{ money(summary.paidAmount) }}</el-descriptions-item>
+          <el-descriptions-item label="退款登记"><span class="pr-danger">¥{{ money(summary.refundAmount) }}</span></el-descriptions-item>
+          <el-descriptions-item label="净收入"><span class="pr-green">¥{{ money(summary.netAmount) }}</span></el-descriptions-item>
+        </el-descriptions>
+        <div class="pr-section-title">消课与提成（按预约完成日期）</div>
         <el-descriptions :column="2" border size="medium">
           <el-descriptions-item label="核销课时">{{ summary.totalLessons || 0 }} 节</el-descriptions-item>
-          <el-descriptions-item label="收入金额">¥{{ money(summary.income) }}</el-descriptions-item>
+          <el-descriptions-item label="分摊收入">¥{{ money(summary.income) }}</el-descriptions-item>
           <el-descriptions-item label="课时成本">¥{{ money(summary.cost) }}</el-descriptions-item>
-          <el-descriptions-item label="毛利">
-            <span class="pr-green">¥{{ money(summary.grossProfit) }}</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="毛利率">
-            <span class="pr-green">{{ rate(summary.grossRate) }}</span>
-          </el-descriptions-item>
+          <el-descriptions-item label="分摊毛利"><span class="pr-green">¥{{ money(summary.grossProfit) }}</span></el-descriptions-item>
+          <el-descriptions-item label="分摊毛利率"><span class="pr-green">{{ rate(summary.grossRate) }}</span></el-descriptions-item>
         </el-descriptions>
       </el-tab-pane>
 
-      <el-tab-pane label="门店报表" name="store">
+      <el-tab-pane label="门店收入" name="store">
+        <div class="pr-caliber">各门店净收入合计应等于上方净收入。点击“查看订单”可下钻到该门店的订单明细。</div>
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="storeCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
 
-      <el-tab-pane label="教练报表" name="coach">
+      <el-tab-pane label="教练消课" name="coach">
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="coachCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
 
-      <el-tab-pane label="课程报表" name="course">
+      <el-tab-pane label="课程消课" name="course">
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="courseCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
 
-      <el-tab-pane label="明细报表" name="detail">
+      <el-tab-pane label="订单明细" name="detail">
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="detailCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
 
-      <el-tab-pane label="异常数据" name="abnormal">
+      <el-tab-pane label="消课异常" name="abnormal">
         <div class="pr-caliber">异常数据：完成核销行中缺门店 / 缺教练 / 未配按课时提成(课时成本按0)，不计入正式汇总。</div>
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="abnormalCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
@@ -113,10 +134,13 @@ export default {
     return {
       activeTab: 'summary',
       storeOptions: [],
+      coachOptions: [],
+      coachLoading: false,
+      coachSearchSeq: 0,
       dateRange: [],
-      filter: {
+      filters: {
         storeId: '',
-        coachName: '',
+        coachId: '',
         productName: ''
       },
       summary: {},
@@ -124,16 +148,23 @@ export default {
       tableData: [],
       pagination: { limit: 10, page: 1, offset: 1, total: 0 },
       storeCols: [
-        { label: '门店', prop: 'storeName' },
-        { label: '完成课时', prop: 'finishLessons' },
-        { label: '收入', prop: 'income', formatter: e => '¥' + this.money(e.income) },
-        { label: '成本', prop: 'cost', formatter: e => '¥' + this.money(e.cost) },
-        { label: '毛利', prop: 'grossProfit', itemClass: () => 'pr-green', formatter: e => '¥' + this.money(e.grossProfit) },
-        { label: '毛利率', prop: 'grossRate', itemClass: () => 'pr-green', formatter: e => this.rate(e.grossRate) }
+        { label: '购买门店', prop: 'groupName' },
+        { label: '订单数', prop: 'orderCount', width: 100 },
+        { label: '实收总额', prop: 'paidAmount', formatter: e => '¥' + this.money(e.paidAmount) },
+        { label: '退款登记', prop: 'refundAmount', itemClass: () => 'pr-danger', formatter: e => '¥' + this.money(e.refundAmount) },
+        { label: '净收入', prop: 'netAmount', itemClass: () => 'pr-green', formatter: e => '¥' + this.money(e.netAmount) },
+        {
+          label: '操作',
+          type: 'button',
+          width: 120,
+          btnList: [
+            { label: '查看订单', type: 'primary', size: 'mini', handle: row => this.viewStoreDetail(row) }
+          ]
+        }
       ],
       coachCols: [
-        { label: '教练姓名', prop: 'coachName' },
-        { label: '所属门店', prop: 'storeName' },
+        { label: '教练姓名', prop: 'groupName' },
+        { label: '所属门店', prop: 'coachStoreName' },
         { label: '完成课时', prop: 'finishLessons' },
         { label: '收入', prop: 'income', formatter: e => '¥' + this.money(e.income) },
         { label: '成本', prop: 'cost', formatter: e => '¥' + this.money(e.cost) },
@@ -141,7 +172,7 @@ export default {
         { label: '毛利率', prop: 'grossRate', itemClass: () => 'pr-green', formatter: e => this.rate(e.grossRate) }
       ],
       courseCols: [
-        { label: '课程名', prop: 'productName' },
+        { label: '课程名', prop: 'groupName' },
         { label: '完成课时', prop: 'finishLessons' },
         { label: '收入', prop: 'income', formatter: e => '¥' + this.money(e.income) },
         { label: '成本', prop: 'cost', formatter: e => '¥' + this.money(e.cost) },
@@ -149,17 +180,18 @@ export default {
         { label: '毛利率', prop: 'grossRate', itemClass: () => 'pr-green', formatter: e => this.rate(e.grossRate) }
       ],
       detailCols: [
-        { label: '完成日期', prop: 'finishDate', width: 110 },
-        { label: '门店', prop: 'storeName' },
+        { label: '购买时间', prop: 'purchaseDate', width: 150 },
+        { label: '购买门店', prop: 'storeName' },
+        { label: '订单号', prop: 'orderNo', width: 180 },
+        { label: '会员', prop: 'memberInfo' },
+        { label: '会员类型', prop: 'memberType', width: 90 },
+        { label: '商品', prop: 'productName' },
         { label: '教练', prop: 'coachName' },
-        { label: '课程', prop: 'productName' },
-        { label: '用户', prop: 'memberInfo' },
-        { label: '订单号', prop: 'orderNo', width: 160 },
-        { label: '总课时', prop: 'totalLessons', width: 80 },
-        { label: '本次完成', prop: 'finishLessons', width: 90 },
-        { label: '单次收入', prop: 'unitIncome', formatter: e => '¥' + this.money(e.unitIncome) },
-        { label: '单次成本', prop: 'unitCost', formatter: e => '¥' + this.money(e.unitCost) },
-        { label: '单次毛利', prop: 'unitGross', itemClass: () => 'pr-green', formatter: e => '¥' + this.money(e.unitGross) }
+        { label: '支付方式', prop: 'payMethod', width: 90, formatter: e => this.payMethodText(e.payMethod) },
+        { label: '实收金额', prop: 'paidAmount', formatter: e => '¥' + this.money(e.paidAmount) },
+        { label: '退款登记', prop: 'refundAmount', itemClass: () => 'pr-danger', formatter: e => '¥' + this.money(e.refundAmount) },
+        { label: '净收入', prop: 'netAmount', itemClass: () => 'pr-green', formatter: e => '¥' + this.money(e.netAmount) },
+        { label: '订单状态', prop: 'orderStatus', width: 90, formatter: e => this.orderStatusText(e.orderStatus) }
       ],
       abnormalCols: [
         { label: '完成日期', prop: 'finishDate', width: 120 },
@@ -188,6 +220,14 @@ export default {
       if (isNaN(n)) return '0%'
       return n.toFixed(2) + '%'
     },
+    payMethodText (m) {
+      var map = { 1: '微信', 2: '支付宝', 3: '储值', 4: '分期', 9: '其他' }
+      return map[m] || '—'
+    },
+    orderStatusText (status) {
+      var map = { 1: '首付已付', 2: '已结清', 4: '已退款' }
+      return map[status] || '—'
+    },
     initDate () {
       var now = new Date()
       var start = new Date(now.getTime() - 29 * 24 * 3600 * 1000)
@@ -201,9 +241,37 @@ export default {
       return {
         beginDate: range[0] || '',
         endDate: range[1] || '',
-        storeId: this.filter.storeId,
-        coachName: this.filter.coachName,
-        productName: this.filter.productName
+        storeId: this.filters.storeId,
+        coachId: this.filters.coachId,
+        productName: this.filters.productName
+      }
+    },
+    coachOptionLabel (item) {
+      var mobile = item.boundMobile ? ' ' + item.boundMobile : ' 未绑定手机号'
+      return (item.coachName || '未命名教练') + mobile + '（ID:' + item.id + '）'
+    },
+    async searchCoachOptions (keyword) {
+      var value = (keyword || '').trim()
+      var seq = ++this.coachSearchSeq
+      if (!value) {
+        this.coachOptions = []
+        this.coachLoading = false
+        return
+      }
+      this.coachLoading = true
+      try {
+        var res = await this.apis.privateReport_coachOptions({ keyword: value })
+        if (seq === this.coachSearchSeq) {
+          this.coachOptions = (res && res.list) || []
+        }
+      } catch (e) {
+        if (seq === this.coachSearchSeq) {
+          this.coachOptions = []
+        }
+      } finally {
+        if (seq === this.coachSearchSeq) {
+          this.coachLoading = false
+        }
       }
     },
     async getStoreList () {
@@ -231,6 +299,15 @@ export default {
       this.pagination.offset = 1
       this.pagination.page = 1
       this.loadTab()
+    },
+    viewStoreDetail (row) {
+      // 下钻时复用页面公共门店条件，确保明细金额与所选门店汇总口径完全一致。
+      this.filters.storeId = row.storeId
+      this.activeTab = 'detail'
+      this.pagination.offset = 1
+      this.pagination.page = 1
+      this.getSummary()
+      this.$nextTick(() => this.loadTab())
     },
     pageTable (p) {
       if (p) this.pagination.offset = p.page
@@ -289,6 +366,14 @@ export default {
 .pr-stat {
   margin-bottom: 20px;
 }
+.pr-section-title {
+  margin: 22px 0 10px;
+  padding-left: 10px;
+  border-left: 3px solid #409eff;
+  color: #303133;
+  font-size: 15px;
+  font-weight: bold;
+}
 .pr-card {
   padding: 18px 20px;
   border-radius: 6px;
@@ -304,6 +389,9 @@ export default {
     font-size: 13px;
     color: #909399;
   }
+}
+.pr-refund {
+  color: #f56c6c !important;
 }
 .pr-card-profit {
   background: #f0f9eb;

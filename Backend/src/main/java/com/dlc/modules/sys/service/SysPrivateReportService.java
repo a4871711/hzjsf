@@ -3,21 +3,25 @@ package com.dlc.modules.sys.service;
 import com.dlc.common.utils.PageUtils;
 import com.dlc.modules.sys.vo.PrivateReportSummaryVo;
 
+import java.util.List;
 import java.util.Map;
 
 /**
- * 私教收入报表 Service（第23步 §19，纯只读聚合查询）。
- * 口径见 mapper/sys/PtPrivateReportDao.xml：先按 appointment 行算单次收入再 SUM；课时成本按提成比例计算，缺配=0 进异常分流。
- * beginDate/endDate 必填，门店隔离由 controller 传入 storeIds。
+ * 私教收入报表 Service（纯只读聚合查询）。
+ * 销售收款按订单购买时间和购买门店统计；消课与提成按预约完成时间统计。
+ * beginDate/endDate 必填，门店隔离由 Controller 传入 store_address 主键集合。
  *
  * @author claude
  */
 public interface SysPrivateReportService {
 
-    /** 顶部 4 卡片汇总。 */
+    /** 按绑定手机号、教练姓名或 ID 查询报表教练候选。 */
+    List<Map<String, Object>> queryCoachOptions(String keyword, String storeIds);
+
+    /** 销售收款与消课提成概览。 */
     PrivateReportSummaryVo summary(Map<String, Object> params);
 
-    /** 门店分组报表（分页）。 */
+    /** 购买门店销售收入报表（分页）。 */
     PageUtils storeReport(Map<String, Object> params);
 
     /** 教练分组报表（分页）。 */
@@ -26,7 +30,7 @@ public interface SysPrivateReportService {
     /** 课程分组报表（分页）。 */
     PageUtils courseReport(Map<String, Object> params);
 
-    /** 明细报表（分页）。 */
+    /** 销售订单收款明细（分页）。 */
     PageUtils detailReport(Map<String, Object> params);
 
     /** 异常数据列表（分页）。 */

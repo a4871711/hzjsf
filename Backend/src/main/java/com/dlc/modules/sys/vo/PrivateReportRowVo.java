@@ -4,7 +4,7 @@ import java.io.Serializable;
 import java.math.BigDecimal;
 
 /**
- * 私教收入报表 · 分组行 VO（门店/教练/课程报表通用，第23步 §19）。
+ * 私教收入报表 · 分组行 VO（门店销售/教练消课/课程消课通用）。
  * groupName 按分组维度落值：门店报表=门店名，教练报表=教练姓名，课程报表=课程名。
  * coachStoreName 仅教练报表用（教练所属门店，可空）。
  *
@@ -15,6 +15,16 @@ public class PrivateReportRowVo implements Serializable {
 
     /** 分组名称：门店名/教练姓名/课程名 */
     private String groupName;
+    /** 购买门店 ID（仅门店销售报表填充） */
+    private Long storeId;
+    /** 销售订单数（仅门店销售报表填充） */
+    private Long orderCount;
+    /** 实收总额（仅门店销售报表填充） */
+    private BigDecimal paidAmount;
+    /** 退款登记（仅门店销售报表填充） */
+    private BigDecimal refundAmount;
+    /** 净收入（仅门店销售报表填充） */
+    private BigDecimal netAmount;
     /** 教练所属门店（仅教练报表填充） */
     private String coachStoreName;
     /** 完成课时（本次完成课时合计） */
@@ -30,6 +40,21 @@ public class PrivateReportRowVo implements Serializable {
 
     public String getGroupName() { return groupName; }
     public void setGroupName(String groupName) { this.groupName = groupName; }
+
+    public Long getStoreId() { return storeId; }
+    public void setStoreId(Long storeId) { this.storeId = storeId; }
+
+    public Long getOrderCount() { return orderCount; }
+    public void setOrderCount(Long orderCount) { this.orderCount = orderCount; }
+
+    public BigDecimal getPaidAmount() { return paidAmount; }
+    public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
+
+    public BigDecimal getRefundAmount() { return refundAmount; }
+    public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }
+
+    public BigDecimal getNetAmount() { return netAmount; }
+    public void setNetAmount(BigDecimal netAmount) { this.netAmount = netAmount; }
 
     public String getCoachStoreName() { return coachStoreName; }
     public void setCoachStoreName(String coachStoreName) { this.coachStoreName = coachStoreName; }
