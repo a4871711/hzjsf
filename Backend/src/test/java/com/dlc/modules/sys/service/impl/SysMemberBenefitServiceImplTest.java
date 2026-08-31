@@ -23,10 +23,13 @@ public class SysMemberBenefitServiceImplTest {
     @Test
     public void shouldConvertIncreaseAndDecreaseToSignedOffset() throws Exception {
         Method method = findMethod("toSignedOffset", String.class, Integer.class);
+        Method lessonMethod = findMethod("toSignedLessonOffset", String.class, Integer.class);
         SysMemberBenefitServiceImpl service = serviceWithDao(0, 0, 0);
 
         assertEquals(Integer.valueOf(30), method.invoke(service, "increase", 30));
         assertEquals(Integer.valueOf(-7), method.invoke(service, "decrease", 7));
+        assertEquals(Integer.valueOf(5), lessonMethod.invoke(service, "increase", 5));
+        assertEquals(Integer.valueOf(-3), lessonMethod.invoke(service, "decrease", 3));
 
         try {
             method.invoke(service, "increase", 0);
@@ -34,6 +37,35 @@ public class SysMemberBenefitServiceImplTest {
         } catch (InvocationTargetException expected) {
             assertTrue(expected.getCause() instanceof RRException);
         }
+    }
+
+    @Test
+    public void shouldRejectWholeLessonDecreaseWhenOneBenefitHasInsufficientRemainingLessons() throws Exception {
+        SysMemberBenefitServiceImpl service = serviceWithLessonDao(
+                Arrays.asList(10L), 2, null, null);
+
+        try {
+            service.batchAdjustTotalLessons(Arrays.asList(10L, 11L), "decrease", 3, "100,101");
+            fail("任一权益剩余课时不足时必须整批拒绝");
+        } catch (RRException expected) {
+            assertTrue(expected.getMessage().contains("剩余课时不足"));
+        }
+    }
+
+    @Test
+    public void shouldAdjustTotalAndRemainingLessonsWithSameSignedOffset() throws Exception {
+        List<String> calls = new ArrayList<String>();
+        List<Integer> updateOffsets = new ArrayList<Integer>();
+        List<Long> ids = Arrays.asList(10L, 11L);
+        SysMemberBenefitServiceImpl service = serviceWithLessonDao(ids, 2, calls, updateOffsets);
+
+        service.batchAdjustTotalLessons(ids, "increase", 5, "100,101");
+        service.batchAdjustTotalLessons(ids, "decrease", 2, "100,101");
+
+        assertEquals(Arrays.asList(
+                "lockLessonAdjustableBenefitIds", "updateTotalLessonsBatch",
+                "lockLessonAdjustableBenefitIds", "updateTotalLessonsBatch"), calls);
+        assertEquals(Arrays.asList(5, -2), updateOffsets);
     }
 
     @Test
@@ -144,6 +176,39 @@ public class SysMemberBenefitServiceImplTest {
                 }
                 if ("endPauseBatch".equals(method.getName())) {
                     return endRows;
+                }
+                if (method.getReturnType() == int.class) {
+                    return 0;
+                }
+                return null;
+            }
+        };
+        SysMemberBenefitDao dao = (SysMemberBenefitDao) Proxy.newProxyInstance(
+                SysMemberBenefitDao.class.getClassLoader(),
+                new Class<?>[]{SysMemberBenefitDao.class}, handler);
+        setField(service, "sysMemberBenefitDao", dao);
+        return service;
+    }
+
+    private SysMemberBenefitServiceImpl serviceWithLessonDao(final List<Long> adjustableIds,
+                                                              final int updateRows,
+                                                              final List<String> calls,
+                                                              final List<Integer> updateOffsets) throws Exception {
+        SysMemberBenefitServiceImpl service = new SysMemberBenefitServiceImpl();
+        InvocationHandler handler = new InvocationHandler() {
+            @Override
+            public Object invoke(Object proxy, Method method, Object[] args) {
+                if (calls != null) {
+                    calls.add(method.getName());
+                }
+                if ("lockLessonAdjustableBenefitIds".equals(method.getName())) {
+                    return adjustableIds;
+                }
+                if ("updateTotalLessonsBatch".equals(method.getName())) {
+                    if (updateOffsets != null) {
+                        updateOffsets.add((Integer) args[1]);
+                    }
+                    return updateRows;
                 }
                 if (method.getReturnType() == int.class) {
                     return 0;

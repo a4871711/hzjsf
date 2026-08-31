@@ -1559,6 +1559,15 @@ export default {
 			data: $http.adornData({ ...data }, false, 'json')
 		});
 	},
+	// 会员私教权益-批量增加/减少总课时({benefitIds,operation:increase|decrease,lessons})
+	memberBenefit_batchAdjustTotalLessons(data) {
+		return $http({
+			url: $http.adornUrl('/sys/memberBenefit/batchAdjustTotalLessons'),
+			method: 'post',
+			contentType: 'json',
+			data: $http.adornData({ ...data }, false, 'json')
+		});
+	},
 	// 会员私教权益-批量变更未来归属门店({benefitIds,storeAddrId})
 	memberBenefit_batchChangeStore(data) {
 		return $http({

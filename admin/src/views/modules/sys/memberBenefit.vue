@@ -2,7 +2,7 @@
   <div>
     <div class="page-head">
       <h2 class="page-title">会员私教权益</h2>
-      <p class="page-sub">会员已购私教课时账本查看；支持后台批量请假、调整有效期、变更未来归属门店和所属服务人</p>
+      <p class="page-sub">会员已购私教课时账本查看；支持后台批量调整课时、请假、有效期、归属门店和服务人</p>
     </div>
 
     <!-- 顶部统计卡:取 list 返回的 stat -->
@@ -75,6 +75,25 @@
       <span slot="footer">
         <el-button @click="validityDialog.show = false">取消</el-button>
         <el-button type="primary" @click="submitValidity">确定</el-button>
+      </span>
+    </el-dialog>
+
+    <el-dialog
+      :title="lessonDialog.operation === 'increase' ? '批量增加总课时' : '批量减少总课时'"
+      :visible.sync="lessonDialog.show"
+      width="460px"
+      :close-on-click-modal="false">
+      <el-form label-width="100px">
+        <el-form-item label="调整课时">
+          <el-input-number v-model="lessonDialog.lessons" :min="1" :max="100000" :step="1" controls-position="right" />
+          <span class="unit-text">节</span>
+        </el-form-item>
+        <div class="dialog-tip" v-if="lessonDialog.operation === 'increase'">每条权益的总课时和剩余课时将同时增加。</div>
+        <div class="dialog-tip" v-else>只扣减剩余可约课时；任一权益剩余不足时，整批取消。</div>
+      </el-form>
+      <span slot="footer">
+        <el-button @click="lessonDialog.show = false">取消</el-button>
+        <el-button type="primary" @click="submitLessons">确定</el-button>
       </span>
     </el-dialog>
 
@@ -202,6 +221,8 @@ export default {
         { label: "搜索", type: "primary", handle: e => { this.pagination.offset = 1; this.getData(); } },
       ],
       tableHandles: [
+        { label: '批量增加总课时', type: 'primary', icon: 'el-icon-plus', handle: () => this.openLessonDialog('increase') },
+        { label: '批量减少总课时', type: 'warning', icon: 'el-icon-minus', handle: () => this.openLessonDialog('decrease') },
         { label: '批量增加有效期', type: 'primary', icon: 'el-icon-plus', handle: () => this.openValidityDialog('increase') },
         { label: '批量减少有效期', type: 'warning', icon: 'el-icon-minus', handle: () => this.openValidityDialog('decrease') },
         { label: '批量变更门店', type: 'success', icon: 'el-icon-office-building', handle: () => this.openStoreDialog() },
@@ -236,6 +257,7 @@ export default {
       pagination: { limit: 10, offset: 1, total: 1 },
       detailVisible: false,
       detail: null,
+      lessonDialog: { show: false, operation: 'increase', lessons: 1 },
       validityDialog: { show: false, operation: 'increase', days: 1 },
       storeDialog: { show: false, storeAddrId: '' },
       coachDialog: { show: false, coachId: '' },
@@ -306,6 +328,40 @@ export default {
         this.$refs.benefitTable.clearSelection();
       }
       this.selectList = [];
+    },
+    openLessonDialog(operation) {
+      if (!this.selectedBenefitIds()) return;
+      this.lessonDialog.operation = operation;
+      this.lessonDialog.lessons = 1;
+      this.lessonDialog.show = true;
+    },
+    submitLessons() {
+      var benefitIds = this.selectedBenefitIds();
+      var lessons = Number(this.lessonDialog.lessons);
+      if (!benefitIds || !Number.isInteger(lessons) || lessons <= 0) {
+        this.$message.warning('调整课时必须是大于 0 的整数');
+        return;
+      }
+      var operation = this.lessonDialog.operation;
+      var decreasing = operation === 'decrease';
+      var message = decreasing
+        ? '将从每条权益的剩余可约课时扣减 ' + lessons + ' 节，已用和已预约课时不变。确认继续吗？'
+        : '每条权益的总课时和剩余课时都将增加 ' + lessons + ' 节。确认继续吗？';
+      this.$confirm(message, decreasing ? '批量减少总课时' : '批量增加总课时', { type: 'warning' }).then(async () => {
+        try {
+          await this.apis.memberBenefit_batchAdjustTotalLessons({ benefitIds: benefitIds, operation: operation, lessons: lessons });
+          this.$message.success('批量调整总课时成功');
+          this.lessonDialog.show = false;
+          this.clearSelection();
+          this.getData();
+        } catch (e) {
+          this.$message.error((e && (e.msg || e.message)) || '批量调整总课时失败');
+        }
+      }).catch((e) => {
+        if (e !== 'cancel' && e !== 'close') {
+          this.$message.error('批量调整总课时未完成');
+        }
+      });
     },
     openValidityDialog(operation) {
       if (!this.selectedBenefitIds()) return;

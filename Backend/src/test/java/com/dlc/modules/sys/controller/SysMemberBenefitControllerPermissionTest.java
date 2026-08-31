@@ -14,6 +14,8 @@ public class SysMemberBenefitControllerPermissionTest {
     public void batchOperationsShouldNotRequireSeparatePermission() throws Exception {
         Method adjustExpireDate = SysMemberBenefitController.class
                 .getDeclaredMethod("batchAdjustExpireDate", java.util.Map.class);
+        Method adjustTotalLessons = SysMemberBenefitController.class
+                .getDeclaredMethod("batchAdjustTotalLessons", java.util.Map.class);
         Method changeStore = SysMemberBenefitController.class
                 .getDeclaredMethod("batchChangeStore", java.util.Map.class);
         Method changeCoach = SysMemberBenefitController.class
@@ -26,6 +28,7 @@ public class SysMemberBenefitControllerPermissionTest {
                 .getDeclaredMethod("coachOptions", String.class);
 
         assertNull(adjustExpireDate.getAnnotation(RequiresPermissions.class));
+        assertNull(adjustTotalLessons.getAnnotation(RequiresPermissions.class));
         assertNull(changeStore.getAnnotation(RequiresPermissions.class));
         assertNull(changeCoach.getAnnotation(RequiresPermissions.class));
         assertNull(startPause.getAnnotation(RequiresPermissions.class));

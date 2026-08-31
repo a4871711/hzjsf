@@ -5,7 +5,8 @@ import java.util.Map;
 
 /**
  * 会员私教权益后台 Service(第15步)。
- * 课时账本仍由下单/预约/退款链路驱动,后台只允许批量调整权益的到期日、请假状态、归属门店和所属服务人。
+ * 已用/冻结课时仍由预约、核销和退款链路驱动;后台只允许 total/remaining 成对调整。
+ * 后台还可批量调整权益的到期日、请假状态、归属门店和所属服务人。
  *
  * @author claude
  */
@@ -26,6 +27,9 @@ public interface SysMemberBenefitService {
 
     /** 按每条权益自己的 expire_at 增加/减少天数,操作前必须整批通过门店和状态校验。 */
     void batchAdjustExpireDate(List<Long> benefitIds, String operation, Integer days, String storeAddrIds);
+
+    /** 批量增加/减少总课时；减少仅能扣剩余课时，整批不完整时全部回滚。 */
+    void batchAdjustTotalLessons(List<Long> benefitIds, String operation, Integer lessons, String storeAddrIds);
 
     /** 批量变更权益未来使用门店,历史预约记录不跟随变更。 */
     void batchChangeStore(List<Long> benefitIds, Long targetStoreAddrId, String storeAddrIds);

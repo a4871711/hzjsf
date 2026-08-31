@@ -9,7 +9,8 @@ import java.util.Map;
 
 /**
  * 会员私教权益后台 Dao(pt_member_private_benefit,第15步)。
- * 课时字段仍禁止后台写入;本 Dao 只处理到期日、请假、权益门店和所属服务人的批量管理动作。
+ * 后台调整课时时只允许 total_lessons/remaining_lessons 成对变更，禁止改已用和冻结课时。
+ * 本 Dao 同时处理到期日、请假、权益门店和所属服务人的批量管理动作。
  * 对应 mapper/sys/SysMemberBenefitDao.xml(sys 目录热刷新)。
  *
  * @author claude
@@ -44,6 +45,16 @@ public interface SysMemberBenefitDao {
     int updateExpireDateBatch(@Param("benefitIds") List<Long> benefitIds,
                               @Param("offsetDays") Integer offsetDays,
                               @Param("storeAddrIds") String storeAddrIds);
+
+    /** 锁定可调整课时的权益；减少时要求每条剩余课时都足够扣减。 */
+    List<Long> lockLessonAdjustableBenefitIds(@Param("benefitIds") List<Long> benefitIds,
+                                               @Param("offsetLessons") Integer offsetLessons,
+                                               @Param("storeAddrIds") String storeAddrIds);
+
+    /** 总课时和剩余课时使用同一偏移量成对更新，保持账本恒等式。 */
+    int updateTotalLessonsBatch(@Param("benefitIds") List<Long> benefitIds,
+                                @Param("offsetLessons") Integer offsetLessons,
+                                @Param("storeAddrIds") String storeAddrIds);
 
     /** 可变更门店的权益数:存在、在门店权限内且不是已退款记录。 */
     int countChangeableBenefits(@Param("benefitIds") List<Long> benefitIds,

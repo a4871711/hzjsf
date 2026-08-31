@@ -19,7 +19,8 @@ import java.util.Map;
 
 /**
  * 会员私教权益(pt_member_private_benefit,第15步)。路径 /sys/memberBenefit。
- * 课时账本只能由下单/预约/退款链路驱动;后台动作只允许批量调整权益到期日、请假状态、未来归属门店和所属服务人。
+ * 已用/冻结课时只由预约、核销和退款链路驱动;后台只能成对调整总课时和剩余课时。
+ * 其他后台动作仅限批量调整到期日、请假状态、未来归属门店和所属服务人。
  * 门店隔离:storeAddrIds 为空(超管)不过滤;越权详情返 404。
  *
  * @author claude
@@ -76,6 +77,20 @@ public class SysMemberBenefitController extends AbstractController {
             return R.error("参数不合法:benefitIds/operation/days");
         }
         sysMemberBenefitService.batchAdjustExpireDate(benefitIds, operation, days,
+                ShiroUtils.getUserEntity().getStoreAddrIds());
+        return R.ok();
+    }
+
+    /** 后台批量增加/减少总课时；只同步变更剩余课时，不动已用和冻结课时。 */
+    @RequestMapping("/batchAdjustTotalLessons")
+    public R batchAdjustTotalLessons(@RequestBody Map<String, Object> params) {
+        List<Long> benefitIds = parseLongList(params.get("benefitIds"));
+        String operation = parseRequiredString(params.get("operation"));
+        Integer lessons = parsePositiveInteger(params.get("lessons"));
+        if (benefitIds == null || operation == null || lessons == null) {
+            return R.error("参数不合法:benefitIds/operation/lessons");
+        }
+        sysMemberBenefitService.batchAdjustTotalLessons(benefitIds, operation, lessons,
                 ShiroUtils.getUserEntity().getStoreAddrIds());
         return R.ok();
     }

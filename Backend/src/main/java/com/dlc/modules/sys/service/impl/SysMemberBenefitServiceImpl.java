@@ -15,7 +15,7 @@ import java.util.Set;
 
 /**
  * 会员私教权益后台 Service 实现。
- * 课时字段不在后台动作中修改;批量动作只调整到期日、请假状态、权益未来归属门店和所属服务人。
+ * 后台课时调整只成对改 total/remaining，不改已用和冻结课时;其他批量动作保持原边界。
  */
 @Service("sysMemberBenefitService")
 public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
@@ -59,6 +59,24 @@ public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
         int updatedRows = sysMemberBenefitDao.updateExpireDateBatch(normalizedIds, offsetDays, storeAddrIds);
         if (updatedRows != normalizedIds.size()) {
             throw new RRException("批量调整到期时间失败，未修改任何不完整数据");
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void batchAdjustTotalLessons(List<Long> benefitIds, String operation, Integer lessons,
+                                        String storeAddrIds) {
+        List<Long> normalizedIds = normalizeBenefitIds(benefitIds);
+        int offsetLessons = toSignedLessonOffset(operation, lessons);
+        // 与预约冻结共用权益行锁，避免后台减课时和会员预约同时扣减 remaining_lessons。
+        List<Long> lockedIds = sysMemberBenefitDao.lockLessonAdjustableBenefitIds(
+                normalizedIds, offsetLessons, storeAddrIds);
+        if (lockedIds == null || lockedIds.size() != normalizedIds.size()) {
+            throw new RRException("所选权益中存在已退款、剩余课时不足或不在门店权限范围内的记录，课时调整已取消");
+        }
+        if (sysMemberBenefitDao.updateTotalLessonsBatch(normalizedIds, offsetLessons, storeAddrIds)
+                != normalizedIds.size()) {
+            throw new RRException("批量调整总课时失败，未修改任何不完整数据");
         }
     }
 
@@ -142,6 +160,20 @@ public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
             return -days;
         }
         throw new RRException("有效期调整类型不合法");
+    }
+
+    /** 课时调整只接受明确的增加/减少，返回供 SQL 成对更新 total/remaining 的偏移量。 */
+    static int toSignedLessonOffset(String operation, Integer lessons) {
+        if (lessons == null || lessons <= 0) {
+            throw new RRException("调整课时必须是大于 0 的整数");
+        }
+        if ("increase".equals(operation)) {
+            return lessons;
+        }
+        if ("decrease".equals(operation)) {
+            return -lessons;
+        }
+        throw new RRException("课时调整类型不合法");
     }
 
     private List<Long> normalizeBenefitIds(List<Long> benefitIds) {

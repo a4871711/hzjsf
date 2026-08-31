@@ -187,6 +187,59 @@
         </if>
     </update>
 
+    <!--
+        课时调整前锁定所选权益，和预约冻结的权益行锁互斥。
+        减少时只能扣当前剩余课时，已用和已预约课时始终不动。
+    -->
+    <select id="lockLessonAdjustableBenefitIds" resultType="long">
+        SELECT b.id
+        FROM pt_member_private_benefit b
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND b.status IN (1, 2, 3, 5)
+        <if test="offsetLessons &lt; 0">
+            AND b.remaining_lessons &gt;= (0 - #{offsetLessons})
+        </if>
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND b.store_id IN (${storeAddrIds})
+        </if>
+        ORDER BY b.id
+        FOR UPDATE
+    </select>
+
+    <!--
+        total/remaining 使用同一偏移量，因此 total=used+frozen+remaining 恒等式不变。
+        已用完权益加课时后，有效期内恢复生效，已超期则转已过期；请假中保持请假状态。
+    -->
+    <update id="updateTotalLessonsBatch">
+        UPDATE pt_member_private_benefit
+        SET status = CASE
+                WHEN status = 5 THEN 5
+                WHEN status = 2 AND #{offsetLessons} &gt; 0
+                    THEN CASE WHEN expire_at IS NULL OR expire_at &gt; NOW() THEN 1 ELSE 3 END
+                WHEN status = 1
+                     AND remaining_lessons + #{offsetLessons} = 0
+                     AND frozen_lessons = 0 THEN 2
+                ELSE status
+            END,
+            total_lessons = total_lessons + #{offsetLessons},
+            remaining_lessons = remaining_lessons + #{offsetLessons},
+            updated_at = NOW()
+        WHERE id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND status IN (1, 2, 3, 5)
+        <if test="offsetLessons &lt; 0">
+            AND remaining_lessons &gt;= (0 - #{offsetLessons})
+        </if>
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND store_id IN (${storeAddrIds})
+        </if>
+    </update>
+
     <!-- 批量变更门店的前置校验:退款权益不能再调整未来归属门店。 -->
     <select id="countChangeableBenefits" resultType="int">
         SELECT COUNT(1)
