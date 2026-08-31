@@ -5,7 +5,7 @@ import java.util.Map;
 
 /**
  * 会员私教权益后台 Service(第15步)。
- * 课时账本仍由下单/预约/退款链路驱动,后台只允许批量调整权益的到期日、归属门店和所属服务人。
+ * 课时账本仍由下单/预约/退款链路驱动,后台只允许批量调整权益的到期日、请假状态、归属门店和所属服务人。
  *
  * @author claude
  */
@@ -32,4 +32,10 @@ public interface SysMemberBenefitService {
 
     /** 批量变更权益所属服务人;不改订单销售归属和已生成预约的实际授课教练。 */
     void batchChangeCoach(List<Long> benefitIds, Long targetCoachId, String storeAddrIds);
+
+    /** 批量开始请假;只允许没有未完成预约的生效中权益。 */
+    void batchStartPause(List<Long> benefitIds, String storeAddrIds);
+
+    /** 批量结束请假;按每条权益自己的请假开始时间自动顺延到期时间。 */
+    void batchEndPause(List<Long> benefitIds, String storeAddrIds);
 }

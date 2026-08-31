@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * 会员私教权益后台 Dao(pt_member_private_benefit,第15步)。
- * 课时字段仍禁止后台写入;本 Dao 只处理到期日、权益门店和所属服务人的批量管理动作。
+ * 课时字段仍禁止后台写入;本 Dao 只处理到期日、请假、权益门店和所属服务人的批量管理动作。
  * 对应 mapper/sys/SysMemberBenefitDao.xml(sys 目录热刷新)。
  *
  * @author claude
@@ -67,4 +67,23 @@ public interface SysMemberBenefitDao {
     int updateCoachBatch(@Param("benefitIds") List<Long> benefitIds,
                          @Param("targetCoachId") Long targetCoachId,
                          @Param("storeAddrIds") String storeAddrIds);
+
+    /**
+     * 锁定本次可以开始请假的权益。
+     * 必须生效中、未过期、有剩余课时且没有已预约未完成课时，避免请假后留下仍可核销的预约。
+     */
+    List<Long> lockPausableBenefitIds(@Param("benefitIds") List<Long> benefitIds,
+                                      @Param("storeAddrIds") String storeAddrIds);
+
+    /** 将已锁定权益切换为请假中，并记录本轮请假起点。 */
+    int startPauseBatch(@Param("benefitIds") List<Long> benefitIds,
+                        @Param("storeAddrIds") String storeAddrIds);
+
+    /** 锁定本次可以结束请假的权益，防止重复结束导致到期时间被多次顺延。 */
+    List<Long> lockPausedBenefitIds(@Param("benefitIds") List<Long> benefitIds,
+                                    @Param("storeAddrIds") String storeAddrIds);
+
+    /** 结束请假，按实际暂停时长顺延到期时间并恢复为生效中。 */
+    int endPauseBatch(@Param("benefitIds") List<Long> benefitIds,
+                      @Param("storeAddrIds") String storeAddrIds);
 }

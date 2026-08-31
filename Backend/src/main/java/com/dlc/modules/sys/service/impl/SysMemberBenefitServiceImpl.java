@@ -15,7 +15,7 @@ import java.util.Set;
 
 /**
  * 会员私教权益后台 Service 实现。
- * 课时字段不在后台动作中修改;批量动作只调整到期日、权益未来归属门店和所属服务人。
+ * 课时字段不在后台动作中修改;批量动作只调整到期日、请假状态、权益未来归属门店和所属服务人。
  */
 @Service("sysMemberBenefitService")
 public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
@@ -99,6 +99,34 @@ public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
         int updatedRows = sysMemberBenefitDao.updateCoachBatch(normalizedIds, targetCoachId, storeAddrIds);
         if (updatedRows != normalizedIds.size()) {
             throw new RRException("批量变更服务人失败，未修改任何不完整数据");
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void batchStartPause(List<Long> benefitIds, String storeAddrIds) {
+        List<Long> normalizedIds = normalizeBenefitIds(benefitIds);
+        // 先锁定所选权益，和预约流程最后的权益行锁互斥，避免“刚请假又预约成功”的并发穿透。
+        List<Long> lockedIds = sysMemberBenefitDao.lockPausableBenefitIds(normalizedIds, storeAddrIds);
+        if (lockedIds == null || lockedIds.size() != normalizedIds.size()) {
+            throw new RRException("所选权益中存在非生效中、已过期、无剩余课时、已有未完成预约或不在门店权限范围内的记录，请假已取消");
+        }
+        if (sysMemberBenefitDao.startPauseBatch(normalizedIds, storeAddrIds) != normalizedIds.size()) {
+            throw new RRException("批量请假失败，未修改任何不完整数据");
+        }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void batchEndPause(List<Long> benefitIds, String storeAddrIds) {
+        List<Long> normalizedIds = normalizeBenefitIds(benefitIds);
+        // 行锁保证同一轮请假只能结束一次，避免重复点击让 expire_at 被重复顺延。
+        List<Long> lockedIds = sysMemberBenefitDao.lockPausedBenefitIds(normalizedIds, storeAddrIds);
+        if (lockedIds == null || lockedIds.size() != normalizedIds.size()) {
+            throw new RRException("所选权益中存在未请假、已结束请假或不在门店权限范围内的记录，结束请假已取消");
+        }
+        if (sysMemberBenefitDao.endPauseBatch(normalizedIds, storeAddrIds) != normalizedIds.size()) {
+            throw new RRException("批量结束请假失败，未修改任何不完整数据");
         }
     }
 

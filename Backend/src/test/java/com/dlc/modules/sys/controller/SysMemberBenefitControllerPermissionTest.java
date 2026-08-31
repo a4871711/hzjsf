@@ -18,12 +18,18 @@ public class SysMemberBenefitControllerPermissionTest {
                 .getDeclaredMethod("batchChangeStore", java.util.Map.class);
         Method changeCoach = SysMemberBenefitController.class
                 .getDeclaredMethod("batchChangeCoach", java.util.Map.class);
+        Method startPause = SysMemberBenefitController.class
+                .getDeclaredMethod("batchStartPause", java.util.Map.class);
+        Method endPause = SysMemberBenefitController.class
+                .getDeclaredMethod("batchEndPause", java.util.Map.class);
         Method coachOptions = SysMemberBenefitController.class
                 .getDeclaredMethod("coachOptions", String.class);
 
         assertNull(adjustExpireDate.getAnnotation(RequiresPermissions.class));
         assertNull(changeStore.getAnnotation(RequiresPermissions.class));
         assertNull(changeCoach.getAnnotation(RequiresPermissions.class));
+        assertNull(startPause.getAnnotation(RequiresPermissions.class));
+        assertNull(endPause.getAnnotation(RequiresPermissions.class));
         assertNull(coachOptions.getAnnotation(RequiresPermissions.class));
     }
 }

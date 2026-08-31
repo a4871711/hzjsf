@@ -137,11 +137,12 @@
 			},
 			benefitStatusText(item) {
 				if (Number(item.status) === 1 && this.isExpired(item.expireAt)) return '已过期';
-				return ({ 1: '生效中', 2: '已用完', 3: '已过期', 4: '已退款' })[Number(item.status)] || '未知状态';
+				return ({ 1: '生效中', 2: '已用完', 3: '已过期', 4: '已退款', 5: '请假中' })[Number(item.status)] || '未知状态';
 			},
 			benefitStatusClass(item) {
 				if (Number(item.status) === 1 && !this.isExpired(item.expireAt)) return 'active';
 				if (Number(item.status) === 4) return 'refunded';
+				if (Number(item.status) === 5) return 'paused';
 				return 'inactive';
 			},
 			isExpired(value) {
@@ -189,6 +190,7 @@
 	.product-name { overflow: hidden; min-width: 0; flex: 1; color: #27282D; font-size: 24rpx; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
 	.benefit-status { margin-left: 14rpx; padding: 5rpx 11rpx; border-radius: 14rpx; font-size: 18rpx; }
 	.status-active { color: #168F56; background: #E8F7EF; }
+	.status-paused { color: #3178C6; background: #EAF3FF; }
 	.status-inactive { color: #888A91; background: #EBECEF; }
 	.status-refunded { color: #D85B52; background: #FCECEA; }
 	.benefit-meta { margin-top: 9rpx; color: #8F9097; font-size: 20rpx; }

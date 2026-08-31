@@ -2,30 +2,36 @@
   <div>
     <div class="page-head">
       <h2 class="page-title">会员私教权益</h2>
-      <p class="page-sub">会员已购私教课时账本查看；支持批量调整有效期、变更未来归属门店和所属服务人</p>
+      <p class="page-sub">会员已购私教课时账本查看；支持后台批量请假、调整有效期、变更未来归属门店和所属服务人</p>
     </div>
 
     <!-- 顶部统计卡:取 list 返回的 stat -->
     <el-row :gutter="12" class="stat-row">
-      <el-col :span="5">
+      <el-col :span="4">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-num" style="color:#67C23A">{{ stat.activeCount || 0 }}</div>
           <div class="stat-label">生效中权益</div>
         </el-card>
       </el-col>
-      <el-col :span="5">
+      <el-col :span="4">
+        <el-card shadow="hover" class="stat-card">
+          <div class="stat-num" style="color:#409EFF">{{ stat.pausedCount || 0 }}</div>
+          <div class="stat-label">请假中</div>
+        </el-card>
+      </el-col>
+      <el-col :span="4">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-num" style="color:#909399">{{ stat.usedUpCount || 0 }}</div>
           <div class="stat-label">已用完</div>
         </el-card>
       </el-col>
-      <el-col :span="5">
+      <el-col :span="4">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-num" style="color:#E6A23C">{{ stat.expiredCount || 0 }}</div>
           <div class="stat-label">已过期</div>
         </el-card>
       </el-col>
-      <el-col :span="5">
+      <el-col :span="4">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-num" style="color:#F56C6C">{{ stat.refundedCount || 0 }}</div>
           <div class="stat-label">已退款</div>
@@ -157,6 +163,9 @@
           <el-col :span="12"><span class="lab">生效时间</span>{{ detail.effectiveAt || '—' }}</el-col>
           <el-col :span="12"><span class="lab">到期时间</span>{{ detail.expireAt || '长期有效' }}</el-col>
         </el-row>
+        <el-row class="detail-row" v-if="Number(detail.status) === 5">
+          <el-col :span="24"><span class="lab">请假开始</span>{{ detail.pauseStartedAt || '—' }}（结束请假后自动顺延到期时间）</el-col>
+        </el-row>
       </div>
     </el-drawer>
   </div>
@@ -185,7 +194,8 @@ export default {
           { value: 1, label: '生效中' },
           { value: 2, label: '已用完' },
           { value: 3, label: '已过期' },
-          { value: 4, label: '已退款' }
+          { value: 4, label: '已退款' },
+          { value: 5, label: '请假中' }
         ] },
       ],
       searchHandle: [
@@ -195,7 +205,9 @@ export default {
         { label: '批量增加有效期', type: 'primary', icon: 'el-icon-plus', handle: () => this.openValidityDialog('increase') },
         { label: '批量减少有效期', type: 'warning', icon: 'el-icon-minus', handle: () => this.openValidityDialog('decrease') },
         { label: '批量变更门店', type: 'success', icon: 'el-icon-office-building', handle: () => this.openStoreDialog() },
-        { label: '批量变更服务人', type: 'info', icon: 'el-icon-user', handle: () => this.openCoachDialog() }
+        { label: '批量变更服务人', type: 'info', icon: 'el-icon-user', handle: () => this.openCoachDialog() },
+        { label: '批量请假', type: 'danger', icon: 'el-icon-date', handle: () => this.confirmPause('start') },
+        { label: '批量结束请假', type: 'primary', icon: 'el-icon-video-play', handle: () => this.confirmPause('end') }
       ],
       tableData: [],
       tableCols: [
@@ -237,13 +249,14 @@ export default {
     this.getStoreList();
   },
   methods: {
-    // 课程状态:1生效中绿 / 2已用完灰 / 3已过期橙 / 4已退款红
+    // 课程状态:1生效中 / 2已用完 / 3已过期 / 4已退款 / 5请假中
     statusTag(status) {
       var map = {
         1: ['生效中', '#f0f9eb', '#67C23A', '#e1f3d8'],
         2: ['已用完', '#f4f4f5', '#909399', '#e9e9eb'],
         3: ['已过期', '#fdf6ec', '#E6A23C', '#faecd8'],
-        4: ['已退款', '#fef0f0', '#F56C6C', '#fde2e2']
+        4: ['已退款', '#fef0f0', '#F56C6C', '#fde2e2'],
+        5: ['请假中', '#ecf5ff', '#409EFF', '#d9ecff']
       };
       var s = map[status] || ['未知', '#f4f4f5', '#909399', '#e9e9eb'];
       return '<span style="padding:2px 8px;border-radius:3px;font-size:12px;background:' + s[1] + ';color:' + s[2] + ';border:1px solid ' + s[3] + '">' + s[0] + '</span>';
@@ -410,6 +423,33 @@ export default {
       }).catch((e) => {
         if (e !== 'cancel' && e !== 'close') {
           this.$message.error('批量变更服务人未完成');
+        }
+      });
+    },
+    confirmPause(action) {
+      var benefitIds = this.selectedBenefitIds();
+      if (!benefitIds) return;
+      var starting = action === 'start';
+      var title = starting ? '批量请假' : '批量结束请假';
+      var message = starting
+        ? '请假后会员将不能预约。存在未完成预约的权益不能请假，请先处理预约。确认继续吗？'
+        : '结束后将按每条权益的实际请假时长自动顺延到期时间，确认继续吗？';
+      this.$confirm(message, title, { type: 'warning' }).then(async () => {
+        try {
+          if (starting) {
+            await this.apis.memberBenefit_batchStartPause({ benefitIds: benefitIds });
+          } else {
+            await this.apis.memberBenefit_batchEndPause({ benefitIds: benefitIds });
+          }
+          this.$message.success(starting ? '批量请假成功' : '批量结束请假成功');
+          this.clearSelection();
+          this.getData();
+        } catch (e) {
+          this.$message.error((e && (e.msg || e.message)) || (starting ? '批量请假失败' : '批量结束请假失败'));
+        }
+      }).catch((e) => {
+        if (e !== 'cancel' && e !== 'close') {
+          this.$message.error(title + '未完成');
         }
       });
     },

@@ -19,7 +19,7 @@ import java.util.Map;
 
 /**
  * 会员私教权益(pt_member_private_benefit,第15步)。路径 /sys/memberBenefit。
- * 课时账本只能由下单/预约/退款链路驱动;后台动作只允许批量调整权益到期日、未来归属门店和所属服务人。
+ * 课时账本只能由下单/预约/退款链路驱动;后台动作只允许批量调整权益到期日、请假状态、未来归属门店和所属服务人。
  * 门店隔离:storeAddrIds 为空(超管)不过滤;越权详情返 404。
  *
  * @author claude
@@ -107,6 +107,33 @@ public class SysMemberBenefitController extends AbstractController {
             }
         }
         sysMemberBenefitService.batchChangeCoach(benefitIds, targetCoachId,
+                ShiroUtils.getUserEntity().getStoreAddrIds());
+        return R.ok();
+    }
+
+    /**
+     * 后台批量发起私教权益请假。
+     * 移动端不提供对应入口；状态切到 5 后，现有 status=1 预约校验会立即阻止会员继续约课。
+     */
+    @RequestMapping("/batchStartPause")
+    public R batchStartPause(@RequestBody Map<String, Object> params) {
+        List<Long> benefitIds = parseLongList(params.get("benefitIds"));
+        if (benefitIds == null) {
+            return R.error("参数不合法:benefitIds");
+        }
+        sysMemberBenefitService.batchStartPause(benefitIds,
+                ShiroUtils.getUserEntity().getStoreAddrIds());
+        return R.ok();
+    }
+
+    /** 后台批量结束请假，到期时间由后端按实际暂停时长自动顺延。 */
+    @RequestMapping("/batchEndPause")
+    public R batchEndPause(@RequestBody Map<String, Object> params) {
+        List<Long> benefitIds = parseLongList(params.get("benefitIds"));
+        if (benefitIds == null) {
+            return R.error("参数不合法:benefitIds");
+        }
+        sysMemberBenefitService.batchEndPause(benefitIds,
                 ShiroUtils.getUserEntity().getStoreAddrIds());
         return R.ok();
     }

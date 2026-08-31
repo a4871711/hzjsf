@@ -10,6 +10,7 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -77,6 +78,33 @@ public class SysMemberBenefitServiceImplTest {
         }
     }
 
+    @Test
+    public void shouldRejectWholePauseBatchWhenOneBenefitCannotPause() throws Exception {
+        SysMemberBenefitServiceImpl service = serviceWithPauseDao(
+                Arrays.asList(10L), Arrays.asList(10L, 11L), 2, 2, null);
+
+        try {
+            service.batchStartPause(Arrays.asList(10L, 11L), "100,101");
+            fail("存在非生效、过期或已预约权益时必须整批拒绝请假");
+        } catch (RRException expected) {
+            assertTrue(expected.getMessage().contains("已有未完成预约"));
+        }
+    }
+
+    @Test
+    public void shouldStartAndEndPauseAfterLockingWholeBatch() throws Exception {
+        List<String> calls = new ArrayList<String>();
+        List<Long> ids = Arrays.asList(10L, 11L);
+        SysMemberBenefitServiceImpl service = serviceWithPauseDao(ids, ids, 2, 2, calls);
+
+        service.batchStartPause(ids, "100,101");
+        service.batchEndPause(ids, "100,101");
+
+        assertEquals(Arrays.asList(
+                "lockPausableBenefitIds", "startPauseBatch",
+                "lockPausedBenefitIds", "endPauseBatch"), calls);
+    }
+
     private SysMemberBenefitServiceImpl serviceWithDao(final int expireScopeCount,
                                                         final int storeScopeCount,
                                                         final int targetStoreScopeCount) throws Exception {
@@ -90,6 +118,43 @@ public class SysMemberBenefitServiceImplTest {
         SysMemberBenefitServiceImpl service = new SysMemberBenefitServiceImpl();
         setField(service, "sysMemberBenefitDao", proxy(SysMemberBenefitDao.class,
                 expireScopeCount, storeScopeCount, targetStoreScopeCount, coachScopeCount));
+        return service;
+    }
+
+    private SysMemberBenefitServiceImpl serviceWithPauseDao(final List<Long> pausableIds,
+                                                             final List<Long> pausedIds,
+                                                             final int startRows,
+                                                             final int endRows,
+                                                             final List<String> calls) throws Exception {
+        SysMemberBenefitServiceImpl service = new SysMemberBenefitServiceImpl();
+        InvocationHandler handler = new InvocationHandler() {
+            @Override
+            public Object invoke(Object proxy, Method method, Object[] args) {
+                if (calls != null) {
+                    calls.add(method.getName());
+                }
+                if ("lockPausableBenefitIds".equals(method.getName())) {
+                    return pausableIds;
+                }
+                if ("startPauseBatch".equals(method.getName())) {
+                    return startRows;
+                }
+                if ("lockPausedBenefitIds".equals(method.getName())) {
+                    return pausedIds;
+                }
+                if ("endPauseBatch".equals(method.getName())) {
+                    return endRows;
+                }
+                if (method.getReturnType() == int.class) {
+                    return 0;
+                }
+                return null;
+            }
+        };
+        SysMemberBenefitDao dao = (SysMemberBenefitDao) Proxy.newProxyInstance(
+                SysMemberBenefitDao.class.getClassLoader(),
+                new Class<?>[]{SysMemberBenefitDao.class}, handler);
+        setField(service, "sysMemberBenefitDao", dao);
         return service;
     }
 

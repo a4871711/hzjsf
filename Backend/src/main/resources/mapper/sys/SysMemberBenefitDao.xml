@@ -62,6 +62,7 @@
         b.status              AS status,
         DATE_FORMAT(b.effective_at, '%Y-%m-%d %H:%i:%s') AS effectiveAt,
         DATE_FORMAT(b.expire_at, '%Y-%m-%d %H:%i:%s')    AS expireAt,
+        DATE_FORMAT(b.pause_started_at, '%Y-%m-%d %H:%i:%s') AS pauseStartedAt,
         DATE_FORMAT(b.created_at, '%Y-%m-%d %H:%i:%s')   AS createdAt
     </sql>
 
@@ -101,7 +102,8 @@
             COUNT(CASE WHEN b.status = 2 THEN 1 END)          AS usedUpCount,
             COUNT(CASE WHEN b.status = 3 THEN 1 END)          AS expiredCount,
             COUNT(CASE WHEN b.status = 4 THEN 1 END)          AS refundedCount,
-            IFNULL(SUM(CASE WHEN b.status = 1 THEN b.remaining_lessons ELSE 0 END), 0) AS totalRemainingLessons,
+            COUNT(CASE WHEN b.status = 5 THEN 1 END)          AS pausedCount,
+            IFNULL(SUM(CASE WHEN b.status IN (1, 5) THEN b.remaining_lessons ELSE 0 END), 0) AS totalRemainingLessons,
             IFNULL(SUM(CASE WHEN b.status = 1 THEN b.frozen_lessons ELSE 0 END), 0)    AS totalFrozenLessons
         <include refid="Joins"/>
         <where>
@@ -263,6 +265,89 @@
             #{id}
         </foreach>
           AND status IN (1, 2, 3)
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND store_id IN (${storeAddrIds})
+        </if>
+    </update>
+
+    <!--
+        批量请假前锁行：只接受当前生效、未过期、有剩余课时且没有已预约未完成课时的权益。
+        ORDER BY id 固定批量锁顺序，降低两个后台操作交叉选中同一批权益时的死锁概率。
+    -->
+    <select id="lockPausableBenefitIds" resultType="long">
+        SELECT b.id
+        FROM pt_member_private_benefit b
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND b.status = 1
+          AND b.remaining_lessons &gt; 0
+          AND b.frozen_lessons = 0
+          AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND b.store_id IN (${storeAddrIds})
+        </if>
+        ORDER BY b.id
+        FOR UPDATE
+    </select>
+
+    <!-- 状态 5 只由后台入口写入；pause_started_at 是本轮结束请假时顺延有效期的唯一时间基准。 -->
+    <update id="startPauseBatch">
+        UPDATE pt_member_private_benefit
+        SET status = 5,
+            pause_started_at = NOW(),
+            updated_at = NOW()
+        WHERE id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND status = 1
+          AND remaining_lessons &gt; 0
+          AND frozen_lessons = 0
+          AND (expire_at IS NULL OR expire_at &gt; NOW())
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND store_id IN (${storeAddrIds})
+        </if>
+    </update>
+
+    <!-- 结束请假前锁定仍处于本轮请假中的权益，防止重复顺延。 -->
+    <select id="lockPausedBenefitIds" resultType="long">
+        SELECT b.id
+        FROM pt_member_private_benefit b
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND b.status = 5
+          AND b.pause_started_at IS NOT NULL
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND b.store_id IN (${storeAddrIds})
+        </if>
+        ORDER BY b.id
+        FOR UPDATE
+    </select>
+
+    <!--
+        有期限权益按实际暂停秒数顺延；长期权益保持 NULL。
+        先使用 pause_started_at 计算，再清空该字段，保证一次请假只补偿一次。
+    -->
+    <update id="endPauseBatch">
+        UPDATE pt_member_private_benefit
+        SET expire_at = CASE
+                WHEN expire_at IS NULL THEN NULL
+                ELSE DATE_ADD(expire_at,
+                    INTERVAL TIMESTAMPDIFF(SECOND, pause_started_at, NOW()) SECOND)
+            END,
+            status = CASE WHEN remaining_lessons &gt; 0 THEN 1 ELSE 2 END,
+            pause_started_at = NULL,
+            updated_at = NOW()
+        WHERE id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND status = 5
+          AND pause_started_at IS NOT NULL
         <if test="storeAddrIds != null and storeAddrIds != ''">
             AND store_id IN (${storeAddrIds})
         </if>

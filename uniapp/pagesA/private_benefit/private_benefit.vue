@@ -28,6 +28,7 @@
 				</view>
 				<view class="row"><text>权益编号</text><text>{{ item.benefitNo || '--' }}</text></view>
 				<view class="row"><text>有效期至</text><text>{{ item.expireAtText }}</text></view>
+				<view class="row pause-row" v-if="Number(item.status) === 5"><text>请假状态</text><text>{{ item.pauseStartedAtText }}起 · 结束后自动顺延</text></view>
 				<view class="row"><text>上课规则</text><text>每日最多 {{ item.dailyLessonLimit || 1 }} 节，每节 {{ item.durationMinutes || 0 }} 分钟</text></view>
 				<view class="installment-box" v-if="item.installmentPlanId">
 					<view class="installment-head" @click="toggleInstallment(item)">
@@ -81,7 +82,8 @@
 					{ label: '生效中', value: 1 },
 					{ label: '已用完', value: 2 },
 					{ label: '已过期', value: 3 },
-					{ label: '已退款', value: 4 }
+					{ label: '已退款', value: 4 },
+					{ label: '请假中', value: 5 }
 				],
 				activeStatus: '',
 				list: [],
@@ -143,6 +145,7 @@
 						statusClassName: this.statusClass(item),
 						canBookFlag: this.canBook(item),
 						expireAtText: this.expireText(item.expireAt),
+						pauseStartedAtText: this.dateTimeText(item.pauseStartedAt),
 						installmentExpanded: false,
 						installmentLoading: false,
 						installmentPaying: false,
@@ -276,9 +279,10 @@
 			},
 			statusText(item) {
 				if (Number(item.status) === 1 && this.isExpired(item.expireAt)) return '已过期';
-				return ({ 1: '生效中', 2: '已用完', 3: '已过期', 4: '已退款' })[Number(item.status)] || '未知';
+				return ({ 1: '生效中', 2: '已用完', 3: '已过期', 4: '已退款', 5: '请假中' })[Number(item.status)] || '未知';
 			},
 			statusClass(item) {
+				if (Number(item.status) === 5) return 'is-paused';
 				return this.canBook(item) ? 'is-active' : 'is-gray';
 			},
 			isExpired(value) {
@@ -292,6 +296,13 @@
 				if (isNaN(d.getTime())) return String(value);
 				const p = (n) => n < 10 ? '0' + n : '' + n;
 				return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+			},
+			dateTimeText(value) {
+				if (!value) return '--';
+				const d = new Date(typeof value === 'string' ? value.replace(/-/g, '/') : value);
+				if (isNaN(d.getTime())) return String(value);
+				const p = (n) => n < 10 ? '0' + n : '' + n;
+				return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 			},
 			goBuy() {
 				uni.switchTab({ url: '/pages/private_course/private_course' });
@@ -314,6 +325,7 @@
 	.status { font-size: 23rpx; font-weight: 700; }
 	.source { margin-right: 16rpx; padding: 5rpx 14rpx; color: #E15B00; background: #FFF1E8; border-radius: 20rpx; font-size: 21rpx; font-weight: 700; }
 	.status.is-active { color: #2FA65A; }
+	.status.is-paused { color: #409EFF; }
 	.status.is-gray { color: #999; }
 	.store { margin-top: 10rpx; color: #888; font-size: 23rpx; }
 	.gift-coach { margin-top: 12rpx; color: #E15B00; font-size: 23rpx; }
@@ -322,6 +334,7 @@
 	.lesson-box text:first-child { margin-bottom: 8rpx; color: #E15B00; font-size: 34rpx; font-weight: 900; }
 	.row { display: flex; min-height: 54rpx; align-items: center; color: #999; font-size: 22rpx; }
 	.row text:last-child { flex: 1; margin-left: 20rpx; color: #555; text-align: right; }
+	.pause-row text:last-child { color: #409EFF; }
 	.installment-box { margin-top: 18rpx; border-top: 1rpx solid #EEE; }
 	.installment-head { display: flex; align-items: center; justify-content: space-between; padding: 22rpx 0 8rpx; color: #333; font-size: 24rpx; font-weight: 700; }
 	.installment-head > text { color: #E15B00; font-size: 22rpx; font-weight: 500; }

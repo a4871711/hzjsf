@@ -35,7 +35,9 @@ public class PtMemberPrivateBenefitEntity implements Serializable {
     private Date effectiveAt;
     /** 到期时间,长期(validity_days=-1)为 NULL */
     private Date expireAt;
-    /** 权益状态:1生效中 2已用完 3已过期 4已退款 */
+    /** 当前一轮后台请假的开始时间;非请假状态为 NULL */
+    private Date pauseStartedAt;
+    /** 权益状态:1生效中 2已用完 3已过期 4已退款 5请假中 */
     private Integer status;
     private Date createdAt;
     private Date updatedAt;
@@ -78,6 +80,9 @@ public class PtMemberPrivateBenefitEntity implements Serializable {
 
     public Date getExpireAt() { return expireAt; }
     public void setExpireAt(Date expireAt) { this.expireAt = expireAt; }
+
+    public Date getPauseStartedAt() { return pauseStartedAt; }
+    public void setPauseStartedAt(Date pauseStartedAt) { this.pauseStartedAt = pauseStartedAt; }
 
     public Integer getStatus() { return status; }
     public void setStatus(Integer status) { this.status = status; }

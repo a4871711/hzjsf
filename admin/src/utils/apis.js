@@ -1577,6 +1577,24 @@ export default {
 			data: $http.adornData({ ...data }, false, 'json')
 		});
 	},
+	// 会员私教权益-后台批量发起请假({benefitIds})
+	memberBenefit_batchStartPause(data) {
+		return $http({
+			url: $http.adornUrl('/sys/memberBenefit/batchStartPause'),
+			method: 'post',
+			contentType: 'json',
+			data: $http.adornData({ ...data }, false, 'json')
+		});
+	},
+	// 会员私教权益-后台批量结束请假({benefitIds})
+	memberBenefit_batchEndPause(data) {
+		return $http({
+			url: $http.adornUrl('/sys/memberBenefit/batchEndPause'),
+			method: 'post',
+			contentType: 'json',
+			data: $http.adornData({ ...data }, false, 'json')
+		});
+	},
 
 	// 私教预约记录-列表+统计
 	privateAppointment_list(data) {
