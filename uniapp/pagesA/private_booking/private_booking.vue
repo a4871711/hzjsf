@@ -22,16 +22,31 @@
 
 		<view class="section">
 			<view class="section-title">选择可约时段</view>
-			<view class="slot-tip">时段余量由后端按教练排班和已预约人数实时计算。</view>
+			<view class="slot-tip">先选择快捷时段，再可精确到分钟调整开始时间。</view>
 			<view class="slots" v-if="slots.length">
 				<view class="slot" :class="{ active: slotIndex === index }" v-for="(item,index) in slots" :key="index"
-					@click="slotIndex = index">
+					@click="selectSlot(index)">
 					<text>{{ item.startTime }}-{{ item.endTime }}</text>
 					<text>余 {{ item.remaining }} 个名额</text>
 				</view>
 			</view>
 			<view class="slot-empty" v-else-if="!loadingSlots">当日暂无可约时段，请更换教练、门店或日期</view>
 			<view class="slot-empty" v-else>正在查询可约时段...</view>
+
+			<view class="custom-time" v-if="selectedBaseSlot">
+				<view class="custom-time-title">精确上课时间</view>
+				<picker mode="time" :value="customStartTime || selectedBaseSlot.startTime"
+					:start="customPickerStart" :end="customPickerEnd" @change="onCustomTimeChange">
+					<view class="custom-time-picker">
+						<text>开始时间</text>
+						<text>{{ customStartTime || selectedBaseSlot.startTime }} ›</text>
+					</view>
+				</picker>
+				<view class="custom-time-result">
+					结束时间 {{ customEndTime || '--' }}，课程时长 {{ slotDurationMinutes }} 分钟
+				</view>
+				<view class="custom-time-tip">最终以教练排班、预约间隔和已约课程校验为准。</view>
+			</view>
 		</view>
 
 		<view class="submit" :class="{ disabled: submitting || !selectedSlot }" @click="confirmBook">
@@ -65,6 +80,7 @@
 				maxDate: '',
 				slots: [],
 				slotIndex: -1,
+				customStartTime: '',
 				loadingStores: false,
 				loadingSlots: false,
 				storeRequestSeq: 0,
@@ -79,8 +95,37 @@
 			selectedStore() {
 				return this.stores[this.storeIndex] || null;
 			},
-			selectedSlot() {
+			selectedBaseSlot() {
 				return this.slots[this.slotIndex] || null;
+			},
+			slotDurationMinutes() {
+				const slot = this.selectedBaseSlot;
+				if (!slot) return 60;
+				const start = this.timeToMinutes(slot.startTime);
+				const end = this.timeToMinutes(slot.endTime);
+				return start >= 0 && end > start ? end - start : 60;
+			},
+			customEndTime() {
+				if (!this.selectedBaseSlot) return '';
+				return this.addMinutes(this.customStartTime || this.selectedBaseSlot.startTime, this.slotDurationMinutes);
+			},
+			customPickerStart() {
+				const slot = this.selectedBaseSlot;
+				return slot ? (slot.scheduleStartTime || slot.startTime) : '00:00';
+			},
+			customPickerEnd() {
+				const slot = this.selectedBaseSlot;
+				if (!slot) return '23:59';
+				return this.subtractMinutes(slot.scheduleEndTime || slot.endTime, this.slotDurationMinutes)
+					|| slot.startTime;
+			},
+			selectedSlot() {
+				const slot = this.selectedBaseSlot;
+				if (!slot || !this.customEndTime) return null;
+				return Object.assign({}, slot, {
+					startTime: this.customStartTime || slot.startTime,
+					endTime: this.customEndTime
+				});
 			},
 			storePickerText() {
 				if (this.loadingStores) return '正在加载门店...';
@@ -157,6 +202,7 @@
 				this.storeIndex = 0;
 				this.slots = [];
 				this.slotIndex = -1;
+				this.customStartTime = '';
 				this.loadingStores = false;
 				this.loadingSlots = false;
 			},
@@ -165,6 +211,7 @@
 				this.slotRequestSeq += 1;
 				this.slots = [];
 				this.slotIndex = -1;
+				this.customStartTime = '';
 				this.loadingSlots = false;
 				this.stores = [];
 				this.storeIndex = 0;
@@ -196,6 +243,7 @@
 			loadSlots() {
 				this.slots = [];
 				this.slotIndex = -1;
+				this.customStartTime = '';
 				if (!this.selectedCoach || !this.selectedStore || !this.date) {
 					this.slotRequestSeq += 1;
 					this.loadingSlots = false;
@@ -217,6 +265,20 @@
 					this.loadingSlots = false;
 					this.config.Toast((e && e.message) || '时段加载失败');
 				});
+			},
+			selectSlot(index) {
+				const slot = this.slots[index];
+				if (!slot) return;
+				this.slotIndex = index;
+				this.customStartTime = slot.startTime;
+			},
+			onCustomTimeChange(e) {
+				const startTime = e && e.detail ? e.detail.value : '';
+				if (!this.addMinutes(startTime, this.slotDurationMinutes)) {
+					this.config.Toast('课程结束时间不能跨天');
+					return;
+				}
+				this.customStartTime = startTime;
 			},
 			confirmBook() {
 				if (this.submitting || !this.selectedSlot || !this.selectedCoach || !this.selectedStore) return;
@@ -253,6 +315,30 @@
 			formatDate(date) {
 				const p = (n) => n < 10 ? '0' + n : '' + n;
 				return date.getFullYear() + '-' + p(date.getMonth() + 1) + '-' + p(date.getDate());
+			},
+			timeToMinutes(time) {
+				const parts = String(time || '').split(':');
+				if (parts.length !== 2) return -1;
+				const hour = Number(parts[0]);
+				const minute = Number(parts[1]);
+				if (isNaN(hour) || isNaN(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) return -1;
+				return hour * 60 + minute;
+			},
+			addMinutes(time, minutes) {
+				const start = this.timeToMinutes(time);
+				const duration = Number(minutes || 0);
+				const total = start + duration;
+				if (start < 0 || duration <= 0 || total >= 24 * 60) return '';
+				const p = (n) => n < 10 ? '0' + n : '' + n;
+				return p(Math.floor(total / 60)) + ':' + p(total % 60);
+			},
+			subtractMinutes(time, minutes) {
+				const end = this.timeToMinutes(time);
+				const duration = Number(minutes || 0);
+				const total = end - duration;
+				if (end < 0 || duration <= 0 || total < 0) return '';
+				const p = (n) => n < 10 ? '0' + n : '' + n;
+				return p(Math.floor(total / 60)) + ':' + p(total % 60);
 			}
 		}
 	}
@@ -277,6 +363,12 @@
 	.slot.active { color: #E15B00; background: #FFF3EB; border-color: #E15B00; }
 	.slot.active text:last-child { color: #E15B00; }
 	.slot-empty { padding: 70rpx 20rpx; color: #999; text-align: center; font-size: 24rpx; line-height: 40rpx; }
+	.custom-time { margin-top: 8rpx; padding: 24rpx; background: #FFF7F1; border: 2rpx solid #FFD8BF; border-radius: 14rpx; }
+	.custom-time-title { color: #333; font-size: 27rpx; font-weight: 800; }
+	.custom-time-picker { min-height: 78rpx; display: flex; align-items: center; justify-content: space-between; color: #666; font-size: 25rpx; border-bottom: 1rpx solid #F1D8C8; }
+	.custom-time-picker text:last-child { color: #E15B00; font-size: 28rpx; font-weight: 700; }
+	.custom-time-result { margin-top: 18rpx; color: #444; font-size: 24rpx; }
+	.custom-time-tip { margin-top: 12rpx; color: #999; font-size: 21rpx; line-height: 32rpx; }
 	.submit { height: 88rpx; margin-top: 28rpx; display: flex; align-items: center; justify-content: center; color: #FFF; background: linear-gradient(90deg, #FF8A3D, #E15B00); border-radius: 44rpx; font-size: 29rpx; font-weight: 800; }
 	.submit.disabled { opacity: .5; }
 </style>

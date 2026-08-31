@@ -122,9 +122,9 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         int cap = capacityOf(product);
         LocalDateTime cutoff = LocalDateTime.now().plusHours(latestBookingHoursOf(product));
         for (SlotPoint sp : sliceWindows(windows, product, targetDate, cutoff)) {
-            // 【统一口径】与 book 护栏共用 countOccupied
+            // 快捷时段和自定义时间共用“课程时长 + 预约间隔”冲突口径，避免列表显示可约但提交失败。
             int used = ptPrivateAppointmentDao.countOccupied(coachId, date,
-                    sp.startTime.format(TIME_FMT), sp.endTime.format(TIME_FMT));
+                    conflictStartTime(sp.startTime, product), conflictEndTime(sp.endTime, product));
             int remain = cap - used;
             if (remain > 0) {
                 PtAvailableSlotVo vo = new PtAvailableSlotVo();
@@ -132,6 +132,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
                 vo.setDate(date);
                 vo.setStartTime(sp.startTime.format(TIME_FMT));
                 vo.setEndTime(sp.endTime.format(TIME_FMT));
+                vo.setScheduleStartTime(sp.scheduleStartTime.format(TIME_FMT));
+                vo.setScheduleEndTime(sp.scheduleEndTime.format(TIME_FMT));
                 vo.setCapacity(cap);
                 vo.setRemaining(remain);
                 result.add(vo);
@@ -384,18 +386,12 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         LocalTime reqStart = parseTime(startTime);
         LocalTime reqEnd = parseTime(endTime);
 
-        // 时段必须命中"启用排班窗口按 duration+gap 切出的合法切片"(含门店归属),否则 ERROR_SLOT_ILLEGAL
+        // 允许用户在教练启用排班窗口内精确到分钟调整开始时间，但课程时长不允许改变。
         List<PtScheduleWindowVo> windows = ptPrivateAppointmentDao.querySchedules(
                 product.getId(), coachId, targetDate.getDayOfWeek().getValue(), storeId);
-        boolean legal = false;
-        for (SlotPoint sp : sliceWindows(windows, product, targetDate, null)) {
-            if (sp.startTime.equals(reqStart) && sp.endTime.equals(reqEnd) && sp.storeId.equals(storeId)) {
-                legal = true;
-                break;
-            }
-        }
-        if (!legal) {
-            throw new RRException(CodeAndMsg.ERROR_SLOT_ILLEGAL);
+        int durationMinutes = durationMinutesOf(product);
+        if (!isCustomTimeWithinSchedule(windows, storeId, reqStart, reqEnd, durationMinutes)) {
+            throw new RRException("所选时间必须完整处于教练上课时间内，且课程时长不能修改");
         }
         // 距开课不足 latest_booking_hours 不可约(与 slots 列表过滤同参数)
         LocalDateTime classStart = LocalDateTime.of(targetDate, reqStart);
@@ -427,8 +423,9 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         // 路线A(主):锁同教练同日行,串行化后 COUNT 才可信;间隙锁保证"当日无记录"时也能拦并发插入
         ptPrivateAppointmentDao.lockCoachDay(coachId, date);
         int cap = capacityOf(product);
-        // 【统一口径】与 slots 列表共用 countOccupied
-        int used = ptPrivateAppointmentDao.countOccupied(coachId, date, normStart, normEnd);
+        // 自定义时间不能绕过商品的预约间隔：冲突检查向前、向后各扩展 gap 分钟。
+        int used = ptPrivateAppointmentDao.countOccupied(coachId, date,
+                conflictStartTime(reqStart, product), conflictEndTime(reqEnd, product));
         if (used >= cap) {
             throw new RRException(CodeAndMsg.ERROR_SLOT_TAKEN);
         }
@@ -568,6 +565,59 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         return product.getLatestBookingHours() == null ? 2 : product.getLatestBookingHours();
     }
 
+    private int durationMinutesOf(PtProduct product) {
+        int duration = product.getDurationMinutes() == null ? 60 : product.getDurationMinutes();
+        if (duration <= 0) {
+            throw new RRException("私教商品单节时长必须大于0分钟");
+        }
+        return duration;
+    }
+
+    private int bookingGapMinutesOf(PtProduct product) {
+        int gap = product.getBookingGapMinutes() == null ? 0 : product.getBookingGapMinutes();
+        if (gap < 0) {
+            throw new RRException("私教预约间隔不能小于0分钟");
+        }
+        return gap;
+    }
+
+    /**
+     * 自定义时间只能改开始分钟：门店必须一致，课程时长必须与商品一致，
+     * 并且 [开始,结束] 必须完整落在同一段启用排班窗口内，不允许跨越中间的休息时段。
+     */
+    static boolean isCustomTimeWithinSchedule(List<PtScheduleWindowVo> windows, Long storeId,
+                                              LocalTime reqStart, LocalTime reqEnd, int durationMinutes) {
+        if (windows == null || storeId == null || reqStart == null || reqEnd == null
+                || durationMinutes <= 0 || !reqStart.isBefore(reqEnd)
+                || ChronoUnit.MINUTES.between(reqStart, reqEnd) != durationMinutes) {
+            return false;
+        }
+        for (PtScheduleWindowVo window : windows) {
+            if (window == null || !storeId.equals(window.getStoreId())) {
+                continue;
+            }
+            LocalTime windowStart = LocalTime.parse(window.getStartTime(), TIME_FMT);
+            LocalTime windowEnd = LocalTime.parse(window.getEndTime(), TIME_FMT);
+            if (!reqStart.isBefore(windowStart) && !reqEnd.isAfter(windowEnd)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 预约间隔扩展后不能跨出当天，否则 MySQL TIME 回绕会让冲突判断失真。 */
+    private String conflictStartTime(LocalTime startTime, PtProduct product) {
+        int minuteOfDay = startTime.getHour() * 60 + startTime.getMinute();
+        int adjusted = Math.max(0, minuteOfDay - bookingGapMinutesOf(product));
+        return LocalTime.of(adjusted / 60, adjusted % 60).format(TIME_FMT);
+    }
+
+    private String conflictEndTime(LocalTime endTime, PtProduct product) {
+        int minuteOfDay = endTime.getHour() * 60 + endTime.getMinute();
+        int adjusted = Math.min(23 * 60 + 59, minuteOfDay + bookingGapMinutesOf(product));
+        return LocalTime.of(adjusted / 60, adjusted % 60).format(TIME_FMT);
+    }
+
     private int lessonOf(PtPrivateAppointmentEntity apt) {
         return apt.getLessonCount() == null ? 1 : apt.getLessonCount();
     }
@@ -579,17 +629,12 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
      */
     private List<SlotPoint> sliceWindows(List<PtScheduleWindowVo> windows, PtProduct product,
                                          LocalDate targetDate, LocalDateTime cutoff) {
-        int duration = product.getDurationMinutes() == null ? 60 : product.getDurationMinutes();
-        int gap = product.getBookingGapMinutes() == null ? 0 : product.getBookingGapMinutes();
-        if (duration <= 0) {
-            throw new RRException("私教商品单节时长必须大于0分钟");
-        }
-        if (gap < 0) {
-            throw new RRException("私教预约间隔不能小于0分钟");
-        }
+        int duration = durationMinutesOf(product);
+        int gap = bookingGapMinutesOf(product);
         List<SlotPoint> points = new ArrayList<>();
         for (PtScheduleWindowVo w : windows) {
-            LocalDateTime cursor = LocalDateTime.of(targetDate, parseTime(w.getStartTime()));
+            LocalDateTime windowStart = LocalDateTime.of(targetDate, parseTime(w.getStartTime()));
+            LocalDateTime cursor = windowStart;
             LocalDateTime windowEnd = LocalDateTime.of(targetDate, parseTime(w.getEndTime()));
             if (!cursor.isBefore(windowEnd)) {
                 throw new RRException("教练排班结束时间必须晚于开始时间");
@@ -599,7 +644,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
                 LocalDateTime slotStart = cursor;
                 LocalDateTime slotEnd = cursor.plusMinutes(duration);
                 if (cutoff == null || !slotStart.isBefore(cutoff)) {
-                    points.add(new SlotPoint(w.getStoreId(), slotStart.toLocalTime(), slotEnd.toLocalTime()));
+                    points.add(new SlotPoint(w.getStoreId(), slotStart.toLocalTime(), slotEnd.toLocalTime(),
+                            windowStart.toLocalTime(), windowEnd.toLocalTime()));
                 }
                 cursor = slotEnd.plusMinutes(gap);
             }
@@ -633,11 +679,16 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         final Long storeId;
         final LocalTime startTime;
         final LocalTime endTime;
+        final LocalTime scheduleStartTime;
+        final LocalTime scheduleEndTime;
 
-        SlotPoint(Long storeId, LocalTime startTime, LocalTime endTime) {
+        SlotPoint(Long storeId, LocalTime startTime, LocalTime endTime,
+                  LocalTime scheduleStartTime, LocalTime scheduleEndTime) {
             this.storeId = storeId;
             this.startTime = startTime;
             this.endTime = endTime;
+            this.scheduleStartTime = scheduleStartTime;
+            this.scheduleEndTime = scheduleEndTime;
         }
     }
 }

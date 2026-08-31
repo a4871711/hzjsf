@@ -21,6 +21,9 @@ public class PtAvailableSlotVo implements Serializable {
     private String startTime;
     /** HH:mm */
     private String endTime;
+    /** 该快捷时段所属的教练排班窗口，供前端限制自定义时间选择范围。 */
+    private String scheduleStartTime;
+    private String scheduleEndTime;
     private Integer capacity;
     private Integer remaining;
 
@@ -35,6 +38,12 @@ public class PtAvailableSlotVo implements Serializable {
 
     public String getEndTime() { return endTime; }
     public void setEndTime(String endTime) { this.endTime = endTime; }
+
+    public String getScheduleStartTime() { return scheduleStartTime; }
+    public void setScheduleStartTime(String scheduleStartTime) { this.scheduleStartTime = scheduleStartTime; }
+
+    public String getScheduleEndTime() { return scheduleEndTime; }
+    public void setScheduleEndTime(String scheduleEndTime) { this.scheduleEndTime = scheduleEndTime; }
 
     public Integer getCapacity() { return capacity; }
     public void setCapacity(Integer capacity) { this.capacity = capacity; }
