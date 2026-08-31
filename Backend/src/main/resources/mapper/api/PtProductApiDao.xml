@@ -113,6 +113,13 @@
         ORDER BY sort_no DESC, id ASC
     </select>
 
+    <select id="queryTypes" resultType="java.util.HashMap">
+        SELECT id, type_name AS typeName
+        FROM pt_product_type
+        WHERE deleted = 0 AND status = 1
+        ORDER BY sort_no DESC, id ASC
+    </select>
+
     <!--
         pt_product_store_rel.store_id 保存的是 store_address.storeAddrId，不是 store.storeId。
         前端必须将这里的 storeId 原样传给下单/预约接口，否则会被门店适用性校验拒绝。

@@ -13,19 +13,11 @@
 			<view class="clear-search" v-if="keyword" @click="clearSearch">清除</view>
 		</view>
 
-		<scroll-view class="kind-tabs" scroll-x>
-			<view class="kind-tab" :class="{ active: courseKind === item.value }" v-for="item in courseKinds"
-				:key="item.value" @click="changeCourseKind(item.value)">
-				<text>{{ item.label }}</text>
-				<view class="active-line"></view>
-			</view>
-		</scroll-view>
-
 		<view class="filter-row">
-			<picker class="filter-picker" :range="categoryOptions" range-key="label" :value="categoryIndex"
-				@change="onCategoryChange">
+			<picker class="filter-picker" :range="productTypeOptions" range-key="label" :value="productTypeIndex"
+				@change="onProductTypeChange">
 				<view class="filter-pill">
-					<text class="filter-label">{{ categoryOptions[categoryIndex].label }}</text>
+					<text class="filter-label">{{ productTypeOptions[productTypeIndex].label }}</text>
 					<u-icon class="filter-arrow" name="arrow-down" color="#A2A3AB" size="12"></u-icon>
 				</view>
 			</picker>
@@ -33,13 +25,6 @@
 				@change="onServiceChange">
 				<view class="filter-pill">
 					<text class="filter-label">{{ serviceOptions[serviceIndex].label }}</text>
-					<u-icon class="filter-arrow" name="arrow-down" color="#A2A3AB" size="12"></u-icon>
-				</view>
-			</picker>
-			<picker class="filter-picker" :range="priceOptions" range-key="label" :value="priceIndex"
-				@change="onPriceChange">
-				<view class="filter-pill">
-					<text class="filter-label">{{ priceOptions[priceIndex].label }}</text>
 					<u-icon class="filter-arrow" name="arrow-down" color="#A2A3AB" size="12"></u-icon>
 				</view>
 			</picker>
@@ -96,36 +81,21 @@
 </template>
 
 <script>
-	import { getPrivateProductList, getPrivateProductCategories } from '@/api/private-training.js'
+	import { getPrivateProductList, getPrivateProductTypes } from '@/api/private-training.js'
 	import { getMyStore } from '@/api/index.js'
 
 	export default {
 		data() {
 			return {
-				courseKinds: [
-					{ label: '全部', value: '' },
-					{ label: '私教课程', value: 'private' },
-					{ label: '小班课', value: 'group' },
-					{ label: '体验课', value: 'experience' }
-				],
-				courseKind: '',
 				keyword: '',
-				categoryOptions: [{ label: '商品分类', value: '' }],
-				categoryIndex: 0,
+				productTypeOptions: [{ label: '商品类型', value: '' }],
+				productTypeIndex: 0,
 				serviceOptions: [
-					{ label: '类型', value: '' },
+					{ label: '服务类型', value: '' },
 					{ label: '一对一', value: 1 },
 					{ label: '一对多', value: 2 }
 				],
 				serviceIndex: 0,
-				priceOptions: [
-					{ label: '价格', min: '', max: '' },
-					{ label: '¥0-200', min: 0, max: 200 },
-					{ label: '¥200-500', min: 200, max: 500 },
-					{ label: '¥500-1000', min: 500, max: 1000 },
-					{ label: '¥1000以上', min: 1000, max: '' }
-				],
-				priceIndex: 0,
 				sortOptions: [
 					{ label: '排序', value: '' },
 					{ label: '价格升序', value: 'priceAsc' },
@@ -148,15 +118,14 @@
 		},
 		computed: {
 			emptyText() {
-				const current = this.courseKinds.find((item) => item.value === this.courseKind);
-				return current && current.value ? '当前门店暂无' + current.label : '当前门店暂无可购买课程';
+				return '当前门店暂无可购买课程';
 			},
 			hasFilter() {
-				return !!(this.courseKind || this.keyword || this.categoryIndex || this.serviceIndex || this.priceIndex || this.sortIndex);
+				return !!(this.keyword || this.productTypeIndex || this.serviceIndex || this.sortIndex);
 			}
 		},
 		onLoad() {
-			this.loadCategories();
+			this.loadProductTypes();
 		},
 		onShow() {
 			// tabBar 页面会被缓存，每次切回时都重新拉取，避免首次请求失败后一直保留空列表。
@@ -169,16 +138,16 @@
 			if (!this.noMore) this.loadList(false);
 		},
 		methods: {
-			loadCategories() {
-				getPrivateProductCategories().then((res) => {
+			loadProductTypes() {
+				getPrivateProductTypes().then((res) => {
 					const rows = res.data || [];
-					this.categoryOptions = [{ label: '商品分类', value: '' }].concat(rows.map((item) => ({
-						label: item.categoryName,
+					this.productTypeOptions = [{ label: '商品类型', value: '' }].concat(rows.map((item) => ({
+						label: item.typeName,
 						value: item.id
 					})));
 				}).catch(() => {
-					this.categoryOptions = [{ label: '商品分类', value: '' }];
-					this.categoryIndex = 0;
+					this.productTypeOptions = [{ label: '商品类型', value: '' }];
+					this.productTypeIndex = 0;
 				});
 			},
 			loadCurrentStore(force, done) {
@@ -209,18 +178,14 @@
 				});
 			},
 			buildParams() {
-				const category = this.categoryOptions[this.categoryIndex] || this.categoryOptions[0];
+				const productType = this.productTypeOptions[this.productTypeIndex] || this.productTypeOptions[0];
 				const service = this.serviceOptions[this.serviceIndex];
-				const price = this.priceOptions[this.priceIndex];
 				const sort = this.sortOptions[this.sortIndex];
 				const params = { page: this.page, limit: this.limit };
 				if (this.currentStore.storeAddrId) params.storeId = this.currentStore.storeAddrId;
-				if (this.courseKind) params.courseKind = this.courseKind;
 				if (this.keyword.trim()) params.keyword = this.keyword.trim();
-				if (category && category.value) params.categoryId = category.value;
+				if (productType && productType.value) params.productTypeId = productType.value;
 				if (service && service.value) params.serviceType = service.value;
-				if (price && price.min !== '') params.minPrice = price.min;
-				if (price && price.max !== '') params.maxPrice = price.max;
 				if (sort && sort.value) params.sort = sort.value;
 				return params;
 			},
@@ -264,21 +229,12 @@
 				this.keyword = '';
 				this.loadList(true);
 			},
-			changeCourseKind(value) {
-				if (this.courseKind === value) return;
-				this.courseKind = value;
-				this.loadList(true);
-			},
-			onCategoryChange(e) {
-				this.categoryIndex = Number(e.detail.value || 0);
+			onProductTypeChange(e) {
+				this.productTypeIndex = Number(e.detail.value || 0);
 				this.loadList(true);
 			},
 			onServiceChange(e) {
 				this.serviceIndex = Number(e.detail.value || 0);
-				this.loadList(true);
-			},
-			onPriceChange(e) {
-				this.priceIndex = Number(e.detail.value || 0);
 				this.loadList(true);
 			},
 			onSortChange(e) {
@@ -286,11 +242,9 @@
 				this.loadList(true);
 			},
 			resetFilters() {
-				this.courseKind = '';
 				this.keyword = '';
-				this.categoryIndex = 0;
+				this.productTypeIndex = 0;
 				this.serviceIndex = 0;
-				this.priceIndex = 0;
 				this.sortIndex = 0;
 				this.loadList(true);
 			},
@@ -365,11 +319,6 @@
 	.search-box input { flex: 1; height: 78rpx; margin-left: 18rpx; color: #33343A; font-size: 27rpx; }
 	.search-placeholder { color: #A8A9B2; }
 	.clear-search { padding-left: 18rpx; color: #FF541A; font-size: 23rpx; }
-	.kind-tabs { width: 100%; height: 88rpx; white-space: nowrap; background: #FFF; border-bottom: 1rpx solid #EEEFF2; }
-	.kind-tab { position: relative; display: inline-flex; width: 25%; height: 88rpx; align-items: center; justify-content: center; color: #85868F; font-size: 28rpx; font-weight: 600; box-sizing: border-box; }
-	.kind-tab.active { color: #202127; font-weight: 800; }
-	.active-line { position: absolute; bottom: 9rpx; left: 50%; width: 0; height: 6rpx; border-radius: 3rpx; background: #FF541A; transform: translateX(-50%); transition: width .2s; }
-	.kind-tab.active .active-line { width: 42rpx; }
 	.filter-row { display: flex; width: 100%; padding: 20rpx 24rpx; background: #FFF; border-bottom: 1rpx solid #E9E9EC; box-sizing: border-box; }
 	.filter-picker { width: 0; min-width: 0; flex: 1; margin-right: 12rpx; overflow: hidden; }
 	.filter-picker:last-child { margin-right: 0; }

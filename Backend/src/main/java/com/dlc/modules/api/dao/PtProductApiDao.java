@@ -25,5 +25,7 @@ public interface PtProductApiDao {
 
     List<Map<String, Object>> queryCategories();
 
+    List<Map<String, Object>> queryTypes();
+
     List<Map<String, Object>> queryStores(Long productId);
 }

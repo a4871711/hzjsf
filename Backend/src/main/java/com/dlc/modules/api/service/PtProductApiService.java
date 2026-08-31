@@ -22,6 +22,9 @@ public interface PtProductApiService {
     /** 查询用户端启用的商品分类选项 */
     List<Map<String, Object>> queryCategories();
 
+    /** 查询用户端启用的商品类型选项 */
+    List<Map<String, Object>> queryTypes();
+
     /** 查询商品可购买/可预约的门店地址列表 */
     List<Map<String, Object>> queryStores(Long productId);
 }

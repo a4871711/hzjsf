@@ -21,6 +21,10 @@ export function getPrivateProductCategories(params = {}) {
 	return post('/ptProduct/categories', params, false);
 }
 
+export function getPrivateProductTypes(params = {}) {
+	return post('/ptProduct/types', params, false);
+}
+
 export function getPrivateProductDetail(params = {}) {
 	return post('/ptProduct/detail', params, false);
 }

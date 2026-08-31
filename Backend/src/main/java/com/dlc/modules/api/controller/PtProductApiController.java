@@ -65,6 +65,14 @@ public class PtProductApiController extends BaseController {
     }
 
     /**
+     * 用户端商品类型筛选项，仅返回后台启用且未删除的类型。
+     */
+    @RequestMapping("/types")
+    public R types() {
+        return R.reOk(ptProductApiService.queryTypes());
+    }
+
+    /**
      * 商品适用门店。storeId 为门店地址 ID(storeAddrId),
      * 与私教下单、排班和预约链路的门店口径保持一致。
      */

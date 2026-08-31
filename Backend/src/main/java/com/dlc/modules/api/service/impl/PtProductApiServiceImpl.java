@@ -42,6 +42,11 @@ public class PtProductApiServiceImpl implements PtProductApiService {
     }
 
     @Override
+    public List<Map<String, Object>> queryTypes() {
+        return ptProductApiDao.queryTypes();
+    }
+
+    @Override
     public List<Map<String, Object>> queryStores(Long productId) {
         return ptProductApiDao.queryStores(productId);
     }
