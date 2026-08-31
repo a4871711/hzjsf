@@ -3,7 +3,7 @@
     <!-- 顶部标题 + 副标题 -->
     <div class="page-head">
       <div class="page-title">优惠券</div>
-      <div class="page-desc">维护私教商品优惠券（满减 / 折扣）：适用门店与商品范围、使用门槛、有效天数、新人券，支持上架/下架与后台手动发券。券状态 1 上架 / 0 下架；下架不影响已领券使用到期。</div>
+      <div class="page-desc">维护私教商品和会员卡优惠券（满减 / 折扣）：适用门店与商品范围、使用门槛、有效天数、新人券，支持上架/下架与后台手动发券。券状态 1 上架 / 0 下架；下架不影响已领券使用到期。</div>
     </div>
 
     <r-search ref="search" :searchData="searchData" :searchForm="searchForm" :searchHandle="searchHandle" />
@@ -40,7 +40,7 @@ export default {
     return {
       tableLoading: false,
       selection: [],
-      // storeId -> storeName / productId -> productName（列表展示与回显用）
+      // 门店与跨业务商品候选（private:id / card:id，避免两张商品表 ID 冲突）
       storeOptions: [],
       productOptions: [],
       searchData: {
@@ -133,7 +133,7 @@ export default {
             { value: 2, label: '指定商品' }
           ] },
           // 指定商品（适用范围=2时显示）
-          { type: 'select', label: '指定商品', width: 350, prop: 'productIds', multiple: true, options: [], isShow: () => Number(this.formData.scopeType) === 2 },
+          { type: 'select', label: '指定商品', width: 350, prop: 'productKeys', multiple: true, options: [], isShow: () => Number(this.formData.scopeType) === 2 },
           { type: 'radio', label: '新人券', width: 350, prop: 'isNewUserCoupon', radios: [
             { value: 1, label: '是' },
             { value: 0, label: '否' }
@@ -192,7 +192,9 @@ export default {
         validDays: 30,
         storeIds: [],
         scopeType: 1,
+        productKeys: [],
         productIds: [],
+        fitCardIds: [],
         isNewUserCoupon: 0,
         mtGroupBuyId: '',
         dyGroupBuyId: '',
@@ -259,11 +261,17 @@ export default {
       this.couponForm.formCols[this.labIndex(this.couponForm.formCols, '可用门店')].options = opts;
     },
     async getProductList() {
-      var res = await this.apis.ptProduct_list({ page: 1, limit: 999 });
-      var list = (res.page && res.page.list) || [];
-      var opts = list.map(function (item) {
-        return { value: item.id, label: item.productName };
-      });
+      var result = await Promise.all([
+        this.apis.ptProduct_list({ page: 1, limit: 999, status: 1 }),
+        this.apis.fitcard_list({ page: 1, limit: 999, status: 1 })
+      ]);
+      var privateList = (result[0].page && result[0].page.list) || [];
+      var cardList = (result[1].pages && result[1].pages.list) || (result[1].page && result[1].page.list) || [];
+      var opts = privateList.map(function (item) {
+        return { value: 'private:' + item.id, label: '【私教】' + item.productName };
+      }).concat(cardList.map(function (item) {
+        return { value: 'card:' + item.fitCardId, label: '【会员卡】' + item.cardName };
+      }));
       this.productOptions = opts;
       this.couponForm.formCols[this.labIndex(this.couponForm.formCols, '指定商品')].options = opts;
     },
@@ -288,6 +296,8 @@ export default {
       form.id = row.id;
       form.storeIds = Array.isArray(row.storeIds) ? row.storeIds.slice() : [];
       form.productIds = Array.isArray(row.productIds) ? row.productIds.slice() : [];
+      form.fitCardIds = Array.isArray(row.fitCardIds) ? row.fitCardIds.slice() : [];
+      form.productKeys = this.toProductKeys(form);
       this.formData = form;
       this.elFormVisible('编辑优惠券');
       // 详情补全门店/商品关联（列表行可能不含 storeIds/productIds）
@@ -301,6 +311,8 @@ export default {
           f.id = row.id;
           f.storeIds = Array.isArray(e.storeIds) ? e.storeIds.slice() : f.storeIds;
           f.productIds = Array.isArray(e.productIds) ? e.productIds.slice() : f.productIds;
+          f.fitCardIds = Array.isArray(e.fitCardIds) ? e.fitCardIds.slice() : f.fitCardIds;
+          f.productKeys = this.toProductKeys(f);
           this.formData = f;
         }
       });
@@ -335,11 +347,21 @@ export default {
         this.$message.error('有效天数需 ≥ 1');
         return;
       }
-      if (Number(f.scopeType) === 2 && (!f.productIds || !f.productIds.length)) {
+      if (Number(f.scopeType) === 2 && (!f.productKeys || !f.productKeys.length)) {
         this.$message.error('适用范围为「指定商品」时，请至少选择一个商品');
         return;
       }
       var data = Object.assign({}, f);
+      data.productIds = [];
+      data.fitCardIds = [];
+      (f.productKeys || []).forEach(function (key) {
+        var parts = String(key).split(':');
+        var id = Number(parts[1]);
+        if (!id) return;
+        if (parts[0] === 'card') data.fitCardIds.push(id);
+        if (parts[0] === 'private') data.productIds.push(id);
+      });
+      delete data.productKeys;
       // 满减/折扣互斥字段清理
       if (Number(f.couponType) === 1) {
         data.discountRate = null;
@@ -350,6 +372,7 @@ export default {
       // 全部商品时清空指定商品
       if (Number(f.scopeType) === 1) {
         data.productIds = [];
+        data.fitCardIds = [];
       }
       try {
         var res = !data.id
@@ -361,6 +384,11 @@ export default {
           this.getData();
         }
       } catch (e) { /* 失败已由响应拦截器弹错误提示 */ }
+    },
+    toProductKeys(entity) {
+      var privateKeys = (entity.productIds || []).map(function (id) { return 'private:' + id; });
+      var cardKeys = (entity.fitCardIds || []).map(function (id) { return 'card:' + id; });
+      return privateKeys.concat(cardKeys);
     },
     // ===== 状态开关（乐观翻转，失败回滚）=====
     async changeStatus(row) {

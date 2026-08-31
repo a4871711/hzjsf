@@ -24,8 +24,10 @@ public class MkMemberCouponEntity implements Serializable {
     private String expireTime;
     /** 使用状态：0未使用 1已使用 2已过期 3使用中 */
     private Integer useStatus;
-    /** 使用的私教订单ID（→ pt_private_order） */
+    /** 使用订单ID，具体订单表由 usedOrderType 区分 */
     private Long usedOrderId;
+    /** 使用订单类型：1私教订单 2会员卡订单 */
+    private Integer usedOrderType;
     private String usedTime;
 
     /* ===== 非持久字段 ===== */
@@ -64,6 +66,9 @@ public class MkMemberCouponEntity implements Serializable {
 
     public Long getUsedOrderId() { return usedOrderId; }
     public void setUsedOrderId(Long usedOrderId) { this.usedOrderId = usedOrderId; }
+
+    public Integer getUsedOrderType() { return usedOrderType; }
+    public void setUsedOrderType(Integer usedOrderType) { this.usedOrderType = usedOrderType; }
 
     public String getUsedTime() { return usedTime; }
     public void setUsedTime(String usedTime) { this.usedTime = usedTime; }

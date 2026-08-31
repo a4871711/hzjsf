@@ -8,6 +8,7 @@ import com.dlc.modules.api.entity.MkCouponEntity;
 import com.dlc.modules.api.entity.MkMemberCouponEntity;
 import com.dlc.modules.api.service.MkCouponService;
 import com.dlc.modules.api.vo.UserInfoVo;
+import com.dlc.modules.sys.service.SysIncomePayDetailService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,17 +22,15 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 私教营销券服务实现(第18步)。落在 api.service.impl,命中 spring-jdbc.xml 事务切面(REQUIRED)。
+ * 营销券服务实现(第18步)，同时支持私教商品和会员卡。落在 api.service.impl,命中 spring-jdbc.xml 事务切面(REQUIRED)。
  *
  * 命名规避:与旧 {@code CouponServiceImpl}/{@code ApiCouponController} 完全无关,专管 mk_coupon 体系。
  * 四状态(0未使用/3使用中/1已使用/2已过期)口径与 {@code PtPrivateOrderCouponRelDao}
  * (第12/13/16步占用/核销/释放 CAS)一致;占用/核销/释放动作不在本类重复实现,本类只做
  * 「适用性校验 + 抵扣试算 + 领券/查询」。抵扣一律 BigDecimal HALF_UP,≤ 订单应付。
  *
- * 新人券口径(§5.1):私教域「新用户」判定规则需求未定义,任务裁定「先不强拦、别臆造长期规则」。
- * 故本类对外暴露 isNewUser 参数(由调用方决定),内部 usableForOrder 传 isNewUser=true(不隐藏新人券);
- * 交易域下单同样传 true(见 PrivateOrderServiceImpl 券桩替换注释)。规则明确后仅需在调用方替换该实参,
- * 本类算法分支(is_new_user_coupon==1 && !isNewUser → 不可用)已就位,无需改动。
+ * 新人券口径(§5.1):会员卡使用已有的「有效购卡记录」判定；
+ * 私教域「新用户」规则尚未定义，继续由私教交易域传入判定值。
  *
  * @author claude
  */
@@ -42,6 +41,10 @@ public class MkCouponServiceImpl implements MkCouponService {
     private static final int COUPON_TYPE_FULL_REDUCTION = 1;
     /** 适用范围:指定商品 */
     private static final int SCOPE_TYPE_SPECIFIED = 2;
+    /** 商品业务类型:私教商品 */
+    private static final int PRODUCT_BIZ_PRIVATE = 1;
+    /** 商品业务类型:会员卡 */
+    private static final int PRODUCT_BIZ_FIT_CARD = 2;
     /** 新人券标记 */
     private static final int NEW_USER_COUPON_YES = 1;
     /** 券上架 */
@@ -53,11 +56,13 @@ public class MkCouponServiceImpl implements MkCouponService {
     private MkCouponApiDao mkCouponApiDao;
     @Autowired
     private MkMemberCouponApiDao mkMemberCouponApiDao;
+    @Autowired
+    private SysIncomePayDetailService sysIncomePayDetailService;
 
     /* ==================== 抵扣试算(§5.1),供交易域下单替换券桩调用 ==================== */
 
     @Override
-    public BigDecimal calcCouponDiscount(Long memberCouponId, Long memberId, Long productId,
+    public BigDecimal calcCouponDiscount(Long memberCouponId, Long memberId, Long productId, Integer productBizType,
                                          Long storeId, BigDecimal baseAmount, boolean isNewUser) {
         if (memberCouponId == null || memberId == null || baseAmount == null) {
             return BigDecimal.ZERO;
@@ -72,7 +77,8 @@ public class MkCouponServiceImpl implements MkCouponService {
         if (coupon == null) {
             return BigDecimal.ZERO;
         }
-        return computeDiscount(coupon, mc, productId, storeId, baseAmount, isNewUser);
+        return computeDiscount(coupon, mc, productId, normalizeProductBizType(productBizType),
+                storeId, baseAmount, isNewUser);
     }
 
     /**
@@ -80,7 +86,8 @@ public class MkCouponServiceImpl implements MkCouponService {
      * memberCoupon 的 useStatus 已由 XML 实时算过期(0且已过期→2),故此处只放行真正 0未使用。
      */
     private BigDecimal computeDiscount(MkCouponEntity coupon, MkMemberCouponEntity mc, Long productId,
-                                       Long storeId, BigDecimal baseAmount, boolean isNewUser) {
+                                       int productBizType, Long storeId, BigDecimal baseAmount,
+                                       boolean isNewUser) {
         // 1. 会员券有效性:仅 0未使用可用(3使用中/1已使用/2已过期均不可用;XML 已把「0且已过期」算成 2)
         if (mc.getUseStatus() == null || mc.getUseStatus() != 0) {
             return BigDecimal.ZERO;
@@ -93,7 +100,8 @@ public class MkCouponServiceImpl implements MkCouponService {
         }
         // 4. 适用范围:指定商品需命中 product_rel
         if (coupon.getScopeType() != null && coupon.getScopeType() == SCOPE_TYPE_SPECIFIED) {
-            if (productId == null || mkCouponApiDao.countProductApplicable(coupon.getId(), productId) <= 0) {
+            if (productId == null || mkCouponApiDao.countProductApplicable(
+                    coupon.getId(), productBizType, productId) <= 0) {
                 return BigDecimal.ZERO;
             }
         }
@@ -193,7 +201,8 @@ public class MkCouponServiceImpl implements MkCouponService {
     }
 
     @Override
-    public List<Map<String, Object>> usableForOrder(UserInfoVo user, Long productId, Long storeId,
+    public List<Map<String, Object>> usableForOrder(UserInfoVo user, Long productId, Integer productBizType,
+                                                    Long storeId,
                                                     BigDecimal amount, Integer marketingType) {
         List<Map<String, Object>> result = new ArrayList<Map<String, Object>>();
         // 活动单(拼团/秒杀)不叠加券 §5.4 → 直接返回空
@@ -209,8 +218,10 @@ public class MkCouponServiceImpl implements MkCouponService {
         if (candidates == null) {
             return result;
         }
-        // 新人券口径:先不强拦(见类注释),isNewUser=true;规则明确后此处替换为真实判定
-        boolean isNewUser = true;
+        int normalizedBizType = normalizeProductBizType(productBizType);
+        // 会员卡已有统一新人口径；私教新人规则尚未定义，保持原有放行口径。
+        boolean isNewUser = normalizedBizType != PRODUCT_BIZ_FIT_CARD
+                || !sysIncomePayDetailService.hasValidCardPurchase(memberId);
         for (MkMemberCouponEntity mc : candidates) {
             if (mc.getCouponId() == null) {
                 continue;
@@ -219,13 +230,25 @@ public class MkCouponServiceImpl implements MkCouponService {
             if (coupon == null) {
                 continue;
             }
-            BigDecimal discount = computeDiscount(coupon, mc, productId, storeId, amount, isNewUser);
+            BigDecimal discount = computeDiscount(coupon, mc, productId,
+                    normalizedBizType, storeId, amount, isNewUser);
             // 只返回真正可用(抵扣>0)的券;抵扣=0 视为不适用/未达门槛,不进候选
             if (discount.compareTo(BigDecimal.ZERO) > 0) {
                 result.add(toMemberCouponMap(mc, discount));
             }
         }
         return result;
+    }
+
+    /** 旧私教调用未传业务类型时继续按私教商品处理；其他值直接拒绝，不能跨商品域猜测。 */
+    private int normalizeProductBizType(Integer productBizType) {
+        if (productBizType == null) {
+            return PRODUCT_BIZ_PRIVATE;
+        }
+        if (productBizType != PRODUCT_BIZ_PRIVATE && productBizType != PRODUCT_BIZ_FIT_CARD) {
+            throw new RRException("优惠券商品类型不合法");
+        }
+        return productBizType;
     }
 
     /** 会员券行 → 前端展示 Map;calcDiscount 非空时附带试算抵扣(usableForOrder 用) */
@@ -239,6 +262,7 @@ public class MkCouponServiceImpl implements MkCouponService {
         m.put("expireTime", mc.getExpireTime());
         m.put("useStatus", mc.getUseStatus());
         m.put("usedOrderId", mc.getUsedOrderId());
+        m.put("usedOrderType", mc.getUsedOrderType());
         m.put("usedTime", mc.getUsedTime());
         m.put("discountAmount", mc.getDiscountAmount());
         m.put("discountRate", mc.getDiscountRate());

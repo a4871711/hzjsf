@@ -94,7 +94,8 @@
 		</view>
 		<view style="height: 300rpx;"></view>
 		<!-- 立即购买弹窗 -->
-		<package-details :show="show" @handleClose="handleClose" :couponId="couponId" :price="noCouponPrice"
+		<package-details :show="show" @handleClose="handleClose" :couponId="couponId"
+			:memberCouponId="memberCouponId" :price="noCouponPrice"
 			:storeAddrId="myStore.storeAddrId" :fitCardId="fitCardId"></package-details>
 
 		<!-- 切换门店 -->
@@ -158,6 +159,7 @@
 				noCouponPrice: 0, // 未选优惠券的价格,传给后端
 				fitCardId: null, //卡片id
 				couponId: '', //优惠券id
+				memberCouponId: '', //营销域会员券实例id
 				fitCardRow: {}, // 选中套餐
 				couponPrice: null, // 优惠券面值
 				couponInfo: null, // 优惠券信息		
@@ -250,7 +252,13 @@
 			// 验证是否使用优惠券， 如果使用就扣减对应金额
 			checkCoupon() {
 				if (this.couponInfo) {
-					this.couponId = this.couponInfo.couponId;
+					if (this.couponInfo.couponSource === 'marketing') {
+						this.memberCouponId = this.couponInfo.memberCouponId;
+						this.couponId = '';
+					} else {
+						this.couponId = this.couponInfo.couponId;
+						this.memberCouponId = '';
+					}
 					// this.couponPrice = parseInt(this.couponInfo.couponPrice.replace(/0*$/, ''), 10);
 					this.couponPrice = Number(this.couponInfo.couponPrice);
 					console.log(this.couponInfo, 'this.couponInfo')
@@ -258,6 +266,7 @@
 					console.log(this.price, 'this.price')
 				} else {
 					this.couponId = '';
+					this.memberCouponId = '';
 				}
 			},
 			// 立即购买
@@ -286,6 +295,7 @@
 							paySum: this.noCouponPrice,
 							fitCardId: this.fitCardId,
 							couponId: this.couponId,
+							memberCouponId: this.memberCouponId,
 							storeAddressId: this.myStore.storeAddrId
 						};
 						createOrder(data).then((res) => {
@@ -338,6 +348,7 @@
 			handleSelect(item, index) {
 				console.log(item.newUserPrice, item.cardPrice, '11')
 				this.couponId = '';
+				this.memberCouponId = '';
 				this.couponInfo = null;
 				this.couponPrice = null;
 				this.noCouponPrice = item.isNewUser == 1 ? (item.newUserPrice || item.cardPrice) : item.cardPrice;

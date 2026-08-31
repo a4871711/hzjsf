@@ -47,6 +47,8 @@ public class CardOrderServiceImpl implements CardOrderService {
     @Autowired
     private CouponMapper couponMapper;
     @Autowired
+    private MkMemberCouponApiDao mkMemberCouponApiDao;
+    @Autowired
     private DeviceMapper deviceMapper;
     @Autowired
     private StoreAddressMapper storeAddressMapper;
@@ -159,8 +161,31 @@ public class CardOrderServiceImpl implements CardOrderService {
             validateBenefitMonthlyCardLimit(purchaseBenefit, cardOrder.getValidityDate(),
                     natureCard.getValidity(), cardOrder.getBuyCount());
         }
-        //优惠券id
-        if ( params.get("couponId") != null && StringUtils.isNotBlank(params.get("couponId").toString()) ){
+        // 旧券与新营销券互斥。新券抵扣额由 Controller 使用服务端会员卡价格重算，Service 只接内部结果。
+        if (params.get("memberCouponId") != null
+                && StringUtils.isNotBlank(String.valueOf(params.get("memberCouponId")))) {
+            Long memberCouponId = Long.valueOf(String.valueOf(params.get("memberCouponId")));
+            if (params.get("couponId") != null
+                    && StringUtils.isNotBlank(String.valueOf(params.get("couponId")))) {
+                throw new RRException(CodeAndMsg.ERROR_COUPON_INVALID);
+            }
+            if (params.get("couponDiscountAmount") == null) {
+                throw new RRException(CodeAndMsg.ERROR_COUPON_INVALID);
+            }
+            BigDecimal discount = new BigDecimal(String.valueOf(params.get("couponDiscountAmount")));
+            MkMemberCouponEntity memberCoupon = mkMemberCouponApiDao.selectByIdWithCoupon(
+                    memberCouponId, user.getUserId());
+            if (memberCoupon == null || discount.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new RRException(CodeAndMsg.ERROR_COUPON_INVALID);
+            }
+            if (discount.compareTo(paySum) > 0) {
+                discount = paySum;
+            }
+            cardOrder.setMemberCouponId(memberCouponId);
+            cardOrder.setCouponName(memberCoupon.getCouponName());
+            cardOrder.setCouponDiscountAmount(discount);
+            cardOrder.setRealPayment(paySum.subtract(discount));
+        } else if ( params.get("couponId") != null && StringUtils.isNotBlank(params.get("couponId").toString()) ){
             cardOrder.setCouponId(Long.valueOf(params.get("couponId").toString()));
             Coupon coupon = couponMapper.selectByCouponId(Long.valueOf(String.valueOf(params.get("couponId"))));
             if (coupon != null) {
@@ -223,6 +248,18 @@ public class CardOrderServiceImpl implements CardOrderService {
         int result = cardOrderMapper.insertSelective(cardOrder);
         log.info("插入card_order订单信息是否成功:" + result);
         if(result > 0){
+            // 订单主键落库后再占用券；占用失败抛错，由当前事务同时回滚订单，防止空订单占券。
+            if (cardOrder.getMemberCouponId() != null) {
+                Long cardOrderId = cardOrder.getCardOrderId();
+                if (cardOrderId == null) {
+                    CardOrder saved = cardOrderMapper.selectByOrderNo(orderNo);
+                    cardOrderId = saved == null ? null : saved.getCardOrderId();
+                }
+                if (cardOrderId == null || mkMemberCouponApiDao.occupyForCardOrder(
+                        cardOrder.getMemberCouponId(), user.getUserId(), cardOrderId) == 0) {
+                    throw new RRException(CodeAndMsg.ERROR_COUPON_INVALID);
+                }
+            }
             Map<String,Object> map = new HashMap<>();
             map.put("orderNo", orderNo);
             map.put("paySum", cardOrder.getRealPayment()+"");
@@ -283,10 +320,11 @@ public class CardOrderServiceImpl implements CardOrderService {
     @Override
     public int updateCardOrder(String orderNo, BigDecimal wallet, String transaction_id, Integer payType, Integer autoPay) throws ParseException {
 
-        //根据订单号查询订单
-        CardOrder cardOrder = cardOrderMapper.selectByOrderNo(orderNo);
+        // 锁住订单行，与超时取消串行。先取得锁的事务先完成，后续事务再根据最新状态决定是否处理。
+        CardOrder cardOrder = cardOrderMapper.selectByOrderNoForUpdate(orderNo);
         log.info("待更新会员卡：" + cardOrder);
-        if (cardOrder == null || cardOrder.getStatus() == 4) { //不存在或已处理的不再处理
+        if (cardOrder == null || !Integer.valueOf(0).equals(cardOrder.getStatus())) {
+            // 只有待支付状态可以进入支付成功流程，已支付、已取消等状态均保持幂等。
             return 0;
         }
         //限时秒杀会员卡：支付成功后 CAS 扣减秒杀库存(幂等由上面 status==4 早返回保证,只会执行一次)。
@@ -334,6 +372,14 @@ public class CardOrderServiceImpl implements CardOrderService {
             Coupon coupon = couponMapper.selectByCouponId(cardOrder.getCouponId());
             coupon.setCouponStatus(1);
             couponMapper.updateByPrimaryKeySelective(coupon);
+        }
+        if (cardOrder.getMemberCouponId() != null) {
+            int used = mkMemberCouponApiDao.useForCardOrder(
+                    cardOrder.getMemberCouponId(), cardOrder.getCardOrderId());
+            if (used == 0) {
+                log.warn("会员卡支付回调:营销券核销未命中 memberCouponId={},orderNo={}",
+                        cardOrder.getMemberCouponId(), orderNo);
+            }
         }
         //更新用户手环id 为 0  方便前端判断下次续费直接跳转历史会员卡的详情
         //先查询是否有够卡记录

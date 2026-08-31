@@ -6,10 +6,13 @@
 		</view>
 
 		<view v-if="couponList.length != 0" style="padding-top: 80rpx;">
-			<view class="item-box flex" v-for="(item, index) in couponList" @click="changeCoupon(item)"
+			<view class="item-box flex" v-for="item in couponList" :key="item.couponKey" @click="changeCoupon(item)"
 				:class="item.couponStatus == 2 ?'item-gray':''">
 				<view class="item-l flex_col_center">
-					<view class="price">
+					<view class="price" v-if="item.displayKind === 'discount'">
+						<text class="font_size_34 bold">{{item.discountRate}}折</text>
+					</view>
+					<view class="price" v-else>
 						<text class="font_size_24">¥</text>
 						<text class="font_size_34 bold">{{item.couponPrice}}</text>
 					</view>
@@ -18,9 +21,12 @@
 				<view class="item-r">
 					<view class="item-r-t marg_bottom_20">
 						<view class="font_size_32 bold" style="width: 300rpx;">{{item.couponTitle || '--'}}</view>
-						<view class="tips flex_1" v-if="item.couponType == 0">普通优惠券</view>
-						<view class="tips flex_1" v-if="item.couponType == 1">抖音优惠券</view>
-						<view class="tips flex_1" v-if="item.couponType == 2">美团优惠券</view>
+						<view class="tips flex_1" v-if="item.couponSource === 'marketing'">
+							{{item.couponType == 1 ? '满减券' : '折扣券'}}
+						</view>
+						<view class="tips flex_1" v-else-if="item.couponType == 0">普通优惠券</view>
+						<view class="tips flex_1" v-else-if="item.couponType == 1">抖音优惠券</view>
+						<view class="tips flex_1" v-else-if="item.couponType == 2">美团优惠券</view>
 					</view>
 					<view>
 						<view class="clr_h font_size_22">有效期至：{{item.validityTime}}</view>
@@ -42,7 +48,9 @@
 
 <script>
 	import {
-		getCouponList
+		getCouponList,
+		getMarketingUsableCouponList,
+		getMarketingCouponList
 	} from '@/api/coupon.js'
 	import tip from '@/components/tip.vue';
 	export default {
@@ -95,7 +103,7 @@
 
 			},
 			// 获取优惠券
-			getCoupon() {
+			async getCoupon() {
 				let data = {
 					couponStatus: this.curNow,
 					storeAddrId: this.storeAddrId,
@@ -103,9 +111,40 @@
 					fitCardId: this.fitCardId,
 					paySum: this.paySum,
 				}
-				getCouponList(data).then((res) => {
-					this.couponList = res.data
-				})
+				const oldRequest = getCouponList(data).catch(() => ({ data: [] }));
+				let marketingRequest;
+				if (this.curNow === 0 && this.fitCardId && this.paySum !== '') {
+					marketingRequest = getMarketingUsableCouponList({
+						productId: this.fitCardId,
+						productBizType: 2,
+						storeId: this.storeAddrId,
+						amount: this.paySum,
+						marketingType: 0
+					}).catch(() => ({ data: [] }));
+				} else {
+					marketingRequest = getMarketingCouponList({
+						useStatus: this.curNow === 0 ? 0 : (this.curNow === 1 ? 1 : 2)
+					}).catch(() => ({ data: [] }));
+				}
+				const result = await Promise.all([oldRequest, marketingRequest]);
+				const oldList = (result[0].data || []).map((item) => ({
+					...item,
+					couponSource: 'legacy',
+					couponKey: 'legacy:' + item.couponId,
+					displayKind: 'amount'
+				}));
+				const marketingList = (result[1].data || []).map((item) => ({
+					...item,
+					couponSource: 'marketing',
+					couponKey: 'marketing:' + item.memberCouponId,
+					couponStatus: item.useStatus,
+					couponTitle: item.couponName,
+					couponPrice: item.calcDiscountAmount != null ? item.calcDiscountAmount : (item.discountAmount || 0),
+					limitPrice: item.useThresholdAmount || 0,
+					validityTime: item.expireTime,
+					displayKind: Number(item.couponType) === 2 ? 'discount' : 'amount'
+				}));
+				this.couponList = oldList.concat(marketingList);
 			},
 			cancellation() {
 				this.show = false

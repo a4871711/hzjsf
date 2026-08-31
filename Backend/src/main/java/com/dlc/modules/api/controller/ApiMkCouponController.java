@@ -11,13 +11,14 @@ import javax.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
 
 /**
- * 私教营销券(移动端,第18步):领券 / 我的券 / 下单可用券试算。全部需登录。
+ * 营销券(移动端,第18步):领券 / 我的券 / 下单可用券试算。全部需登录。
  *
  * 命名规避:项目已有旧 {@code ApiCouponController} 占用 /api/coupon(Coupon/user_coupon 旧券体系,不可动),
- * 本控制器专管私教营销券(mk_coupon 体系),独立路径 /api/mkCoupon,与旧券互不干扰。
+ * 本控制器专管 mk_coupon 体系，现同时支持私教商品和会员卡；
+ * 独立路径 /api/mkCoupon，与旧券互不干扰。
  * 身份走 BaseController.getUserId/getUserVo(token 见 header 或参数,uniapp 约定);返回 R.reOk/reError。
  *
- * 下单链路(占券/核销/释放)不在本控制器,归交易域私教下单接口 + PtPrivateOrderCouponRelDao;
+ * 下单链路(占券/核销/释放)不在本控制器，分别归私教订单和会员卡订单的事务服务；
  * 本控制器只做「领券 + 查询 + 可用券试算」,抵扣算法委托 MkCouponService(§5.1)。
  *
  * @author claude
@@ -58,13 +59,14 @@ public class ApiMkCouponController extends BaseController {
     }
 
     /**
-     * 下单可用券试算:入参 productId/storeId/amount(应付金额)/marketingType(可选,活动单返空)。
+     * 下单可用券试算:入参 productId/productBizType/storeId/amount(应付金额)/marketingType(可选,活动单返空)。
      * 返回该会员对该商品/门店/金额可用的券,每张含 calcDiscountAmount(试算抵扣)。
      */
     @RequestMapping("/usableForOrder")
-    public R usableForOrder(Long productId, Long storeId, BigDecimal amount,
+    public R usableForOrder(Long productId, Integer productBizType, Long storeId, BigDecimal amount,
                             Integer marketingType, HttpServletRequest request) {
         UserInfoVo user = getUserVo(request);
-        return R.reOk(mkCouponService.usableForOrder(user, productId, storeId, amount, marketingType));
+        return R.reOk(mkCouponService.usableForOrder(
+                user, productId, productBizType, storeId, amount, marketingType));
     }
 }

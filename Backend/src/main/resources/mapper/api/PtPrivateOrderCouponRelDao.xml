@@ -39,7 +39,8 @@
     <update id="occupyMemberCoupon">
         UPDATE mk_member_coupon
         SET use_status = 3,
-            used_order_id = #{orderId}
+            used_order_id = #{orderId},
+            used_order_type = 1
         WHERE id = #{memberCouponId} AND member_id = #{memberId}
           AND use_status = 0 AND expire_time &gt; NOW()
     </update>
@@ -50,7 +51,8 @@
         UPDATE mk_member_coupon
         SET use_status = 1,
             used_time = NOW()
-        WHERE id = #{memberCouponId} AND use_status = 3 AND used_order_id = #{orderId}
+        WHERE id = #{memberCouponId} AND use_status = 3
+          AND used_order_type = 1 AND used_order_id = #{orderId}
     </update>
 
     <!-- 释放占用(第16步超时取消):与 occupyMemberCoupon 配对,3使用中→0未使用+清 used_order_id;
@@ -58,8 +60,10 @@
     <update id="releaseMemberCoupon">
         UPDATE mk_member_coupon
         SET use_status = 0,
-            used_order_id = NULL
-        WHERE id = #{memberCouponId} AND use_status = 3 AND used_order_id = #{orderId}
+            used_order_id = NULL,
+            used_order_type = 1
+        WHERE id = #{memberCouponId} AND use_status = 3
+          AND used_order_type = 1 AND used_order_id = #{orderId}
     </update>
 
 </mapper>

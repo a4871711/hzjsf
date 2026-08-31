@@ -31,6 +31,8 @@ public interface MkCouponApiDao {
     /** 券是否可用于指定门店:券未配任何门店=不限门店(返回>0);配了则需该门店在 rel */
     int countStoreApplicable(@Param("couponId") Long couponId, @Param("storeId") Long storeId);
 
-    /** 券是否适用指定商品(scope_type=2 指定商品时用):命中 product_rel 返回>0 */
-    int countProductApplicable(@Param("couponId") Long couponId, @Param("productId") Long productId);
+    /** 券是否适用指定商品：业务类型和商品ID必须同时命中，防止跨表同ID误用。 */
+    int countProductApplicable(@Param("couponId") Long couponId,
+                               @Param("productBizType") Integer productBizType,
+                               @Param("productId") Long productId);
 }

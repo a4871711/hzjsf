@@ -40,6 +40,8 @@ public class OrderTaskServiceImpl implements OrderTaskService{
     private PtPrivateOrderDao ptPrivateOrderDao;
     @Autowired
     private PtPrivateOrderCouponRelDao ptPrivateOrderCouponRelDao;
+    @Autowired
+    private MkMemberCouponApiDao mkMemberCouponApiDao;
     @Override
     public void selectAllCardOrderByStatus() {
         Long updateTime = ((new Date().getTime()) - 30l * 60l * 1000l);
@@ -48,8 +50,16 @@ public class OrderTaskServiceImpl implements OrderTaskService{
         List<CardOrder> cardOrderList = cardOrderMapper.selectAllCardOrderByStatus();
         for (CardOrder co : cardOrderList){
             if (co.getCreatedDate().getTime() < updateTime){
-                co.setStatus(5);
-                cardOrderMapper.updateByPrimaryKeySelective(co);
+                // 条件取消与支付回调竞争：只有仍为待付款的订单才取消并释放其营销券。
+                if (cardOrderMapper.cancelPendingOrder(co.getCardOrderId()) > 0
+                        && co.getMemberCouponId() != null) {
+                    int released = mkMemberCouponApiDao.releaseForCardOrder(
+                            co.getMemberCouponId(), co.getCardOrderId());
+                    if (released == 0) {
+                        log.warn("会员卡订单超时取消但营销券释放0行,orderNo=" + co.getOrderNo()
+                                + ",memberCouponId=" + co.getMemberCouponId());
+                    }
+                }
             }
         }
 

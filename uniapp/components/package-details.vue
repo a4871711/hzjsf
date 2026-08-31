@@ -92,6 +92,10 @@
 			couponId: {
 				type: String,
 				default: ''
+			},
+			memberCouponId: {
+				type: [String, Number],
+				default: ''
 			}
 		},
 		watch: {
@@ -125,6 +129,7 @@
 					paySum: this.price,
 					fitCardId: this.fitCardId,
 					couponId: this.couponId,
+					memberCouponId: this.memberCouponId,
 					storeAddressId: this.storeAddrId
 				}
 				createOrder(data).then((res) => {

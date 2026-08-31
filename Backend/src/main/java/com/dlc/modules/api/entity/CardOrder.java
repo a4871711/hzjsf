@@ -19,6 +19,15 @@ public class CardOrder implements Serializable {
 
     private Long couponId;
 
+    /** 新营销券实例ID；旧 couponId 字段继续服务旧券体系 */
+    private Long memberCouponId;
+
+    /** 新营销券名称快照 */
+    private String couponName;
+
+    /** 新营销券抵扣金额快照 */
+    private BigDecimal couponDiscountAmount;
+
     private Long deviceId;
 
     private Integer payType;
@@ -130,6 +139,30 @@ public class CardOrder implements Serializable {
 
     public void setCouponId(Long couponId) {
         this.couponId = couponId;
+    }
+
+    public Long getMemberCouponId() {
+        return memberCouponId;
+    }
+
+    public void setMemberCouponId(Long memberCouponId) {
+        this.memberCouponId = memberCouponId;
+    }
+
+    public String getCouponName() {
+        return couponName;
+    }
+
+    public void setCouponName(String couponName) {
+        this.couponName = couponName;
+    }
+
+    public BigDecimal getCouponDiscountAmount() {
+        return couponDiscountAmount;
+    }
+
+    public void setCouponDiscountAmount(BigDecimal couponDiscountAmount) {
+        this.couponDiscountAmount = couponDiscountAmount;
     }
 
     public Integer getPayType() {
@@ -302,6 +335,8 @@ public class CardOrder implements Serializable {
                 ", transactionNo='" + transactionNo + '\'' +
                 ", paySum=" + paySum +
                 ", couponId=" + couponId +
+                ", memberCouponId=" + memberCouponId +
+                ", couponDiscountAmount=" + couponDiscountAmount +
                 ", payType=" + payType +
                 ", realPayment=" + realPayment +
                 ", wrist=" + wrist +

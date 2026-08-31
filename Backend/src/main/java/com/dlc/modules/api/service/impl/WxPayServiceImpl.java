@@ -23,6 +23,7 @@ import com.dlc.common.utils.RedisUtils;
 import com.dlc.common.utils.UUIDUtil;
 import com.dlc.modules.api.dao.CardOrderMapper;
 import com.dlc.modules.api.dao.DeviceMapper;
+import com.dlc.modules.api.dao.MkMemberCouponApiDao;
 import com.dlc.modules.api.dao.StoreAddressMapper;
 import com.dlc.modules.api.dao.UserInfoMapper;
 import com.dlc.modules.api.entity.CardOrder;
@@ -99,6 +100,8 @@ public class WxPayServiceImpl implements WxPayService {
     private UserInfoMapper userInfoMapper;
     @Autowired
     private CardOrderMapper cardOrderMapper;
+    @Autowired
+    private MkMemberCouponApiDao mkMemberCouponApiDao;
     @Autowired
     private DeviceMapper deviceMapper;
     @Autowired
@@ -206,11 +209,18 @@ public class WxPayServiceImpl implements WxPayService {
 	            if(result != null && result.get("return_code").equals("SUCCESS") && result.get("result_code").equals("SUCCESS")){
 	                //申请扣款成功==等待回调处理卡订单...
 	                log.info("第一次发起代扣申请成功");
-	            }else {
-	                //申请扣款失败--取消订单
-	                cardOrder.setStatus(5); //已取消
-	                cardOrderMapper.updateByPrimaryKeySelective(cardOrder);
-	                log.info("第一次发起代扣申请失败");
+		            }else {
+		                // 申请扣款失败：只取消仍为待支付的订单，并释放本订单占用的营销券。
+		                if (cardOrderMapper.cancelPendingOrder(cardOrder.getCardOrderId()) > 0
+		                        && cardOrder.getMemberCouponId() != null) {
+		                    int released = mkMemberCouponApiDao.releaseForCardOrder(
+		                            cardOrder.getMemberCouponId(), cardOrder.getCardOrderId());
+		                    if (released == 0) {
+		                        log.warn("会员卡代扣失败取消，但营销券释放0行,orderNo={},memberCouponId={}",
+		                                orderNo, cardOrder.getMemberCouponId());
+		                    }
+		                }
+		                log.info("第一次发起代扣申请失败");
 	                //解约--让用户重新发起
 	                deleteContract(contractId);
 	            }

@@ -45,11 +45,13 @@ CREATE TABLE `mk_coupon_store_rel` (
 CREATE TABLE `mk_coupon_product_rel` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '主键ID',
   `coupon_id` BIGINT UNSIGNED NOT NULL COMMENT '优惠券ID',
-  `product_id` BIGINT UNSIGNED NOT NULL COMMENT '商品ID',
+  `biz_type` TINYINT NOT NULL DEFAULT 1 COMMENT '商品业务类型：1私教商品 2会员卡',
+  `product_id` BIGINT UNSIGNED NOT NULL COMMENT '商品ID，含义随biz_type变化',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_mk_coupon_product` (`coupon_id`, `product_id`),
-  KEY `idx_mk_coupon_product_product_id` (`product_id`)
+  UNIQUE KEY `uk_mk_coupon_product` (`coupon_id`, `biz_type`, `product_id`),
+  KEY `idx_mk_coupon_product_product_id` (`product_id`),
+  KEY `idx_mk_coupon_product_biz` (`biz_type`, `product_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='优惠券指定商品关联表';
 
 CREATE TABLE `mk_member_coupon` (
@@ -62,6 +64,7 @@ CREATE TABLE `mk_member_coupon` (
   `expire_time` DATETIME NOT NULL COMMENT '到期时间',
   `use_status` TINYINT NOT NULL DEFAULT 0 COMMENT '使用状态：0未使用 1已使用 2已过期',
   `used_order_id` BIGINT UNSIGNED DEFAULT NULL COMMENT '使用订单ID',
+  `used_order_type` TINYINT NOT NULL DEFAULT 1 COMMENT '使用订单类型：1私教订单 2会员卡订单',
   `used_time` DATETIME DEFAULT NULL COMMENT '使用时间',
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -70,7 +73,8 @@ CREATE TABLE `mk_member_coupon` (
   KEY `idx_mk_member_coupon_coupon_id` (`coupon_id`),
   KEY `idx_mk_member_coupon_status` (`use_status`),
   KEY `idx_mk_member_coupon_expire_time` (`expire_time`),
-  KEY `idx_mk_member_coupon_member_status` (`member_id`, `use_status`, `expire_time`) -- 【补充】
+  KEY `idx_mk_member_coupon_member_status` (`member_id`, `use_status`, `expire_time`), -- 【补充】
+  KEY `idx_mk_member_coupon_used_order` (`used_order_type`, `used_order_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='会员优惠券领取记录表';
 
 CREATE TABLE `mk_group_buy_activity` (
@@ -123,4 +127,3 @@ CREATE TABLE `mk_flash_sale_activity` (
   KEY `idx_mk_flash_sale_status` (`status`),
   KEY `idx_mk_flash_sale_time` (`start_time`, `end_time`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='限时秒杀活动主表';
-

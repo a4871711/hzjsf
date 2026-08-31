@@ -1,5 +1,7 @@
 package com.dlc.modules.api.controller;
 
+import com.dlc.common.exception.RRException;
+import com.dlc.common.utils.CodeAndMsg;
 import com.dlc.common.utils.CommonUtil;
 import com.dlc.common.utils.ConfigConstant;
 import com.dlc.common.utils.PageUtils;
@@ -14,6 +16,7 @@ import com.dlc.modules.api.entity.FitCard;
 import com.dlc.modules.api.service.CardOrderService;
 import com.dlc.modules.api.service.FitCardService;
 import com.dlc.modules.api.service.IncomePayDetailService;
+import com.dlc.modules.api.service.MkCouponService;
 import com.dlc.modules.sys.service.SysIncomePayDetailService;
 import com.dlc.modules.api.vo.UserInfoVo;
 import org.apache.commons.lang.StringUtils;
@@ -56,6 +59,8 @@ public class CardOredrController extends BaseController{
     private CouponMapper couponMapper;
     @Autowired
     private SysIncomePayDetailService sysIncomePayDetailService;
+    @Autowired
+    private MkCouponService mkCouponService;
     @Autowired
     private com.dlc.modules.api.dao.ApiFlashSaleDao apiFlashSaleDao;
     @Autowired
@@ -129,6 +134,7 @@ public class CardOredrController extends BaseController{
             paySum = flashPrice;
             // 秒杀一口价:不与优惠券叠加,防止"秒杀价再减券额"双重优惠
             params.remove("couponId");
+            params.remove("memberCouponId");
         } else {
             // 非法/空值(如前端拼接出的 "null")直接移除,防止 Service 层 Long.valueOf 解析炸
             params.remove("flashSaleActivityId");
@@ -139,7 +145,8 @@ public class CardOredrController extends BaseController{
         BigDecimal cardPrice = fitCard.resolveSalePrice(isNewUser);
         if(flashPrice != null){
             cardPrice = flashPrice; //秒杀价即成交价
-        } else if(cardPrice.compareTo(paySum) == -1 || paySum.compareTo(new BigDecimal(-1)) == 0){ //实际卡价格小于传进来的价格
+        } else {
+            // 普通购卡金额以服务端会员卡价格为准，不能让客户端自报更低金额再叠加优惠券。
             params.put("paySum", cardPrice);
             paySum = cardPrice;
         }
@@ -211,17 +218,7 @@ public class CardOredrController extends BaseController{
             	params.put("buyCount", 1);
             }           
 
-            if ( params.get("couponId") != null && StringUtils.isNotBlank(params.get("couponId").toString()) ){
-                Coupon coupon = couponMapper.selectByCouponId(Long.valueOf(String.valueOf(params.get("couponId"))));
-                if (coupon != null) {
-                    if(coupon.getLimitPrice() != null && coupon.getLimitPrice().compareTo(paySum) > 0) {
-                    	return R.error("优惠券门槛未达到");
-                    }
-                }else {
-                	return R.error("优惠券不存在");
-                }
-            }
-            
+            applyCouponPricing(params, user, fitCard, isNewUser);
             map = cardOrderService.createFitCardOrder(user,params,1);
         }else {
         	SimpleDateFormat df=new SimpleDateFormat("yyyy-MM-dd 08:00:00");
@@ -230,17 +227,7 @@ public class CardOredrController extends BaseController{
         	params.put("validityDate", validityDate);     
             params.put("buyCount", 1);   	
             
-            if ( params.get("couponId") != null && StringUtils.isNotBlank(params.get("couponId").toString()) ){
-                Coupon coupon = couponMapper.selectByCouponId(Long.valueOf(String.valueOf(params.get("couponId"))));
-                if (coupon != null) {
-                    if(coupon.getLimitPrice() != null && coupon.getLimitPrice().compareTo(cardPrice) > 0) {
-                    	return R.error("优惠券门槛未达到");
-                    }
-                }else {
-                	return R.error("优惠券不存在");
-                }
-            }
-            
+            applyCouponPricing(params, user, fitCard, isNewUser);
             //第一次购卡
             map = cardOrderService.createFitCardOrder(user,params,0);
         }
@@ -259,6 +246,51 @@ public class CardOredrController extends BaseController{
         	}
         }*/
         return R.reOk(map);
+    }
+
+    /**
+     * 会员卡优惠统一收口：旧券沿用原校验；新营销券按业务类型2校验商品、门店、门槛并重算抵扣。
+     * 这里只把服务端计算结果传给事务 Service，真正占用仍在订单插入后通过条件更新完成。
+     */
+    private void applyCouponPricing(Map<String, Object> params, UserInfoVo user,
+                                    FitCard fitCard, boolean isNewUser) {
+        boolean hasLegacyCoupon = params.get("couponId") != null
+                && StringUtils.isNotBlank(String.valueOf(params.get("couponId")));
+        boolean hasMarketingCoupon = params.get("memberCouponId") != null
+                && StringUtils.isNotBlank(String.valueOf(params.get("memberCouponId")));
+        if (hasLegacyCoupon && hasMarketingCoupon) {
+            throw new RRException("同一订单不能同时使用两张优惠券",
+                    CodeAndMsg.ERROR_COUPON_INVALID.getCode());
+        }
+        BigDecimal orderAmount = new BigDecimal(String.valueOf(params.get("paySum")));
+        if (hasLegacyCoupon) {
+            Coupon coupon = couponMapper.selectByCouponId(
+                    Long.valueOf(String.valueOf(params.get("couponId"))));
+            if (coupon == null) {
+                throw new RRException("优惠券不存在", CodeAndMsg.ERROR_COUPON_INVALID.getCode());
+            }
+            if (coupon.getLimitPrice() != null && coupon.getLimitPrice().compareTo(orderAmount) > 0) {
+                throw new RRException("优惠券门槛未达到", CodeAndMsg.ERROR_COUPON_INVALID.getCode());
+            }
+            return;
+        }
+        if (!hasMarketingCoupon) {
+            return;
+        }
+        if (params.get("storeAddressId") == null
+                || StringUtils.isBlank(String.valueOf(params.get("storeAddressId")))) {
+            throw new RRException("使用优惠券时必须选择购买门店",
+                    CodeAndMsg.ERROR_COUPON_INVALID.getCode());
+        }
+        Long storeId = Long.valueOf(String.valueOf(params.get("storeAddressId")));
+        BigDecimal discount = mkCouponService.calcCouponDiscount(
+                Long.valueOf(String.valueOf(params.get("memberCouponId"))),
+                user.getUserId(), fitCard.getFitCardId(), 2, storeId, orderAmount, isNewUser);
+        if (discount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new RRException("优惠券不可用于当前会员卡",
+                    CodeAndMsg.ERROR_COUPON_INVALID.getCode());
+        }
+        params.put("couponDiscountAmount", discount);
     }
 
     /** 宽松取整：null/非数字返回 0（用于秒杀活动 map 字段解析） */

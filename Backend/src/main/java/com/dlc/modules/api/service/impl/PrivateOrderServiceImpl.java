@@ -697,7 +697,8 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
             // "规则明确后在此替换"同步);规则明确后仅需替换此实参。券不适用/未达门槛时服务返回 0 抵扣,
             // 券仍会被占用并落 0 抵扣明细(占用 CAS 在下方 create 收口,四状态口径统一)。
             priced.couponDiscountAmount = mkCouponService.calcCouponDiscount(
-                    memberCouponId, user.getUserId(), productId, storeId, priced.originalAmount, true);
+                    memberCouponId, user.getUserId(), productId, 1,
+                    storeId, priced.originalAmount, true);
             payable = payable.subtract(priced.couponDiscountAmount);
         }
 

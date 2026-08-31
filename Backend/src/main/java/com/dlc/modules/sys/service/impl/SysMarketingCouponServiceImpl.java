@@ -32,6 +32,8 @@ import java.util.Map;
  */
 @Service("sysMarketingCouponService")
 public class SysMarketingCouponServiceImpl implements SysMarketingCouponService {
+    private static final int PRODUCT_BIZ_PRIVATE = 1;
+    private static final int PRODUCT_BIZ_FIT_CARD = 2;
     private static final Logger logger = LoggerFactory.getLogger(SysMarketingCouponServiceImpl.class);
 
     @Autowired
@@ -50,7 +52,8 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
             return null;
         }
         c.setStoreIds(mkCouponStoreRelDao.queryStoreIds(id));
-        c.setProductIds(mkCouponProductRelDao.queryProductIds(id));
+        c.setProductIds(mkCouponProductRelDao.queryProductIds(id, PRODUCT_BIZ_PRIVATE));
+        c.setFitCardIds(mkCouponProductRelDao.queryProductIds(id, PRODUCT_BIZ_FIT_CARD));
         return c;
     }
 
@@ -73,7 +76,8 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
         entity.setUpdatedAt(now);
         mkCouponDao.save(entity);
         saveStoreRels(entity.getId(), entity.getStoreIds());
-        saveProductRels(entity.getId(), entity.getProductIds());
+        saveProductRels(entity.getId(), PRODUCT_BIZ_PRIVATE, entity.getProductIds());
+        saveProductRels(entity.getId(), PRODUCT_BIZ_FIT_CARD, entity.getFitCardIds());
     }
 
     @Override
@@ -90,7 +94,8 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
         mkCouponStoreRelDao.deleteByCouponId(entity.getId());
         saveStoreRels(entity.getId(), entity.getStoreIds());
         mkCouponProductRelDao.deleteByCouponId(entity.getId());
-        saveProductRels(entity.getId(), entity.getProductIds());
+        saveProductRels(entity.getId(), PRODUCT_BIZ_PRIVATE, entity.getProductIds());
+        saveProductRels(entity.getId(), PRODUCT_BIZ_FIT_CARD, entity.getFitCardIds());
     }
 
     @Override
@@ -215,12 +220,15 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
             throw new RRException("适用范围不合法");
         }
         if (Integer.valueOf(2).equals(scopeType)) {
-            if (e.getProductIds() == null || e.getProductIds().isEmpty()) {
+            boolean noPrivateProduct = e.getProductIds() == null || e.getProductIds().isEmpty();
+            boolean noFitCard = e.getFitCardIds() == null || e.getFitCardIds().isEmpty();
+            if (noPrivateProduct && noFitCard) {
                 throw new RRException("指定商品范围时必须选择至少一个商品");
             }
         } else {
             // 全部商品：忽略并清空指定商品
             e.setProductIds(null);
+            e.setFitCardIds(null);
         }
     }
 
@@ -246,13 +254,14 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
         }
     }
 
-    private void saveProductRels(Long couponId, List<Long> productIds) {
+    private void saveProductRels(Long couponId, int bizType, List<Long> productIds) {
         if (productIds == null) { return; }
         Date now = new Date();
         for (Long productId : productIds) {
             if (productId == null) { continue; }
             MkCouponProductRelEntity rel = new MkCouponProductRelEntity();
             rel.setCouponId(couponId);
+            rel.setBizType(bizType);
             rel.setProductId(productId);
             rel.setCreatedAt(now);
             mkCouponProductRelDao.save(rel);

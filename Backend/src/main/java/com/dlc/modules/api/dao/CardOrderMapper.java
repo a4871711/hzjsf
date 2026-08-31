@@ -33,6 +33,11 @@ public interface CardOrderMapper {
 
     CardOrder selectByOrderNo(String orderNo);
 
+    /**
+     * 支付回调中锁定待处理订单，与超时取消串行，避免优惠券释放后订单又支付成功。
+     */
+    CardOrder selectByOrderNoForUpdate(String orderNo);
+
     Map<String,Object> selectCardOrderByUSerId(Long userId);
 
     List<CardOrder> selectAllCardOrderByStatus();
@@ -42,6 +47,9 @@ public interface CardOrderMapper {
     CardOrder selectPapCardOrder(Long userId);
 
     int updateOrderStatus(@Param("orderNo") String orderNo, @Param("status") int status);
+
+    /** 超时取消只允许从待付款0改为已取消5，避免与支付回调并发互相覆盖。 */
+    int cancelPendingOrder(@Param("cardOrderId") Long cardOrderId);
 
 	List<Map<String, Object>> queryList(Query query);
 

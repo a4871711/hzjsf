@@ -6,7 +6,7 @@ import java.util.Date;
 import java.util.List;
 
 /**
- * 优惠券主表 mk_coupon（营销域，与旧 sys_coupon 并存不迁移，私教链路只认 mk_*）。
+ * 优惠券主表 mk_coupon（营销域，与旧 sys_coupon 并存不迁移）。
  * 注意状态枚举：1上架/0下架（勿照抄旧 sys_coupon 的 2=下架）。
  * 表单一次性提交主表 + 可用门店/指定商品关联，非持久字段直接挂在本实体（与 PtProductEntity 同一约定）。
  *
@@ -49,8 +49,10 @@ public class MkCouponEntity implements Serializable {
     /* ===== 非持久字段 ===== */
     /** 可用门店ID（表单提交/info回填） */
     private List<Long> storeIds;
-    /** 指定商品ID（scope_type=2 时，表单提交/info回填） */
+    /** 指定私教商品ID（scope_type=2 时，表单提交/info回填） */
     private List<Long> productIds;
+    /** 指定会员卡ID（scope_type=2 时，表单提交/info回填） */
+    private List<Long> fitCardIds;
     /** 可用门店名（列表展示，group_concat） */
     private String storeNames;
     /** 指定商品数（列表展示） */
@@ -115,6 +117,9 @@ public class MkCouponEntity implements Serializable {
 
     public List<Long> getProductIds() { return productIds; }
     public void setProductIds(List<Long> productIds) { this.productIds = productIds; }
+
+    public List<Long> getFitCardIds() { return fitCardIds; }
+    public void setFitCardIds(List<Long> fitCardIds) { this.fitCardIds = fitCardIds; }
 
     public String getStoreNames() { return storeNames; }
     public void setStoreNames(String storeNames) { this.storeNames = storeNames; }

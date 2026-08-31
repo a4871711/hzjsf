@@ -53,11 +53,13 @@
         )
     </select>
 
-    <!-- 指定商品适用(scope_type=2 时判):命中 product_rel 返回>0 -->
+    <!-- 指定商品适用：业务类型+商品ID同时命中，避免 pt_product 与 fit_card 主键相同导致串券。 -->
     <select id="countProductApplicable" resultType="int">
         SELECT COUNT(*)
         FROM mk_coupon_product_rel
-        WHERE coupon_id = #{couponId} AND product_id = #{productId}
+        WHERE coupon_id = #{couponId}
+          AND biz_type = #{productBizType}
+          AND product_id = #{productId}
     </select>
 
 </mapper>

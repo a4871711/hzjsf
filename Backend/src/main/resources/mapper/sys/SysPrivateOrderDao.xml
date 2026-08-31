@@ -424,8 +424,9 @@
         UPDATE mk_member_coupon
         SET use_status = CASE WHEN expire_time &lt;= NOW() THEN 2 ELSE 0 END,
             used_order_id = NULL,
+            used_order_type = 1,
             used_time = NULL
-        WHERE used_order_id = #{orderId}
+        WHERE used_order_type = 1 AND used_order_id = #{orderId}
     </update>
 
     <delete id="deleteCouponRel">

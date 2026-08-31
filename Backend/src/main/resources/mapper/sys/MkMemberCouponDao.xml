@@ -10,11 +10,14 @@
         m.id, m.member_id, m.coupon_id, m.coupon_name, m.coupon_type,
         DATE_FORMAT(m.receive_time, '%Y-%m-%d %H:%i:%s') as receiveTime,
         DATE_FORMAT(m.expire_time, '%Y-%m-%d %H:%i:%s') as expireTime,
-        m.use_status, m.used_order_id,
+        m.use_status, m.used_order_id, m.used_order_type AS usedOrderType,
         DATE_FORMAT(m.used_time, '%Y-%m-%d %H:%i:%s') as usedTime,
         (select nickname from user_info where userId = m.member_id) as memberName,
         (select phone from user_info where userId = m.member_id) as memberMobile,
-        (select order_no from pt_private_order where id = m.used_order_id) as usedOrderNo
+        CASE m.used_order_type
+            WHEN 2 THEN (select orderNo from card_order where cardOrderId = m.used_order_id)
+            ELSE (select order_no from pt_private_order where id = m.used_order_id)
+        END as usedOrderNo
     </sql>
 
     <sql id="filter">
