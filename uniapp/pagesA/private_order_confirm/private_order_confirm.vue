@@ -95,6 +95,16 @@
 			<text>{{ refundText(product) }}</text>
 		</view>
 
+		<view class="contract-consent">
+			<view class="contract-check" :class="{ checked: contractAccepted }" @click="toggleContract">
+				<text v-if="contractAccepted">✓</text>
+			</view>
+			<view class="contract-copy" @click="toggleContract">
+				我已阅读并同意
+				<text class="contract-link" @click.stop="openContract">《私教课程购买合同》</text>
+			</view>
+		</view>
+
 		<view class="bottom-bar">
 			<view class="bottom-amount">
 				<text>{{ payMethod === 4 ? '本次第1期' : '应付' }}</text>
@@ -136,6 +146,7 @@
 				waitingForBenefitReturn: false,
 				quote: {},
 				payMethod: 1,
+				contractAccepted: false,
 				loaded: false,
 				submitting: false,
 				fallbackCover: '/static/image/card_bg.png'
@@ -194,7 +205,7 @@
 					: this.payableAmount;
 			},
 			canSubmit() {
-				return !!this.selectedStore;
+				return !!this.selectedStore && this.contractAccepted;
 			}
 		},
 		onLoad(options) {
@@ -320,8 +331,20 @@
 				}
 				this.payMethod = method;
 			},
+			toggleContract() {
+				this.contractAccepted = !this.contractAccepted;
+			},
+			openContract() {
+				uni.navigateTo({
+					url: '/pagesA/agreement/agreement?type=8'
+				});
+			},
 			submitOrder() {
 				if (this.submitting) return;
+				if (!this.contractAccepted) {
+					this.config.Toast('请先阅读并同意私教课程购买合同');
+					return;
+				}
 				if (this.payMethod === 4 && !this.installmentAvailable) {
 					this.config.Toast('当前商品不支持分期付款');
 					return;
@@ -451,6 +474,11 @@
 	.no-border { border-bottom: 0; }
 	.refund-tip { display: flex; gap: 16rpx; padding: 28rpx 10rpx; color: #858791; font-size: 23rpx; line-height: 36rpx; }
 	.shield { color: #9ca0aa; font-size: 32rpx; }
+	.contract-consent { display: flex; padding: 0 10rpx 30rpx; align-items: flex-start; color: #858791; font-size: 23rpx; line-height: 34rpx; }
+	.contract-check { width: 32rpx; height: 32rpx; margin: 1rpx 14rpx 0 0; display: flex; flex-shrink: 0; align-items: center; justify-content: center; color: #FFF; border: 2rpx solid #B8BBC3; border-radius: 50%; box-sizing: border-box; font-size: 22rpx; }
+	.contract-check.checked { border-color: #FF5418; background: #FF5418; }
+	.contract-copy { flex: 1; }
+	.contract-link { color: #E15B00; }
 	.bottom-bar { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; padding: 20rpx 28rpx calc(20rpx + env(safe-area-inset-bottom)); display: flex; align-items: center; background: rgba(255,255,255,.98); box-shadow: 0 -8rpx 30rpx rgba(0,0,0,.06); }
 	.bottom-amount { flex: 1; color: #7b7d87; font-size: 22rpx; }
 	.bottom-amount view { margin-top: 4rpx; color: #ff4d16; font-size: 38rpx; font-weight: 800; }

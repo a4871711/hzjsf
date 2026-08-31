@@ -41,6 +41,9 @@
 					case '7':
 						newTitle = '权益会员协议';
 						break;
+					case '8':
+						newTitle = '私教课程购买合同';
+						break;
 					default:
 						newTitle = '没获取到'
 						// 如果没有匹配的case，可以在这里处理
