@@ -23,12 +23,12 @@ public class PrivateCoachCenterController extends BaseController {
         return R.reOk(privateCoachCenterService.mine(getUserId(request)));
     }
 
-    /** 当前普通私教负责的会员；归属只认会员权益上的服务教练。 */
+    /** 当前普通私教负责的会员；status 可选 active/expired，memberId 用于点击后查单个会员课程。 */
     @RequestMapping("/members")
-    public R members(Integer page, Integer limit, String keyword,
+    public R members(Integer page, Integer limit, String keyword, String status, Long memberId,
                      HttpServletRequest request) {
         return R.reOk(privateCoachCenterService.members(
-                getUserId(request), page, limit, keyword));
+                getUserId(request), page, limit, keyword, status, memberId));
     }
 
     /** 修改本人可自助维护的基础资料，不开放等级、门店、状态和绑定关系。 */

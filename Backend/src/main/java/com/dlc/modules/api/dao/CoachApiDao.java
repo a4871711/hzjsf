@@ -55,11 +55,15 @@ public interface CoachApiDao {
     /** 普通私教负责的会员，按会员权益 coach_id 归属并按会员聚合。 */
     List<Map<String, Object>> queryCoachMembers(@Param("coachId") Long coachId,
                                                 @Param("keyword") String keyword,
+                                                @Param("status") String status,
+                                                @Param("memberId") Long memberId,
                                                 @Param("offset") Integer offset,
                                                 @Param("limit") Integer limit);
 
     int countCoachMembers(@Param("coachId") Long coachId,
-                          @Param("keyword") String keyword);
+                          @Param("keyword") String keyword,
+                          @Param("status") String status,
+                          @Param("memberId") Long memberId);
 
     /** 批量查询本页会员在当前教练名下的全部权益，避免逐会员查询。 */
     List<Map<String, Object>> queryCoachMemberBenefits(@Param("coachId") Long coachId,

@@ -260,6 +260,13 @@
 					}
 				},
 				{
+					"path": "private_coach_member_courses/private_coach_member_courses",
+					"style": {
+						"navigationBarTitleText": "会员课程",
+						"enablePullDownRefresh": true
+					}
+				},
+				{
 					"path": "private_coach_gift/private_coach_gift",
 					"style": {
 						"navigationBarTitleText": "自由教练赠课",

@@ -52,7 +52,8 @@ public class PrivateCoachCenterServiceImpl implements PrivateCoachCenterService 
     }
 
     @Override
-    public Map<String, Object> members(Long userId, Integer page, Integer limit, String keyword) {
+    public Map<String, Object> members(Long userId, Integer page, Integer limit, String keyword,
+                                       String status, Long targetMemberId) {
         Long coachId = boundPrivateCoachId(userId);
         int pageNo = positive(page, 1);
         int pageSize = Math.min(positive(limit, 15), 30);
@@ -61,40 +62,33 @@ public class PrivateCoachCenterServiceImpl implements PrivateCoachCenterService 
         if (normalizedKeyword != null && normalizedKeyword.length() > 50) {
             throw new RRException("会员搜索内容不能超过50个字符");
         }
+        String normalizedStatus = StringUtils.trimToNull(status);
+        if (normalizedStatus != null
+                && !"active".equals(normalizedStatus)
+                && !"expired".equals(normalizedStatus)) {
+            throw new RRException("会员分类参数不合法");
+        }
+        if (targetMemberId != null && targetMemberId <= 0) {
+            throw new RRException("会员ID不合法");
+        }
 
         List<Map<String, Object>> list = coachApiDao.queryCoachMembers(
-                coachId, normalizedKeyword, offset, pageSize);
-        // 先分页会员，再批量读取本页权益，避免每个会员单独执行一次查询。
-        List<Long> memberIds = new ArrayList<>();
-        for (Map<String, Object> member : list) {
-            Object memberId = member.get("memberId");
-            if (!(memberId instanceof Number)) {
-                throw new RRException("会员权益数据异常");
-            }
-            memberIds.add(((Number) memberId).longValue());
-        }
-        Map<Long, List<Map<String, Object>>> benefitsByMember = new HashMap<>();
-        if (!memberIds.isEmpty()) {
+                coachId, normalizedKeyword, normalizedStatus, targetMemberId, offset, pageSize);
+        // 列表只返回会员概要；点击会员后带 memberId 再读取该会员全部课程。
+        if (targetMemberId != null && !list.isEmpty()) {
+            List<Long> memberIds = new ArrayList<>();
+            memberIds.add(targetMemberId);
             List<Map<String, Object>> benefits = coachApiDao.queryCoachMemberBenefits(coachId, memberIds);
-            for (Map<String, Object> benefit : benefits) {
-                Object memberId = benefit.get("memberId");
-                if (!(memberId instanceof Number)) {
-                    throw new RRException("会员权益明细数据异常");
+            for (Map<String, Object> member : list) {
+                Object currentMemberId = member.get("memberId");
+                if (!(currentMemberId instanceof Number)) {
+                    throw new RRException("会员权益数据异常");
                 }
-                Long key = ((Number) memberId).longValue();
-                if (!benefitsByMember.containsKey(key)) {
-                    benefitsByMember.put(key, new ArrayList<Map<String, Object>>());
-                }
-                benefitsByMember.get(key).add(benefit);
+                member.put("benefits", benefits);
             }
         }
-        for (Map<String, Object> member : list) {
-            Long memberId = ((Number) member.get("memberId")).longValue();
-            List<Map<String, Object>> benefits = benefitsByMember.get(memberId);
-            member.put("benefits", benefits == null
-                    ? java.util.Collections.emptyList() : benefits);
-        }
-        int total = coachApiDao.countCoachMembers(coachId, normalizedKeyword);
+        int total = coachApiDao.countCoachMembers(
+                coachId, normalizedKeyword, normalizedStatus, targetMemberId);
         Map<String, Object> result = new HashMap<>();
         result.put("list", list);
         result.put("total", total);

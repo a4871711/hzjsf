@@ -156,21 +156,21 @@
                u.phone AS memberMobile,
                u.headImgUrl AS headImgUrl,
                COUNT(b.id) AS benefitCount,
-               SUM(CASE WHEN b.status = 1
-                             AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+               SUM(CASE WHEN b.status = 5
+                             OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
                         THEN 1 ELSE 0 END) AS activeBenefitCount,
-               IFNULL(SUM(CASE WHEN b.status = 1
-                                    AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+               IFNULL(SUM(CASE WHEN b.status = 5
+                                    OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
                                THEN b.remaining_lessons ELSE 0 END), 0) AS remainingLessons,
-               IFNULL(SUM(CASE WHEN b.status = 1
-                                    AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+               IFNULL(SUM(CASE WHEN b.status = 5
+                                    OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
                                THEN b.frozen_lessons ELSE 0 END), 0) AS frozenLessons,
-               GROUP_CONCAT(DISTINCT CASE WHEN b.status = 1
-                                                AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+               GROUP_CONCAT(DISTINCT CASE WHEN b.status = 5
+                                                OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
                                            THEN p.product_name END
                             ORDER BY p.product_name SEPARATOR '、') AS activeProductNames,
-               GROUP_CONCAT(DISTINCT CASE WHEN b.status = 1
-                                                AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+               GROUP_CONCAT(DISTINCT CASE WHEN b.status = 5
+                                                OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
                                            THEN s.storeName END
                             ORDER BY s.storeName SEPARATOR '、') AS activeStoreNames,
                MAX(COALESCE(b.updated_at, b.created_at)) AS lastBenefitAt
@@ -180,10 +180,35 @@
         LEFT JOIN store_address sa ON sa.storeAddrId = b.store_id
         LEFT JOIN store s ON s.storeId = sa.storeId
         WHERE b.coach_id = #{coachId}
+        <if test="memberId != null">
+            AND b.member_id = #{memberId}
+        </if>
         <if test="keyword != null and keyword != ''">
             AND (u.nickname LIKE concat('%', #{keyword}, '%')
                  OR u.phone LIKE concat('%', #{keyword}, '%')
                  OR CAST(u.userId AS CHAR) LIKE concat('%', #{keyword}, '%'))
+        </if>
+        <if test="status == 'active'">
+            AND EXISTS (
+                SELECT 1
+                FROM pt_member_private_benefit active_b
+                WHERE active_b.coach_id = #{coachId}
+                  AND active_b.member_id = b.member_id
+                  AND (active_b.status = 5
+                       OR (active_b.status = 1
+                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt; NOW())))
+            )
+        </if>
+        <if test="status == 'expired'">
+            AND NOT EXISTS (
+                SELECT 1
+                FROM pt_member_private_benefit active_b
+                WHERE active_b.coach_id = #{coachId}
+                  AND active_b.member_id = b.member_id
+                  AND (active_b.status = 5
+                       OR (active_b.status = 1
+                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt; NOW())))
+            )
         </if>
         GROUP BY u.userId, u.nickname, u.phone, u.headImgUrl
         ORDER BY activeBenefitCount DESC, lastBenefitAt DESC, memberId DESC
@@ -195,10 +220,35 @@
         FROM pt_member_private_benefit b
         INNER JOIN user_info u ON u.userId = b.member_id AND u.isDel = 0
         WHERE b.coach_id = #{coachId}
+        <if test="memberId != null">
+            AND b.member_id = #{memberId}
+        </if>
         <if test="keyword != null and keyword != ''">
             AND (u.nickname LIKE concat('%', #{keyword}, '%')
                  OR u.phone LIKE concat('%', #{keyword}, '%')
                  OR CAST(u.userId AS CHAR) LIKE concat('%', #{keyword}, '%'))
+        </if>
+        <if test="status == 'active'">
+            AND EXISTS (
+                SELECT 1
+                FROM pt_member_private_benefit active_b
+                WHERE active_b.coach_id = #{coachId}
+                  AND active_b.member_id = b.member_id
+                  AND (active_b.status = 5
+                       OR (active_b.status = 1
+                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt; NOW())))
+            )
+        </if>
+        <if test="status == 'expired'">
+            AND NOT EXISTS (
+                SELECT 1
+                FROM pt_member_private_benefit active_b
+                WHERE active_b.coach_id = #{coachId}
+                  AND active_b.member_id = b.member_id
+                  AND (active_b.status = 5
+                       OR (active_b.status = 1
+                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt; NOW())))
+            )
         </if>
     </select>
 
@@ -229,7 +279,7 @@
             #{memberId}
         </foreach>
         ORDER BY b.member_id ASC,
-                 (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())) DESC,
+                 (b.status = 5 OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))) DESC,
                  b.id DESC
     </select>
 
