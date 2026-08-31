@@ -68,4 +68,10 @@ public interface PtMemberPrivateBenefitDao {
      * 单条 UPDATE 自带幂等,返回影响行数供日志。
      */
     int expireBatch();
+
+    /** 到期任务先取候选ID，再逐条进入事务结算，避免一条失败影响全部权益。 */
+    List<Long> queryExpirableIds(@Param("limit") int limit);
+
+    /** 行锁校验后将单条权益置为已过期，和包月提成结算处于同一事务。 */
+    int markExpired(@Param("id") Long id);
 }

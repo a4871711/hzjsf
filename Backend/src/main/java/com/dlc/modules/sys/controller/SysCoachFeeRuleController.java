@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 教练分成规则（按课时提成/整单提成）。路径 /sys/commission。
+ * 教练分成规则（课时提成/销售提成/包月课时提成）。路径 /sys/commission。
  *
  * @author claude
  */
@@ -54,10 +54,6 @@ public class SysCoachFeeRuleController extends AbstractController {
         Map<String, Object> params = new HashMap<>();
         params.put("storeIds", ShiroUtils.getUserEntity().getStoreAddrIds());
         List<PtProductEntity> products = sysPtProductService.queryList(params);
-        if (products != null) {
-            // 普通提成页面不展示包月商品，包月商品由教练资料中的专用配置维护。
-            products.removeIf(product -> Long.valueOf(3L).equals(product.getProductTypeId()));
-        }
         return R.ok()
                 .put("coaches", sysPtCoachService.queryList(params))
                 .put("products", products);

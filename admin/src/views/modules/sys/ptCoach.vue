@@ -13,39 +13,7 @@
       @select="handleSelect"
       @refresh="page()"
       ref="rtable" />
-    <r-form labelWidth="120px" :isHandle="true" :formRules="formRules" :formCols="formCols" :formHandle="formHandle" :formData="formData" :fileList="certFileList" @imgs="onCertImgs" ref="elForm" :inline="false" dialogWidth="1050px">
-      <template slot="monthlyCommissionRules">
-        <div class="monthly-rule-list">
-          <el-alert
-            type="info"
-            :closable="false"
-            title="仅适用于包月服务；每名教练独立累计完课数，未达到标准时按固定单节提成，达到标准后按订单净实收÷订单总课时×提成比例×该教练实际完课数计算。"
-            class="monthly-rule-tip" />
-          <div v-if="formData.monthlyCommissionRules.length" class="monthly-rule-header">
-            <span class="monthly-course-col">课程</span>
-            <span>标准课节</span>
-            <span>提成比例(%)</span>
-            <span>未达到标准时的单节提成</span>
-            <span class="monthly-action-col">操作</span>
-          </div>
-          <div v-for="(rule, index) in formData.monthlyCommissionRules" :key="rule.rowKey" class="monthly-rule-row">
-            <el-select v-model="rule.productId" filterable placeholder="选择包月课程" class="monthly-course-col">
-              <el-option
-                v-for="option in availableMonthlyProducts(rule.productId)"
-                :key="option.value"
-                :label="option.label"
-                :value="option.value" />
-            </el-select>
-            <el-input-number v-model="rule.standardLessonCount" :min="1" :max="9999" :controls="false" />
-            <el-input-number v-model="rule.commissionRate" :min="0.01" :max="100" :precision="2" :controls="false" />
-            <el-input-number v-model="rule.belowStandardLessonFee" :min="0" :max="999999.99" :precision="2" :controls="false" />
-            <el-button type="text" class="monthly-action-col" @click="removeMonthlyRule(index)">删除</el-button>
-          </div>
-          <el-button size="mini" type="primary" plain icon="el-icon-plus" @click="addMonthlyRule">添加包月课程提成</el-button>
-          <span v-if="!monthlyProductOptions.length" class="monthly-empty-tip">请先在私教商品中新增“包月服务”课程</span>
-        </div>
-      </template>
-    </r-form>
+    <r-form labelWidth="120px" :isHandle="true" :formRules="formRules" :formCols="formCols" :formHandle="formHandle" :formData="formData" :fileList="certFileList" @imgs="onCertImgs" ref="elForm" :inline="false" dialogWidth="1050px" />
 
     <!-- 预约只读抽屉 -->
     <el-drawer title="最近预约" :visible.sync="apptVisible" size="42%" :destroy-on-close="true">
@@ -106,8 +74,6 @@ export default {
       selection: [],
       // 门店下拉缓存
       storeOptions: [],
-      monthlyProductOptions: [],
-      monthlyRuleRowSeq: 0,
       defaultCoachLevel: '',
       searchData: {
         coachName: '',
@@ -199,7 +165,6 @@ export default {
         { type: 'textarea', label: '简介', width: 320, prop: 'intro' },
         { type: 'uploadList', label: '资格证书', width: 400, prop: 'certificateUrls', placeholder: '可上传多张证书图片' },
         { type: 'input', label: '排序权重', width: 320, prop: 'sortNo', placeholder: '越大越靠前' },
-        { type: 'slot', label: '包月课程提成', prop: 'monthlyCommissionRules', name: 'monthlyCommissionRules' },
         { type: 'radio',
           label: '教练状态',
           prop: 'status',
@@ -251,7 +216,6 @@ export default {
     this.getData()
     this.getStoreList()
     this.getLevelOptions()
-    this.getMonthlyProductOptions()
   },
   methods: {
     // 表单初始值（coach_no 后端生成，不入表单）
@@ -269,8 +233,7 @@ export default {
         certificateUrls: '[]',
         sortNo: 0,
         status: 1,
-        disableReason: '',
-        monthlyCommissionRules: []
+        disableReason: ''
       }
     },
     // ===== 展示辅助 =====
@@ -388,45 +351,6 @@ export default {
       this.searchForm[this.searchIndex(this.searchForm, '教练等级')].options = opts
       this.formCols[this.labIndex(this.formCols, '教练等级')].options = opts
     },
-    async getMonthlyProductOptions () {
-      var res = await this.apis.ptCoach_monthlyProductOptions()
-      var list = res.list || []
-      this.monthlyProductOptions = list.map(function (item) {
-        var statusText = Number(item.listingStatus) === 1 ? '已上架' : '未上架'
-        return {
-          value: item.productId,
-          label: item.productName + '（' + item.productLessonCount + '节 / ¥' + item.salePrice + ' / ' + statusText + '）'
-        }
-      })
-    },
-    availableMonthlyProducts (currentId) {
-      var selected = {}
-      ;(this.formData.monthlyCommissionRules || []).forEach(function (rule) {
-        if (rule.productId !== '' && rule.productId !== null && rule.productId !== undefined) {
-          selected[String(rule.productId)] = true
-        }
-      })
-      return this.monthlyProductOptions.filter(function (item) {
-        return String(item.value) === String(currentId) || !selected[String(item.value)]
-      })
-    },
-    addMonthlyRule () {
-      if (!this.monthlyProductOptions.length) {
-        this.$message.warning('当前没有可配置的包月服务课程')
-        return
-      }
-      this.monthlyRuleRowSeq++
-      this.formData.monthlyCommissionRules.push({
-        rowKey: 'monthly-new-' + this.monthlyRuleRowSeq,
-        productId: '',
-        standardLessonCount: 1,
-        commissionRate: 0.01,
-        belowStandardLessonFee: 0
-      })
-    },
-    removeMonthlyRule (index) {
-      this.formData.monthlyCommissionRules.splice(index, 1)
-    },
     // ===== 头像 / 证书上传回调 =====
     onAvatarSuccess (res) {
       if (res && res.code === 0 && res.path && res.path.length) {
@@ -485,17 +409,6 @@ export default {
       // 列表接口只有门店名称，编辑时必须使用详情接口返回的门店 ID 才能正确回显。
       form.storeIds = Array.isArray(detail.storeIds) ? detail.storeIds.slice() : []
       form.certificateUrls = detail.certificateUrls || '[]'
-      form.monthlyCommissionRules = Array.isArray(detail.monthlyCommissionRules)
-        ? detail.monthlyCommissionRules.map((rule) => {
-          this.monthlyRuleRowSeq++
-          return {
-            rowKey: 'monthly-edit-' + this.monthlyRuleRowSeq,
-            productId: rule.productId,
-            standardLessonCount: rule.standardLessonCount,
-            commissionRate: Number(rule.commissionRate),
-            belowStandardLessonFee: Number(rule.belowStandardLessonFee)
-          }
-        }) : []
       this.formData = form
       this.buildCertFileList()
       this.elFormVisible('编辑')
@@ -507,27 +420,6 @@ export default {
             this.$message.error('停用/离职时必须填写原因')
             return
           }
-          var productIds = {}
-          for (var i = 0; i < this.formData.monthlyCommissionRules.length; i++) {
-            var rule = this.formData.monthlyCommissionRules[i]
-            if (!rule.productId || !Number.isInteger(Number(rule.standardLessonCount)) || Number(rule.standardLessonCount) <= 0) {
-              this.$message.error('请完整填写包月课程和大于0的整数标准课节')
-              return
-            }
-            if (!(Number(rule.commissionRate) > 0 && Number(rule.commissionRate) <= 100)) {
-              this.$message.error('包月课程提成比例必须大于0且不超过100')
-              return
-            }
-            if (!(Number(rule.belowStandardLessonFee) >= 0)) {
-              this.$message.error('未达到标准时的单节提成不能小于0')
-              return
-            }
-            if (productIds[String(rule.productId)]) {
-              this.$message.error('同一包月课程不能重复配置')
-              return
-            }
-            productIds[String(rule.productId)] = true
-          }
           this.submit()
         }
       })
@@ -537,14 +429,6 @@ export default {
       // MySQL 字段为 JSON；即使未上传证书，也必须提交合法的空数组，不能提交空字符串。
       data.certificateUrls = JSON.stringify(this.certUrlArray())
       data.sortNo = data.sortNo === '' ? 0 : Number(data.sortNo)
-      data.monthlyCommissionRules = (data.monthlyCommissionRules || []).map(function (rule) {
-        return {
-          productId: Number(rule.productId),
-          standardLessonCount: Number(rule.standardLessonCount),
-          commissionRate: Number(rule.commissionRate),
-          belowStandardLessonFee: Number(rule.belowStandardLessonFee)
-        }
-      })
       try {
         var res = !data.id
           ? await this.apis.ptCoach_save(data)
@@ -750,36 +634,4 @@ export default {
 </script>
 
 <style scoped>
-.monthly-rule-list {
-  width: 850px;
-}
-.monthly-rule-tip {
-  margin-bottom: 12px;
-}
-.monthly-rule-header,
-.monthly-rule-row {
-  display: grid;
-  grid-template-columns: 300px 120px 120px 160px 50px;
-  column-gap: 10px;
-  align-items: center;
-  margin-bottom: 10px;
-}
-.monthly-rule-header {
-  color: #606266;
-  font-size: 13px;
-}
-.monthly-rule-row .el-input-number {
-  width: 100%;
-}
-.monthly-course-col {
-  width: 300px;
-}
-.monthly-action-col {
-  text-align: center;
-}
-.monthly-empty-tip {
-  margin-left: 12px;
-  color: #909399;
-  font-size: 12px;
-}
 </style>

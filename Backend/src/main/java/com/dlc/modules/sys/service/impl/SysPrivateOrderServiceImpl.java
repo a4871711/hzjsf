@@ -8,7 +8,6 @@ import com.dlc.modules.api.entity.PtPrivateOrderEntity;
 import com.dlc.modules.api.entity.PtProduct;
 import com.dlc.modules.api.service.IncomePayDetailService;
 import com.dlc.modules.api.service.MemberPrivateBenefitService;
-import com.dlc.modules.sys.dao.PtCoachMonthlyCommissionRuleDao;
 import com.dlc.modules.sys.dao.SysPrivateOrderDao;
 import com.dlc.modules.sys.entity.PtCoachFeeRuleEntity;
 import com.dlc.modules.sys.entity.SysCoachTradeDetailEntity;
@@ -51,8 +50,6 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
     private SysCoachFeeRuleService sysCoachFeeRuleService;
     @Autowired
     private SysCoachTradeDetailService sysCoachTradeDetailService;
-    @Autowired
-    private PtCoachMonthlyCommissionRuleDao ptCoachMonthlyCommissionRuleDao;
 
     @Override
     public List<Map<String, Object>> queryList(Map<String, Object> params) {
@@ -331,8 +328,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
     }
 
     private void settleWholeOrderCommission(PtPrivateOrderEntity order, BigDecimal paidAmount) {
-        if (order.getCoachId() == null
-                || ptCoachMonthlyCommissionRuleDao.countMonthlyProduct(order.getProductId()) > 0) {
+        if (order.getCoachId() == null) {
             return;
         }
         PtCoachFeeRuleEntity rule = sysCoachFeeRuleService.matchFeeRule(

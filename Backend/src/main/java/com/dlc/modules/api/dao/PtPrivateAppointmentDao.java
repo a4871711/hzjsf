@@ -3,6 +3,7 @@ package com.dlc.modules.api.dao;
 import com.dlc.common.utils.Query;
 import com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity;
 import com.dlc.modules.api.entity.PtPrivateAppointmentEntity;
+import com.dlc.modules.api.vo.PtCoachLessonStat;
 import com.dlc.modules.api.entity.PtProduct;
 import com.dlc.modules.api.vo.PtScheduleWindowVo;
 import org.apache.ibatis.annotations.Mapper;
@@ -67,6 +68,9 @@ public interface PtPrivateAppointmentDao {
     /** 订单下当前教练累计已完成课时，包月提成判断标准内/超节课时使用。 */
     int sumFinishedLessonsByOrderAndCoach(@Param("orderId") Long orderId,
                                           @Param("coachId") Long coachId);
+
+    /** 订单下全部实际上课教练的有效完课课时，包月课包结束分配提成使用。 */
+    List<PtCoachLessonStat> queryFinishedLessonStats(@Param("orderId") Long orderId);
 
     /** 本人预约分页列表(联表回填商品/教练/门店名) */
     List<PtPrivateAppointmentEntity> queryMyList(Query query);

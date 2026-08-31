@@ -64,10 +64,6 @@
             <if test="storeIds != null and storeIds != ''">
                 AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
             </if>
-            AND (f.product_id = 0 OR NOT EXISTS (
-                SELECT 1 FROM pt_product p
-                WHERE p.id = f.product_id AND p.deleted = 0 AND p.product_type_id = 3
-            ))
         </where>
         <choose>
             <when test="sidx != null and sidx.trim() != ''">
@@ -98,10 +94,6 @@
             <if test="storeIds != null and storeIds != ''">
                 AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
             </if>
-            AND (f.product_id = 0 OR NOT EXISTS (
-                SELECT 1 FROM pt_product p
-                WHERE p.id = f.product_id AND p.deleted = 0 AND p.product_type_id = 3
-            ))
         </where>
     </select>
 
@@ -131,6 +123,8 @@
                f.rule_type as ruleType,
                f.lesson_fee as lessonFee,
                f.commission_rate as commissionRate,
+               f.standard_lesson_count as standardLessonCount,
+               f.below_standard_lesson_fee as belowStandardLessonFee,
                f.effective_time as effectiveTime,
                f.status as status,
                f.created_by as createdBy,
@@ -163,14 +157,9 @@
             <if test="storeIds != null and storeIds != ''">
                 AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
             </if>
-            AND (f.product_id = 0 OR NOT EXISTS (
-                SELECT 1 FROM pt_product product_filter
-                WHERE product_filter.id = f.product_id
-                  AND product_filter.deleted = 0
-                  AND product_filter.product_type_id = 3
-            ))
         </where>
          group by f.rule_name, f.rule_type, f.lesson_fee, f.commission_rate,
+                  f.standard_lesson_count, f.below_standard_lesson_fee,
                   f.effective_time, f.status, f.created_by, f.created_at
          order by max(f.id) desc
         <if test="offset != null and limit != null">
@@ -197,14 +186,9 @@
                     <if test="storeIds != null and storeIds != ''">
                         AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
                     </if>
-                    AND (f.product_id = 0 OR NOT EXISTS (
-                        SELECT 1 FROM pt_product product_filter
-                        WHERE product_filter.id = f.product_id
-                          AND product_filter.deleted = 0
-                          AND product_filter.product_type_id = 3
-                    ))
                 </where>
                  group by f.rule_name, f.rule_type, f.lesson_fee, f.commission_rate,
+                          f.standard_lesson_count, f.below_standard_lesson_fee,
                           f.effective_time, f.status, f.created_by, f.created_at
                ) grouped_rule
     </select>
@@ -212,11 +196,13 @@
     <insert id="save" parameterType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity" useGeneratedKeys="true" keyProperty="id">
         insert into pt_coach_fee_rule
         (`coach_id`, `product_id`, `store_id`, `rule_name`, `rule_type`, `lesson_fee`,
-         `commission_rate`, `effective_time`, `status`,
+         `commission_rate`, `standard_lesson_count`, `below_standard_lesson_fee`,
+         `effective_time`, `status`,
          `created_by`, `created_at`, `updated_by`, `updated_at`)
         values
         (#{coachId}, #{productId}, #{storeId}, #{ruleName}, #{ruleType}, #{lessonFee},
-         #{commissionRate}, #{effectiveTime}, #{status},
+         #{commissionRate}, #{standardLessonCount}, #{belowStandardLessonFee},
+         #{effectiveTime}, #{status},
          #{createdBy}, #{createdAt}, #{updatedBy}, #{updatedAt})
     </insert>
 
@@ -228,6 +214,14 @@
             <if test="ruleType != null">`rule_type` = #{ruleType},</if>
             <if test="lessonFee != null">`lesson_fee` = #{lessonFee},</if>
             <if test="commissionRate != null">`commission_rate` = #{commissionRate},</if>
+            <if test="ruleType != null and ruleType == 3">
+                `standard_lesson_count` = #{standardLessonCount},
+                `below_standard_lesson_fee` = #{belowStandardLessonFee},
+            </if>
+            <if test="ruleType != null and ruleType != 3">
+                `standard_lesson_count` = NULL,
+                `below_standard_lesson_fee` = NULL,
+            </if>
             <if test="effectiveTime != null">`effective_time` = #{effectiveTime},</if>
             <if test="status != null">`status` = #{status},</if>
             <if test="storeId != null">`store_id` = #{storeId},</if>
@@ -250,6 +244,12 @@
         where coach_id = #{coachId} and product_id = #{productId}
           and store_id = #{storeId} and rule_type = #{ruleType}
         <if test="excludeId != null">AND id &lt;&gt; #{excludeId}</if>
+    </select>
+
+    <select id="countByProduct" resultType="int">
+        select count(*) from pt_coach_fee_rule
+        where product_id = #{productId}
+        <if test="ruleType != null">AND rule_type = #{ruleType}</if>
     </select>
 
     <select id="countEnabledOtherType" resultType="int">

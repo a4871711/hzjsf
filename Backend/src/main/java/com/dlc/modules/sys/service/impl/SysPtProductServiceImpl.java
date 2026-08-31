@@ -64,6 +64,8 @@ public class SysPtProductServiceImpl implements SysPtProductService {
     private PtMemberPrivateBenefitDao ptMemberPrivateBenefitDao;
     @Autowired
     private PtCoachMonthlyCommissionRuleDao ptCoachMonthlyCommissionRuleDao;
+    @Autowired
+    private PtCoachFeeRuleDao ptCoachFeeRuleDao;
 
     @Override
     public PtProductEntity queryObject(Long id) {
@@ -131,8 +133,9 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         }
         if (entity.getProductTypeId() != null
                 && !Long.valueOf(3L).equals(entity.getProductTypeId())
-                && ptCoachMonthlyCommissionRuleDao.countByProduct(entity.getId()) > 0) {
-            throw new RRException("该包月课程已配置教练提成，请先在教练管理中解除配置");
+                && (ptCoachMonthlyCommissionRuleDao.countByProduct(entity.getId()) > 0
+                    || ptCoachFeeRuleDao.countByProduct(entity.getId(), 3) > 0)) {
+            throw new RRException("该包月课程已配置教练提成，请先在分成规则中解除配置");
         }
         // 兼容旧调用方未提交新字段：编辑时保留原每日预约上限。
         if (entity.getDailyLessonLimit() == null) {
@@ -171,10 +174,11 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         // 第14步回填：存在交易引用(pt_private_order / pt_member_private_benefit)的商品不可删除——
         // 订单与权益是会员资产/账务凭证,商品行须保留供快照回溯(下架用 offCard,不要删)。
         for (Long id : ids) {
-            if (ptCoachMonthlyCommissionRuleDao.countByProduct(id) > 0) {
+            if (ptCoachMonthlyCommissionRuleDao.countByProduct(id) > 0
+                    || ptCoachFeeRuleDao.countByProduct(id, null) > 0) {
                 PtProductEntity product = ptProductDao.queryObject(id);
                 String productName = product == null ? String.valueOf(id) : product.getProductName();
-                throw new RRException("商品[" + productName + "]已配置教练包月提成，请先解除配置");
+                throw new RRException("商品[" + productName + "]已配置教练分成规则，请先解除配置");
             }
             if (ptPrivateOrderDao.countByProduct(id) > 0
                     || ptMemberPrivateBenefitDao.countByProduct(id) > 0) {

@@ -54,6 +54,14 @@
                o.remark,
                COALESCE(p.product_name, o.product_name) AS productName,
                p.cover_url AS coverUrl,
+               COALESCE(o.product_type_id, p.product_type_id) AS productTypeId,
+               COALESCE(o.validity_days, p.validity_days) AS validityDays,
+               CASE
+                   WHEN COALESCE(o.product_type_id, p.product_type_id) = 3 AND b.expire_at IS NULL THEN -1
+                   WHEN COALESCE(o.product_type_id, p.product_type_id) = 3 THEN
+                       GREATEST(0, CEIL(TIMESTAMPDIFF(SECOND, NOW(), b.expire_at) / 86400.0))
+                   ELSE NULL
+               END AS remainingDays,
                p.service_type AS serviceType,
                p.duration_minutes AS durationMinutes,
                p.daily_lesson_limit AS dailyLessonLimit,
@@ -181,6 +189,27 @@
         UPDATE pt_member_private_benefit
         SET status = 3
         WHERE status = 1
+          AND expire_at IS NOT NULL
+          AND expire_at &lt; NOW()
+          AND frozen_lessons = 0
+    </update>
+
+    <select id="queryExpirableIds" resultType="long">
+        SELECT id
+        FROM pt_member_private_benefit
+        WHERE status = 1
+          AND expire_at IS NOT NULL
+          AND expire_at &lt; NOW()
+          AND frozen_lessons = 0
+        ORDER BY id ASC
+        LIMIT #{limit}
+    </select>
+
+    <update id="markExpired">
+        UPDATE pt_member_private_benefit
+        SET status = 3, updated_at = NOW()
+        WHERE id = #{id}
+          AND status = 1
           AND expire_at IS NOT NULL
           AND expire_at &lt; NOW()
           AND frozen_lessons = 0

@@ -18,11 +18,11 @@ import com.dlc.modules.api.entity.PtPrivateOrderEntity;
 import com.dlc.modules.api.entity.UserInfo;
 import com.dlc.modules.api.service.CoachApiService;
 import com.dlc.modules.api.service.MemberPrivateBenefitService;
+import com.dlc.modules.api.service.MonthlyCommissionSettlementService;
 import com.dlc.modules.api.service.PrivateAppointmentService;
 import com.dlc.modules.api.vo.PtAvailableSlotVo;
 import com.dlc.modules.api.vo.PtScheduleWindowVo;
 import com.dlc.modules.sys.entity.PtCoachFeeRuleEntity;
-import com.dlc.modules.sys.entity.PtCoachMonthlyCommissionRuleEntity;
 import com.dlc.modules.sys.entity.SysCoachTradeDetailEntity;
 import com.dlc.modules.sys.dao.PtCoachMonthlyCommissionRuleDao;
 import com.dlc.modules.sys.service.SysCoachFeeRuleService;
@@ -66,6 +66,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
     private PtMemberPrivateBenefitDao ptMemberPrivateBenefitDao;
     @Autowired
     private MemberPrivateBenefitService memberPrivateBenefitService;
+    @Autowired
+    private MonthlyCommissionSettlementService monthlyCommissionSettlementService;
     @Autowired
     private CoachApiService coachApiService;
     @Autowired
@@ -243,7 +245,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
             return;
         }
         if (ptCoachMonthlyCommissionRuleDao.countMonthlyProduct(order.getProductId()) > 0) {
-            settleMonthlyCourseCommission(apt, order);
+            // 包月课不再逐节发放；权益用完时在订单维度汇总全部实际上课教练后统一结算。
+            monthlyCommissionSettlementService.settleIfClosed(apt.getBenefitId());
             return;
         }
         if (order.getLessonCount() == null || order.getLessonCount() <= 0) {
@@ -281,63 +284,6 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         detail.setPercent(percent);
         detail.setTransactionNumber("PT_LESSON_" + apt.getId());
         detail.setOrderNo(order.getOrderNo());
-        detail.setStatus(1);
-        detail.setTransactionTime(new Date());
-        detail.setCreateTime(new Date());
-        sysCoachTradeDetailService.save(detail);
-    }
-
-    /**
-     * 包月课程按当前教练在该订单下的累计完课数结算。
-     * 未达到标准：固定单节提成 × 本次课时；
-     * 达到标准：订单净实收 × 教练比例 ÷ 订单总课时 × 教练累计完课数。
-     * 达标当次按累计目标减去此前未达标提成进行补差，确保累计金额符合比例公式。
-     */
-    private void settleMonthlyCourseCommission(PtPrivateAppointmentEntity apt,
-                                               PtPrivateOrderEntity order) {
-        PtCoachMonthlyCommissionRuleEntity rule =
-                ptCoachMonthlyCommissionRuleDao.queryByCoachAndProduct(
-                        apt.getCoachId(), order.getProductId());
-        if (rule == null) {
-            return;
-        }
-
-        // 同一订单可能由多名教练并发核销。先锁订单，再统计当前教练已完成课时，保证各教练独立计算标准门槛。
-        PtPrivateOrderEntity lockedOrder = ptPrivateOrderDao.selectByIdForUpdate(order.getId());
-        if (lockedOrder == null) {
-            return;
-        }
-        int currentLessons = lessonOf(apt);
-        int totalFinishedLessons = ptPrivateAppointmentDao.sumFinishedLessonsByOrderAndCoach(
-                order.getId(), apt.getCoachId());
-        BigDecimal paidAmount = lockedOrder.getPaidAmount() == null
-                ? BigDecimal.ZERO : lockedOrder.getPaidAmount();
-        BigDecimal refundAmount = lockedOrder.getRefundAmount() == null
-                ? BigDecimal.ZERO : lockedOrder.getRefundAmount();
-        BigDecimal netAmount = paidAmount.subtract(refundAmount).max(BigDecimal.ZERO);
-        int orderLessonCount = lockedOrder.getLessonCount() == null ? 0 : lockedOrder.getLessonCount();
-        if (totalFinishedLessons >= rule.getStandardLessonCount() && orderLessonCount <= 0) {
-            return;
-        }
-        MonthlyCommissionCalculator.Result calculation = MonthlyCommissionCalculator.calculate(
-                netAmount, orderLessonCount, currentLessons, totalFinishedLessons,
-                rule.getStandardLessonCount(), rule.getCommissionRate(),
-                rule.getBelowStandardLessonFee());
-        BigDecimal commission = calculation.getCommission();
-        BigDecimal origMoney = calculation.getOriginalAmount();
-        Double percent = calculation.getPercent();
-        if (commission.compareTo(BigDecimal.ZERO) == 0) {
-            return;
-        }
-
-        SysCoachTradeDetailEntity detail = new SysCoachTradeDetailEntity();
-        detail.setCoachId(apt.getCoachId());
-        detail.setTradeType(1);
-        detail.setMoney(commission);
-        detail.setOrigMoney(origMoney.setScale(2, RoundingMode.HALF_UP));
-        detail.setPercent(percent);
-        detail.setTransactionNumber("PT_MONTHLY_" + apt.getId());
-        detail.setOrderNo(lockedOrder.getOrderNo());
         detail.setStatus(1);
         detail.setTransactionTime(new Date());
         detail.setCreateTime(new Date());

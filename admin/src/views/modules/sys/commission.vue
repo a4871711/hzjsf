@@ -26,6 +26,7 @@ export default {
       coachMap: {},
       storeMap: {},
       productMap: {},
+      allProductOptions: [],
       searchData: {
         coachName: '',
         ruleType: '',
@@ -39,8 +40,9 @@ export default {
           prop: 'ruleType',
           width: 150,
           options: [
-          { value: 1, label: '按课时提成' },
-          { value: 2, label: '整单提成' }
+          { value: 1, label: '课时提成' },
+          { value: 2, label: '销售提成' },
+          { value: 3, label: '包月课时提成' }
           ] },
         { type: 'select', placeholder: '适用门店', prop: 'storeId', width: 180, options: [] },
         { type: 'select',
@@ -71,8 +73,8 @@ export default {
           width: 180,
           formatter: e => e.courseName
         },
-        { label: '提成方式', type: 'tag', width: 180, prop: 'ruleType', theme: (row) => row.ruleType === 1 ? '' : 'warning', formatter: e => this.ruleTypeText(e) },
-        { label: '提成比例', prop: 'commissionRate', width: 160, formatter: e => this.amountText(e) },
+        { label: '提成类型', type: 'tag', width: 150, prop: 'ruleType', theme: (row) => row.ruleType === 2 ? 'warning' : '', formatter: e => this.ruleTypeText(e) },
+        { label: '提成规则', prop: 'commissionRate', width: 250, formatter: e => this.commissionText(e) },
         { label: '生效时间', prop: 'effectiveTime', width: 160, formatter: e => e.effectiveTime ? this.parseTime(e.effectiveTime) : '立即生效' },
         {
           label: '状态',
@@ -100,15 +102,19 @@ export default {
         { type: 'input', label: '规则名称', width: 320, prop: 'ruleName' },
         { type: 'select', label: '教练', width: 320, prop: 'coachIds', multiple: true, options: [], placeholder: '请选择一个或多个教练' },
         { type: 'select', label: '适用门店', width: 320, prop: 'storeIds', multiple: true, options: [], placeholder: '留空=全部门店' },
-        { type: 'select', label: '适用课程', width: 320, prop: 'productIds', multiple: true, options: [], placeholder: '留空=全部非包月课程' },
+        { type: 'select', label: '适用课程', width: 320, prop: 'productIds', multiple: true, options: [], placeholder: '留空=全部可适用课程' },
         { type: 'radio',
-          label: '提成方式',
+          label: '提成类型',
           prop: 'ruleType',
           radios: [
-          { value: 1, label: '按课时提成' },
-          { value: 2, label: '整单提成' }
-          ] },
+          { value: 1, label: '课时提成' },
+          { value: 2, label: '销售提成' },
+          { value: 3, label: '包月课时提成' }
+          ],
+          change: value => this.onRuleTypeChange(value) },
+        { type: 'input', label: '达标课时（节）', width: 320, prop: 'standardLessonCount', placeholder: '订单内全部教练有效课时合计', isShow: () => this.formData.ruleType === 3 },
         { type: 'input', label: '提成比例（%）', width: 320, prop: 'commissionRate', placeholder: '请输入 0-100 之间的数字' },
+        { type: 'input', label: '未达标单节提成', width: 320, prop: 'belowStandardLessonFee', placeholder: '未达到标准时，每节固定金额', isShow: () => this.formData.ruleType === 3 },
         { type: 'dateTime', label: '生效时间', width: 320, prop: 'effectiveTime', placeholder: '留空=立即生效' },
         { type: 'radio',
           label: '规则状态',
@@ -152,6 +158,8 @@ export default {
         ruleType: 1,
         lessonFee: '',
         commissionRate: '',
+        standardLessonCount: '',
+        belowStandardLessonFee: '',
         effectiveTime: '',
         status: 1
       }
@@ -207,9 +215,15 @@ export default {
       if (columnIndex === 4) return [1, 1]
       return row._groupStart ? [row._groupSize, 1] : [0, 0]
     },
-    amountText (row) {
+    commissionText (row) {
+      if (row.ruleType === 3) {
+        return '满' + row.standardLessonCount + '节：净实收×' + row.commissionRate +
+          '%×个人课时÷总课时；未满：¥' + row.belowStandardLessonFee + '/节'
+      }
       if (row.commissionRate != null && Number(row.commissionRate) > 0) {
-        return row.commissionRate + '%'
+        return row.ruleType === 2
+          ? '订单净实收 × ' + row.commissionRate + '%'
+          : '单节实付金额 × ' + row.commissionRate + '%'
       }
       // 兼容历史固定课时费数据；编辑保存后会转换为百分比规则。
       if (row.ruleType === 1 && row.lessonFee != null && Number(row.lessonFee) > 0) {
@@ -218,8 +232,7 @@ export default {
       return '待配置'
     },
     ruleTypeText (row) {
-      var text = row.ruleType === 1 ? '按课时提成' : '整单提成'
-      return Number(row.conflictCount) > 0 ? text + '（冲突，请停用一种）' : text
+      return row.ruleType === 1 ? '课时提成' : row.ruleType === 2 ? '销售提成' : '包月课时提成'
     },
     async getData () {
       this.tableLoading = true
@@ -269,20 +282,34 @@ export default {
       })
       this.coachMap = map
       this.formCols[this.labIndex(this.formCols, '教练')].options = opts
-      // 包月课程由教练资料中的专用提成配置维护，普通规则页面不允许选择。
-      var products = (res.products || []).filter(function (item) {
-        return Number(item.productTypeId) !== 3
-      })
+      var products = res.products || []
       var productMap = {}
       var productOpts = products.map(function (item) {
         productMap[item.id] = item.productName
-        return { value: item.id, label: item.productName }
+        return { value: item.id, label: item.productName, productTypeId: Number(item.productTypeId) }
       })
       this.productMap = productMap
-      this.formCols[this.labIndex(this.formCols, '适用课程')].options = productOpts
+      this.allProductOptions = productOpts
+      this.refreshProductOptions()
+    },
+    refreshProductOptions () {
+      var type = Number(this.formData.ruleType)
+      var options = this.allProductOptions.filter(function (item) {
+        if (type === 1) return item.productTypeId !== 3
+        if (type === 3) return item.productTypeId === 3
+        return true
+      })
+      this.formCols[this.labIndex(this.formCols, '适用课程')].options = options
+    },
+    onRuleTypeChange () {
+      this.formData.productIds = []
+      this.formData.standardLessonCount = ''
+      this.formData.belowStandardLessonFee = ''
+      this.refreshProductOptions()
     },
     openAdd () {
       this.formData = this.blankForm()
+      this.refreshProductOptions()
       this.elFormVisible()
     },
     elFormDetail (row) {
@@ -298,6 +325,7 @@ export default {
       form.productIds = this.csvIds(row.productIdCsv, row.productId).filter(function (id) { return id > 0 })
       form.effectiveTime = row.effectiveTime ? this.parseTime(row.effectiveTime) : ''
       this.formData = form
+      this.refreshProductOptions()
       this.elFormVisible('编辑')
     },
     elFormSubmit () {
@@ -307,6 +335,22 @@ export default {
         if (this.formData.commissionRate === '' || rate <= 0 || rate > 100) {
           this.$message.error('提成比例需在 0-100 之间')
           return
+        }
+        if (this.formData.ruleType === 3) {
+          var standard = Number(this.formData.standardLessonCount)
+          var belowFee = Number(this.formData.belowStandardLessonFee)
+          if (!Number.isInteger(standard) || standard <= 0) {
+            this.$message.error('包月课达标课时必须是大于0的整数')
+            return
+          }
+          if (this.formData.belowStandardLessonFee === '' || belowFee < 0) {
+            this.$message.error('未达标单节提成不能小于0')
+            return
+          }
+          if (!this.formData.productIds.length) {
+            this.$message.error('包月课时提成必须选择具体包月课程')
+            return
+          }
         }
         var message = this.formData.id
           ? '将整体更新这组分成规则，确定保存？'
@@ -324,6 +368,8 @@ export default {
       var data = Object.assign({}, this.formData)
       data.commissionRate = Number(data.commissionRate)
       data.lessonFee = 0
+      data.standardLessonCount = data.ruleType === 3 ? Number(data.standardLessonCount) : null
+      data.belowStandardLessonFee = data.ruleType === 3 ? Number(data.belowStandardLessonFee) : null
       if (!data.effectiveTime) data.effectiveTime = null
       try {
         var res = !data.id

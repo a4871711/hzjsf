@@ -87,6 +87,14 @@
     <select id="queryObject" parameterType="long" resultType="com.dlc.modules.sys.entity.SysCoachTradeDetailEntity">
         select * from coach_trade_detail WHERE id=#{id}
     </select>
+    <select id="sumMonthlyCommissionNet" resultType="java.math.BigDecimal">
+        SELECT IFNULL(SUM(CASE WHEN tradeType = 2 THEN -money ELSE money END), 0)
+        FROM coach_trade_detail
+        WHERE coachId = #{coachId}
+          AND orderNo = #{orderNo}
+          AND status = 1
+          AND transactionNumber LIKE 'PT_MONTHLY_%'
+    </select>
     <insert id="save" parameterType="com.dlc.modules.sys.entity.SysCoachTradeDetailEntity">
         insert into coach_trade_detail(
         <include refid="base_col"/>

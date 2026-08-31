@@ -105,12 +105,9 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
             entity.setRuleName(old.getRuleName());
         }
         validateType(entity);
-        validateOrdinaryProduct(productId);
+        validateProductScope(ruleType, productId);
         if (ptCoachFeeRuleDao.countByUk(coachId, productId, storeId, ruleType, entity.getId()) > 0) {
             throw new RRException("规则已存在（教练+门店+课程+类型重复）");
-        }
-        if (Integer.valueOf(1).equals(status)) {
-            ensureOnlyOneEnabledType(coachId, productId, storeId, ruleType, entity.getId());
         }
         entity.setUpdatedAt(new Date());
         ptCoachFeeRuleDao.update(entity);
@@ -144,9 +141,7 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         Date now = new Date();
         for (PtCoachFeeRuleEntity old : lockedRows) {
             if (Integer.valueOf(1).equals(status)) {
-                validateOrdinaryProduct(old.getProductId());
-                ensureOnlyOneEnabledType(old.getCoachId(), old.getProductId(), old.getStoreId(),
-                        old.getRuleType(), old.getId());
+                validateProductScope(old.getRuleType(), old.getProductId());
             }
             PtCoachFeeRuleEntity update = new PtCoachFeeRuleEntity();
             update.setId(old.getId());
@@ -198,7 +193,7 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         }
         Integer status = entity.getStatus() == null ? 1 : entity.getStatus();
         for (Long productId : productIds) {
-            validateOrdinaryProduct(productId);
+            validateProductScope(entity.getRuleType(), productId);
         }
         for (Long coachId : coachIds) {
             for (Long storeId : storeIds) {
@@ -206,10 +201,6 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
                     if (ptCoachFeeRuleDao.countByUk(coachId, productId, storeId,
                             entity.getRuleType(), null) > 0) {
                         throw new RRException("规则已存在（教练+门店+课程+类型重复）");
-                    }
-                    if (Integer.valueOf(1).equals(status)) {
-                        ensureOnlyOneEnabledType(coachId, productId, storeId,
-                                entity.getRuleType(), null);
                     }
                 }
             }
@@ -228,6 +219,8 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
                     row.setRuleType(entity.getRuleType());
                     row.setLessonFee(entity.getLessonFee());
                     row.setCommissionRate(entity.getCommissionRate());
+                    row.setStandardLessonCount(entity.getStandardLessonCount());
+                    row.setBelowStandardLessonFee(entity.getBelowStandardLessonFee());
                     row.setEffectiveTime(entity.getEffectiveTime());
                     row.setStatus(status);
                     row.setCreatedBy(createdBy);
@@ -245,6 +238,12 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         if (entity.getRuleType() == null) { entity.setRuleType(old.getRuleType()); }
         if (entity.getLessonFee() == null) { entity.setLessonFee(old.getLessonFee()); }
         if (entity.getCommissionRate() == null) { entity.setCommissionRate(old.getCommissionRate()); }
+        if (entity.getStandardLessonCount() == null) {
+            entity.setStandardLessonCount(old.getStandardLessonCount());
+        }
+        if (entity.getBelowStandardLessonFee() == null) {
+            entity.setBelowStandardLessonFee(old.getBelowStandardLessonFee());
+        }
         // 整组编辑页面始终提交 effectiveTime；null 明确表示用户改成“立即生效”，不能补回旧时间。
         if (entity.getStatus() == null) { entity.setStatus(old.getStatus()); }
     }
@@ -266,6 +265,8 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
                     || !Objects.equals(first.getRuleType(), row.getRuleType())
                     || !Objects.equals(first.getLessonFee(), row.getLessonFee())
                     || !Objects.equals(first.getCommissionRate(), row.getCommissionRate())
+                    || !Objects.equals(first.getStandardLessonCount(), row.getStandardLessonCount())
+                    || !Objects.equals(first.getBelowStandardLessonFee(), row.getBelowStandardLessonFee())
                     || !Objects.equals(first.getEffectiveTime(), row.getEffectiveTime())
                     || !Objects.equals(first.getStatus(), row.getStatus())
                     || !Objects.equals(first.getCreatedBy(), row.getCreatedBy())
@@ -400,7 +401,9 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         if (e.getRuleType() == null) {
             throw new RRException("请选择规则类型");
         }
-        if (!Integer.valueOf(1).equals(e.getRuleType()) && !Integer.valueOf(2).equals(e.getRuleType())) {
+        if (!Integer.valueOf(1).equals(e.getRuleType())
+                && !Integer.valueOf(2).equals(e.getRuleType())
+                && !Integer.valueOf(3).equals(e.getRuleType())) {
             throw new RRException("规则类型非法");
         }
         if (e.getCommissionRate() == null
@@ -410,22 +413,42 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         }
         // 新规则统一按比例结算，固定课时费字段仅保留用于读取历史数据。
         e.setLessonFee(BigDecimal.ZERO);
+        e.setRuleName(e.getRuleName().trim());
+        e.setCommissionRate(e.getCommissionRate().setScale(2, BigDecimal.ROUND_HALF_UP));
+        if (Integer.valueOf(3).equals(e.getRuleType())) {
+            if (e.getStandardLessonCount() == null || e.getStandardLessonCount() <= 0) {
+                throw new RRException("包月课达标课时必须是大于0的整数");
+            }
+            if (e.getBelowStandardLessonFee() == null
+                    || e.getBelowStandardLessonFee().compareTo(BigDecimal.ZERO) < 0) {
+                throw new RRException("包月课未达标单节提成不能小于0");
+            }
+            e.setBelowStandardLessonFee(
+                    e.getBelowStandardLessonFee().setScale(2, BigDecimal.ROUND_HALF_UP));
+        } else {
+            e.setStandardLessonCount(null);
+            e.setBelowStandardLessonFee(null);
+        }
     }
 
-    /** 普通提成规则不能直接绑定包月商品，包月商品必须走教练自己的包月配置。 */
-    private void validateOrdinaryProduct(Long productId) {
-        if (productId == null || productId <= 0) {
-            return;
+    /**
+     * 课程类型和提成类型必须对应：普通课走课时提成，包月课走包月课时提成；
+     * 销售提成按支付订单结算，因此普通课和包月课都可以配置。
+     */
+    private void validateProductScope(Integer ruleType, Long productId) {
+        boolean allProducts = productId == null || productId <= 0;
+        boolean monthlyProduct = !allProducts
+                && ptCoachMonthlyCommissionRuleDao.countMonthlyProduct(productId) > 0;
+        if (Integer.valueOf(1).equals(ruleType) && monthlyProduct) {
+            throw new RRException("普通课时提成不能选择包月课程，请改用包月课时提成");
         }
-        if (ptCoachMonthlyCommissionRuleDao.countMonthlyProduct(productId) > 0) {
-            throw new RRException("普通提成规则不适用于包月课程，请在教练资料中配置包月课程提成");
-        }
-    }
-
-    private void ensureOnlyOneEnabledType(Long coachId, Long productId, Long storeId,
-                                          Integer ruleType, Long excludeId) {
-        if (ptCoachFeeRuleDao.countEnabledOtherType(coachId, productId, storeId, ruleType, excludeId) > 0) {
-            throw new RRException("同一教练下作用范围重叠的门店和课程只能启用一种提成方式");
+        if (Integer.valueOf(3).equals(ruleType)) {
+            if (allProducts) {
+                throw new RRException("包月课时提成必须选择具体包月课程");
+            }
+            if (!monthlyProduct) {
+                throw new RRException("包月课时提成只能选择包月课程");
+            }
         }
     }
 

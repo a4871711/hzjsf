@@ -112,6 +112,17 @@
         FOR UPDATE
     </select>
 
+    <select id="queryFinishedLessonStats" resultType="com.dlc.modules.api.vo.PtCoachLessonStat">
+        SELECT coach_id AS coachId, IFNULL(SUM(lesson_count), 0) AS finishedLessons
+        FROM pt_private_appointment
+        WHERE order_id = #{orderId}
+          AND coach_id IS NOT NULL
+          AND appointment_status = 3
+          AND deleted = 0
+        GROUP BY coach_id
+        ORDER BY coach_id ASC
+    </select>
+
     <select id="queryMyList" resultType="com.dlc.modules.api.entity.PtPrivateAppointmentEntity">
         SELECT a.id, a.appointment_no, a.order_id, a.benefit_id, a.member_id, a.product_id,
                a.coach_id, a.store_id,

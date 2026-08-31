@@ -28,7 +28,6 @@ import com.dlc.modules.api.service.WxPayService;
 import com.dlc.modules.api.vo.UserInfoVo;
 import com.dlc.modules.sys.entity.PtCoachFeeRuleEntity;
 import com.dlc.modules.sys.entity.SysCoachTradeDetailEntity;
-import com.dlc.modules.sys.dao.PtCoachMonthlyCommissionRuleDao;
 import com.dlc.modules.sys.service.SysCoachFeeRuleService;
 import com.dlc.modules.sys.service.SysCoachTradeDetailService;
 import org.slf4j.Logger;
@@ -92,8 +91,6 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
     private SysCoachFeeRuleService sysCoachFeeRuleService;
     @Autowired
     private SysCoachTradeDetailService sysCoachTradeDetailService;
-    @Autowired
-    private PtCoachMonthlyCommissionRuleDao ptCoachMonthlyCommissionRuleDao;
 
     @Override
     public Map<String, Object> quote(UserInfoVo user, Long productId, Long storeId,
@@ -929,10 +926,6 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
 
     /** 支付成功后匹配整单提成规则；没有唯一订单归属教练或规则时不产生提成明细。 */
     private void settleWholeOrderCommission(PtPrivateOrderEntity order, BigDecimal paidAmount) {
-        // 包月课程按实际授课教练逐节结算，不使用普通整单/课时分成规则。
-        if (ptCoachMonthlyCommissionRuleDao.countMonthlyProduct(order.getProductId()) > 0) {
-            return;
-        }
         if (order.getCoachId() == null) {
             log.warn("私教订单未绑定唯一归属教练，跳过整单提成 orderNo={},productId={}",
                     order.getOrderNo(), order.getProductId());

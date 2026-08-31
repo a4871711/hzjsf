@@ -38,7 +38,7 @@ public interface SysCoachFeeRuleService {
      * L1 教练+门店+课程 > L2 教练+课程 > L3 教练+门店 > L4 教练默认。
      * 命中返回规则，无匹配返回 null。
      *
-     * @param ruleType 1按课时提成 2整单提成；为 null 表示不限类型
+     * @param ruleType 1课时提成 2销售提成 3包月课时提成；为 null 表示不限类型
      */
     PtCoachFeeRuleEntity matchFeeRule(Long coachId, Long productId, Long storeId, Integer ruleType);
 }

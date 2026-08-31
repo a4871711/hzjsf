@@ -20,12 +20,16 @@ public class PtCoachFeeRuleEntity implements Serializable {
     /** 适用门店ID，0=全部门店 */
     private Long storeId;
     private String ruleName;
-    /** 提成方式：1按课时提成 2整单提成 */
+    /** 提成方式：1课时提成 2销售提成 3包月课时提成 */
     private Integer ruleType;
     /** 历史固定课时费兼容字段；新规则统一写0 */
     private BigDecimal lessonFee;
-    /** 提成比例%，两种提成方式均必填 */
+    /** 提成比例%，三种提成方式均必填 */
     private BigDecimal commissionRate;
+    /** 包月课达到比例提成所需的订单累计有效课时 */
+    private Integer standardLessonCount;
+    /** 包月课未达到标准时，每节有效课的固定提成 */
+    private BigDecimal belowStandardLessonFee;
     /** 生效时间，NULL=立即生效 */
     private Date effectiveTime;
     /** 状态：1启用 0停用 */
@@ -89,6 +93,12 @@ public class PtCoachFeeRuleEntity implements Serializable {
 
     public BigDecimal getCommissionRate() { return commissionRate; }
     public void setCommissionRate(BigDecimal commissionRate) { this.commissionRate = commissionRate; }
+
+    public Integer getStandardLessonCount() { return standardLessonCount; }
+    public void setStandardLessonCount(Integer standardLessonCount) { this.standardLessonCount = standardLessonCount; }
+
+    public BigDecimal getBelowStandardLessonFee() { return belowStandardLessonFee; }
+    public void setBelowStandardLessonFee(BigDecimal belowStandardLessonFee) { this.belowStandardLessonFee = belowStandardLessonFee; }
 
     public Date getEffectiveTime() { return effectiveTime; }
     public void setEffectiveTime(Date effectiveTime) { this.effectiveTime = effectiveTime; }

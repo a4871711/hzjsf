@@ -6,7 +6,8 @@ import java.math.RoundingMode;
 /**
  * 包月课程教练提成计算器。
  *
- * <p>计算以单名教练在当前订单下的累计完课数为口径，调用方需要先完成订单行锁和完课数查询。</p>
+ * <p>以一个私教订单为结算周期。达标判断使用订单下全部教练的有效完课总数，
+ * 每名教练只按自己的有效完课占比分配。</p>
  */
 public final class MonthlyCommissionCalculator {
 
@@ -18,31 +19,31 @@ public final class MonthlyCommissionCalculator {
     }
 
     /**
-     * 计算当前教练本次核销应得提成。
+     * 计算课包结束时，当前教练在该订单下最终应得的包月课时提成。
      *
      * @param netAmount             订单净实收（实付 - 累计退款）
-     * @param orderLessonCount      订单总课时
-     * @param currentLessons        本次教练实际授课课时
-     * @param totalFinishedLessons  当前教练在该订单下累计完课课时
+     * @param coachFinishedLessons  当前教练在该订单下的有效完课课时
+     * @param totalFinishedLessons  订单下全部教练的有效完课总课时
      * @param standardLessonCount   达到比例提成的标准课节数
      * @param commissionRate        达标后的提成比例
      * @param belowStandardFee      未达标时的固定单节提成
      */
     public static Result calculate(BigDecimal netAmount,
-                                   int orderLessonCount,
-                                   int currentLessons,
+                                   int coachFinishedLessons,
                                    int totalFinishedLessons,
                                    int standardLessonCount,
                                    BigDecimal commissionRate,
                                    BigDecimal belowStandardFee) {
-        if (currentLessons <= 0 || totalFinishedLessons < 0 || standardLessonCount <= 0) {
+        if (coachFinishedLessons < 0 || totalFinishedLessons <= 0
+                || coachFinishedLessons > totalFinishedLessons || standardLessonCount <= 0) {
             throw new IllegalArgumentException("包月提成课时参数非法");
         }
-        if (commissionRate == null || belowStandardFee == null) {
+        if (commissionRate == null || commissionRate.compareTo(BigDecimal.ZERO) <= 0
+                || commissionRate.compareTo(HUNDRED) > 0
+                || belowStandardFee == null || belowStandardFee.compareTo(BigDecimal.ZERO) < 0) {
             throw new IllegalArgumentException("包月提成配置不能为空");
         }
 
-        int finishedBefore = Math.max(0, totalFinishedLessons - currentLessons);
         BigDecimal safeNetAmount = netAmount == null
                 ? BigDecimal.ZERO : netAmount.max(BigDecimal.ZERO);
         BigDecimal commission;
@@ -50,28 +51,16 @@ public final class MonthlyCommissionCalculator {
         Double percent = null;
 
         if (totalFinishedLessons < standardLessonCount) {
-            commission = belowStandardFee.multiply(BigDecimal.valueOf(currentLessons));
+            commission = belowStandardFee.multiply(BigDecimal.valueOf(coachFinishedLessons));
             originalAmount = commission;
         } else {
-            if (orderLessonCount <= 0) {
-                return new Result(BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-                        BigDecimal.ZERO.setScale(MONEY_SCALE, RoundingMode.HALF_UP),
-                        commissionRate.doubleValue());
-            }
-            BigDecimal coursePerLessonAmount = safeNetAmount.divide(
-                    BigDecimal.valueOf(orderLessonCount), CALCULATION_SCALE, RoundingMode.HALF_UP);
-            BigDecimal percentagePerLessonCommission = coursePerLessonAmount
-                    .multiply(commissionRate)
+            // 先按课时占比分配订单净实收，再乘教练规则比例；避免遗漏“提成金额基数”。
+            originalAmount = safeNetAmount
+                    .multiply(BigDecimal.valueOf(coachFinishedLessons))
+                    .divide(BigDecimal.valueOf(totalFinishedLessons),
+                            CALCULATION_SCALE, RoundingMode.HALF_UP);
+            commission = originalAmount.multiply(commissionRate)
                     .divide(HUNDRED, CALCULATION_SCALE, RoundingMode.HALF_UP);
-            BigDecimal cumulativeTarget = percentagePerLessonCommission
-                    .multiply(BigDecimal.valueOf(totalFinishedLessons));
-            BigDecimal previousCommission = finishedBefore < standardLessonCount
-                    ? belowStandardFee.multiply(BigDecimal.valueOf(finishedBefore))
-                    : percentagePerLessonCommission.multiply(BigDecimal.valueOf(finishedBefore));
-
-            // 固定单节提成可能已经高于比例累计目标，不能因为补差反向扣减教练历史提成。
-            commission = cumulativeTarget.subtract(previousCommission).max(BigDecimal.ZERO);
-            originalAmount = coursePerLessonAmount.multiply(BigDecimal.valueOf(currentLessons));
             percent = commissionRate.doubleValue();
         }
         return new Result(commission.setScale(MONEY_SCALE, RoundingMode.HALF_UP),

@@ -47,6 +47,42 @@ public class SysCoachFeeRuleServiceImplTest {
     }
 
     @Test
+    public void shouldAllowSalesCommissionForMonthlyProduct() throws Exception {
+        SysCoachFeeRuleServiceImpl service = serviceWithMonthlyProductCount(1);
+        PtCoachFeeRuleEntity entity = ordinaryRule(100L);
+        entity.setRuleType(2);
+
+        service.save(entity);
+    }
+
+    @Test
+    public void shouldAllowMonthlyLessonRuleForMonthlyProduct() throws Exception {
+        SysCoachFeeRuleServiceImpl service = serviceWithMonthlyProductCount(1);
+        PtCoachFeeRuleEntity entity = ordinaryRule(100L);
+        entity.setRuleType(3);
+        entity.setStandardLessonCount(10);
+        entity.setBelowStandardLessonFee(new BigDecimal("50"));
+
+        service.save(entity);
+    }
+
+    @Test
+    public void shouldRejectMonthlyLessonRuleForOrdinaryProduct() throws Exception {
+        SysCoachFeeRuleServiceImpl service = serviceWithMonthlyProductCount(0);
+        PtCoachFeeRuleEntity entity = ordinaryRule(100L);
+        entity.setRuleType(3);
+        entity.setStandardLessonCount(10);
+        entity.setBelowStandardLessonFee(new BigDecimal("50"));
+
+        try {
+            service.save(entity);
+            fail("包月课时提成不能绑定普通课程");
+        } catch (RRException expected) {
+            // 预期由课程类型校验拒绝。
+        }
+    }
+
+    @Test
     public void shouldExpandCoachStoreAndProductCombinations() throws Exception {
         final List<Long> lockedCoachIds = new ArrayList<>();
         final List<PtCoachFeeRuleEntity> savedRows = new ArrayList<>();
@@ -133,7 +169,7 @@ public class SysCoachFeeRuleServiceImplTest {
 
     private SysCoachFeeRuleServiceImpl serviceWithMonthlyProductCount(final int count) throws Exception {
         SysCoachFeeRuleServiceImpl service = new SysCoachFeeRuleServiceImpl();
-        setField(service, "ptCoachFeeRuleDao", proxy(PtCoachFeeRuleDao.class, count));
+        setField(service, "ptCoachFeeRuleDao", proxy(PtCoachFeeRuleDao.class, 0));
         setField(service, "ptCoachMonthlyCommissionRuleDao", proxy(PtCoachMonthlyCommissionRuleDao.class, count));
         return service;
     }

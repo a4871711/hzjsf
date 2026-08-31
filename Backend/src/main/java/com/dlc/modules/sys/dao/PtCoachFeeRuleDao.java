@@ -40,6 +40,10 @@ public interface PtCoachFeeRuleDao extends BaseDao<PtCoachFeeRuleEntity> {
                   @Param("storeId") Long storeId, @Param("ruleType") Integer ruleType,
                   @Param("excludeId") Long excludeId);
 
+    /** 商品引用护栏；ruleType 为 null 时统计该商品的全部分成规则。 */
+    int countByProduct(@Param("productId") Long productId,
+                       @Param("ruleType") Integer ruleType);
+
     /** 校验同一教练下，门店/课程作用范围有重叠时是否已启用另一种提成方式 */
     int countEnabledOtherType(@Param("coachId") Long coachId, @Param("productId") Long productId,
                               @Param("storeId") Long storeId, @Param("ruleType") Integer ruleType,

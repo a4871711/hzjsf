@@ -136,10 +136,9 @@
                   AND TIMESTAMP(a.appointment_date, a.start_time) &gt;= NOW()
             ), 0) AS pendingLessons,
             ROUND(IFNULL((
-                SELECT SUM(d.money)
+                SELECT SUM(CASE WHEN d.tradeType = 2 THEN -d.money ELSE d.money END)
                 FROM coach_trade_detail d
                 WHERE d.coachId = #{coachId}
-                  AND d.tradeType = 1
                   AND d.status = 1
                   AND d.transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'
                   AND d.transactionTime &gt;= DATE_FORMAT(CURDATE(), '%Y-%m-01')
