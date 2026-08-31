@@ -1636,6 +1636,15 @@ export default {
 			data: $http.adornData({ ...data }, false, 'json')
 		});
 	},
+	// 私教预约记录-保存或清空备注({appointmentId,remark?})
+	privateAppointment_remark(data) {
+		return $http({
+			url: $http.adornUrl('/sys/privateAppointment/remark'),
+			method: 'post',
+			contentType: 'json',
+			data: $http.adornData({ ...data }, false, 'json')
+		});
+	},
 	// 私教预约记录-教练代约课({coachId,memberId,productId,appointmentDate,startTime,endTime})
 	privateAppointment_coachBook(data) {
 		return $http({

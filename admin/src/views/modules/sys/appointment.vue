@@ -79,6 +79,9 @@
           <el-col :span="24"><span class="lab">取消原因</span>{{ detail.cancelReason || '—' }}</el-col>
         </el-row>
         <el-row class="detail-row">
+          <el-col :span="24"><span class="lab">备注</span><span class="remark-content">{{ detail.remark || '—' }}</span></el-col>
+        </el-row>
+        <el-row class="detail-row">
           <el-col :span="12"><span class="lab">取消时间</span>{{ detail.cancelAt || '—' }}</el-col>
           <el-col :span="12"><span class="lab">完成时间</span>{{ detail.finishAt || '—' }}</el-col>
         </el-row>
@@ -98,6 +101,26 @@
       <div slot="footer">
         <el-button @click="cancelVisible = false">取消</el-button>
         <el-button type="primary" :loading="cancelLoading" @click="submitCancel">确认取消预约</el-button>
+      </div>
+    </el-dialog>
+
+    <!-- 后台备注弹窗:与取消原因分开保存,不影响预约状态。 -->
+    <el-dialog title="预约备注" :visible.sync="remarkVisible" width="520px" :append-to-body="true">
+      <el-form label-width="80px" size="medium">
+        <el-form-item label="备注">
+          <el-input
+            v-model="remarkText"
+            type="textarea"
+            :rows="5"
+            maxlength="500"
+            show-word-limit
+            placeholder="请输入预约备注，清空后保存可删除原备注">
+          </el-input>
+        </el-form-item>
+      </el-form>
+      <div slot="footer">
+        <el-button @click="remarkVisible = false">取消</el-button>
+        <el-button type="primary" :loading="remarkLoading" @click="submitRemark">保存备注</el-button>
       </div>
     </el-dialog>
 
@@ -243,13 +266,21 @@ export default {
         { label: "预约状态", prop: "appointmentStatus", width: 90, type: "html", html: e => this.statusTag(e.appointmentStatus) },
         { label: "来源", prop: "proxyBook", width: 80, formatter: e => e.proxyBook == 1 ? '代约' : '自约' },
         { label: "预约时间", prop: "createdAt", width: 160, formatter: e => e.createdAt || '—' },
+        { label: "备注", prop: "remark", width: 200, overflow: true, formatter: e => e.remark || '—' },
         {
           label: "操作",
           type: "button",
-          width: 180,
+          width: 240,
           fixed: "right",
           btnList: [
             { label: "查看", type: "primary", size: "mini", handle: (row) => this.openDetail(row) },
+            {
+              label: "备注",
+              type: "warning",
+              size: "mini",
+              isShow: () => this.checkBtn('sys:privateAppointment:remark'),
+              handle: (row) => this.openRemark(row)
+            },
             {
               label: "完成",
               type: "success",
@@ -276,6 +307,10 @@ export default {
       cancelRow: null,
       cancelReason: '',
       cancelLoading: false,
+      remarkVisible: false,
+      remarkRow: null,
+      remarkText: '',
+      remarkLoading: false,
       bookVisible: false,
       bookLoading: false,
       coachOptions: [],
@@ -379,6 +414,39 @@ export default {
       }).catch(() => {}).then(() => {
         this.cancelLoading = false;
       });
+    },
+    openRemark(row) {
+      this.remarkRow = row;
+      this.remarkText = row.remark || '';
+      this.remarkVisible = true;
+    },
+    async submitRemark() {
+      if (!this.remarkRow) return;
+      var remark = (this.remarkText || '').trim();
+      if (remark.length > 500) {
+        this.$message.warning('备注不能超过500个字符');
+        return;
+      }
+      this.remarkLoading = true;
+      try {
+        var res = await this.apis.privateAppointment_remark({
+          appointmentId: this.remarkRow.id,
+          remark: remark
+        });
+        if (res && res.code === 0) {
+          this.remarkRow.remark = remark;
+          if (this.detail && this.detail.id === this.remarkRow.id) {
+            this.detail.remark = remark;
+          }
+          this.$message.success(remark ? '备注保存成功' : '备注已清空');
+          this.remarkVisible = false;
+          this.getData();
+        }
+      } catch (e) {
+        this.$message.error((e && e.message) || '备注保存失败，请稍后重试');
+      } finally {
+        this.remarkLoading = false;
+      }
     },
     openBook() {
       this.bookForm = { coachId: '', memberId: '', productId: '', appointmentDate: '', startTime: '', endTime: '' };
@@ -551,6 +619,7 @@ export default {
 .detail-section-title { font-weight: bold; color: #303133; margin: 18px 0 10px; padding-left: 8px; border-left: 3px solid #409EFF; }
 .detail-row { line-height: 32px; color: #606266; }
 .detail-row .lab { display: inline-block; color: #909399; margin-right: 8px; min-width: 66px; }
+.remark-content { white-space: pre-wrap; word-break: break-all; }
 .book-wrap { padding: 0 20px 20px; }
 .book-footer { text-align: right; margin-top: 10px; }
 </style>

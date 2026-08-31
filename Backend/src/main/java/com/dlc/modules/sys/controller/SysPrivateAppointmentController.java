@@ -19,7 +19,7 @@ import java.util.Map;
 /**
  * 私教预约记录(pt_private_appointment,第15步)。路径 /sys/privateAppointment。
  * finish/cancel/coachBook 三个动作直接委托 api 侧 PrivateAppointmentService(第14步三态机),
- * controller 只做参数解析与门店越权校验;cancel 走 cancelByAdmin 不受免费取消时间窗限制。
+ * remark 由 sys 侧直接维护;controller 统一负责参数解析与门店越权校验;cancel 不受免费取消时间窗限制。
  * 门店隔离:storeIds 为空(超管)不过滤;越权详情/操作一律按 404 处理。
  *
  * @author claude
@@ -133,6 +133,29 @@ public class SysPrivateAppointmentController extends AbstractController {
         }
         String cancelReason = params.get("cancelReason") == null ? null : params.get("cancelReason").toString();
         sysPrivateAppointmentService.cancel(appointmentId, cancelReason, getUserId());
+        return R.ok();
+    }
+
+    /** 保存后台预约备注:{appointmentId, remark?};空字符串表示清空备注。 */
+    @RequestMapping("/remark")
+    @RequiresPermissions("sys:privateAppointment:remark")
+    public R updateRemark(@RequestBody Map<String, Object> params) {
+        Long appointmentId = parseLong(params.get("appointmentId"));
+        if (appointmentId == null) {
+            return R.error("缺少参数:appointmentId");
+        }
+        String remark = params.get("remark") == null ? null : params.get("remark").toString().trim();
+        if (remark != null && remark.length() > 500) {
+            return R.error("备注不能超过500个字符");
+        }
+        if (remark != null && remark.isEmpty()) {
+            remark = null;
+        }
+        String storeIds = ShiroUtils.getUserEntity().getStoreAddrIds();
+        if (!sysPrivateAppointmentService.existsInScope(appointmentId, storeIds)) {
+            return R.error(404, "预约记录不存在");
+        }
+        sysPrivateAppointmentService.updateRemark(appointmentId, remark, getUserId(), storeIds);
         return R.ok();
     }
 

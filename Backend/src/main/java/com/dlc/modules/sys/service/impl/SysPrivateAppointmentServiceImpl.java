@@ -79,6 +79,11 @@ public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentSe
     }
 
     @Override
+    public void updateRemark(Long appointmentId, String remark, Long operatorId, String storeIds) {
+        sysPrivateAppointmentDao.updateRemark(appointmentId, remark, operatorId, storeIds);
+    }
+
+    @Override
     public Map<String, Object> coachBook(Long coachId, Long memberId, Long productId,
                                          String appointmentDate, String startTime, String endTime, Long operatorId) {
         return privateAppointmentService.coachBook(coachId, memberId, productId,

@@ -8,8 +8,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 私教预约记录后台 Dao(pt_private_appointment 只读查询,第15步)。
- * finish/cancel/coachBook 写操作不在本 Dao:委托 api 侧 PrivateAppointmentService 三态机。
+ * 私教预约记录后台 Dao(pt_private_appointment,第15步)。
+ * finish/cancel/coachBook 写操作委托 api 侧 PrivateAppointmentService 三态机;
+ * 后台备注是独立展示信息，由本 Dao 按门店权限更新。
  * 对应 mapper/sys/SysPrivateAppointmentDao.xml(sys 目录热刷新)。
  *
  * @author claude
@@ -31,6 +32,12 @@ public interface SysPrivateAppointmentDao {
 
     /** 门店范围内预约判存(finish/cancel 前越权校验):0=不存在或不在管辖门店 → 404 */
     int countInScope(@Param("id") Long id, @Param("storeIds") String storeIds);
+
+    /** 保存或清空后台预约备注;SQL 再次带上门店范围，避免绕过数据权限。 */
+    int updateRemark(@Param("id") Long id,
+                     @Param("remark") String remark,
+                     @Param("operatorId") Long operatorId,
+                     @Param("storeIds") String storeIds);
 
     /** 教练是否在管辖门店范围内(coachBook 前越权校验):storeIds 空=超管放行 */
     int countCoachInScope(@Param("coachId") Long coachId, @Param("storeIds") String storeIds);

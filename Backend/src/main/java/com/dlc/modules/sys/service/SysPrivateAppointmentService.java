@@ -5,7 +5,8 @@ import java.util.Map;
 
 /**
  * 私教预约记录后台 Service(第15步):只读列表/详情/统计卡 +
- * finish/cancel/coachBook 三个动作委托 api 侧 PrivateAppointmentService(第14步三态机)。
+ * finish/cancel/coachBook 三个动作委托 api 侧 PrivateAppointmentService(第14步三态机),
+ * 后台备注由 sys 侧按门店权限直接维护。
  *
  * @author claude
  */
@@ -41,6 +42,9 @@ public interface SysPrivateAppointmentService {
 
     /** 后台取消(不受免费取消时间窗限制):委托第14步 cancelByAdmin(1→2 幂等 + 解冻) */
     void cancel(Long appointmentId, String cancelReason, Long operatorId);
+
+    /** 保存或清空后台预约备注;storeIds 用于把门店数据权限收口到 UPDATE SQL。 */
+    void updateRemark(Long appointmentId, String remark, Long operatorId, String storeIds);
 
     /**
      * 教练代约:委托第14步 coachBook(校验教练只能约自己门店会员,created_by=管理员ID)。

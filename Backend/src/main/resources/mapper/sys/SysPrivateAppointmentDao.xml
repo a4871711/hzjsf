@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 
-<!-- 私教预约记录后台查询(第15步,只读;finish/cancel/coachBook 走 api 侧三态机)。
+<!-- 私教预约记录后台查询(第15步;finish/cancel/coachBook 走 api 侧三态机,后台备注由本 Mapper 更新)。
      sys 目录 XML 热刷新,改完免重启。
      预约表无快照列:会员联 user_info、教练联 pt_coach、商品联 pt_product、门店联 store、权益编号联权益表;
      appointment_date/start_time/end_time 为 DATE/TIME 列,与 api 侧同口径 DATE_FORMAT 输出;
@@ -64,6 +64,7 @@
         a.lesson_count        AS lessonCount,
         a.appointment_status  AS appointmentStatus,
         a.cancel_reason       AS cancelReason,
+        a.remark              AS remark,
         a.created_by          AS createdBy,
         (CASE WHEN a.created_by = a.member_id THEN 0 ELSE 1 END) AS proxyBook,
         DATE_FORMAT(a.cancel_at, '%Y-%m-%d %H:%i:%s')  AS cancelAt,
@@ -133,6 +134,16 @@
             AND a.store_id IN (${storeIds})
         </if>
     </select>
+
+    <!-- 备注不影响预约状态机;门店权限同时放进 UPDATE,避免只依赖 Controller 的前置判存。 -->
+    <update id="updateRemark">
+        UPDATE pt_private_appointment
+        SET remark = #{remark}, updated_by = #{operatorId}, updated_at = NOW()
+        WHERE id = #{id} AND deleted = 0
+        <if test="storeIds != null and storeIds != ''">
+            AND store_id IN (${storeIds})
+        </if>
+    </update>
 
     <!-- coachBook 前越权判存:教练须挂在管辖门店(pt_coach_store_rel);storeIds 空=超管放行 -->
     <select id="countCoachInScope" resultType="int">
