@@ -294,8 +294,8 @@ export default {
         { label: "实付金额", prop: "paidAmount", width: 100, formatter: e => this.money(e.paidAmount) },
         { label: "退款金额", prop: "refundAmount", width: 100, type: "html", html: e => e.refundAmount > 0 ? '<span style="color:#F56C6C">' + this.money(e.refundAmount) + '</span>' : this.money(e.refundAmount) },
         { label: "备注", prop: "remark", width: 180, formatter: e => e.remark || '—' },
-        { label: "课时(剩余/总)", prop: "remainingLessons", width: 110, formatter: e => e.benefitId ? (e.remainingLessons + '/' + e.totalLessons) : '—' },
-        { label: "到期时间", prop: "expireAt", width: 160, formatter: e => e.benefitId ? (e.expireAt || '长期') : '—' },
+        { label: "课时(剩余/总)", prop: "remainingLessons", width: 110, formatter: e => this.showBenefitLedger(e) ? (e.remainingLessons + '/' + e.totalLessons) : '—' },
+        { label: "到期时间", prop: "expireAt", width: 160, formatter: e => this.showBenefitLedger(e) ? (e.expireAt || '长期') : '—' },
         { label: "订单状态", prop: "orderStatus", width: 90, type: "html", html: e => this.orderStatusTag(e.orderStatus) },
         { label: "购买时间", prop: "createdAt", width: 160, formatter: e => e.createdAt || '—' },
         {
@@ -400,6 +400,11 @@ export default {
     },
     sourceText(source) {
       return Number(source) === 1 ? '赠送' : '正常购买';
+    },
+    // 待支付和已取消订单尚无有效课时权益，列表不展示课时与到期时间。
+    showBenefitLedger(order) {
+      var status = Number(order && order.orderStatus);
+      return !!(order && order.benefitId) && status !== 0 && status !== 3;
     },
     memberTypeText(order) {
       return order && order.benefitVipCardId !== null && order.benefitVipCardId !== undefined && order.benefitVipCardId !== ''

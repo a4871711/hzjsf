@@ -49,9 +49,7 @@
 			return {
 				tabs: [
 					{ label: '全部', value: '' },
-					{ label: '待支付', value: 0 },
 					{ label: '已结清', value: 2 },
-					{ label: '已取消', value: 3 },
 					{ label: '已退款', value: 4 }
 				],
 				activeStatus: '',
