@@ -1,9 +1,9 @@
 <template>
 	<view class="benefit-page">
-		<scroll-view class="tabs" scroll-x>
+		<view class="tabs">
 			<view class="tab" :class="{ active: activeStatus === item.value }" v-for="item in tabs" :key="String(item.value)"
-				@click="changeStatus(item.value)">{{ item.label }}</view>
-		</scroll-view>
+				:data-status="item.value" @click="changeStatus">{{ item.label }}</view>
+		</view>
 
 		<view class="list" v-if="list.length">
 			<view class="card" v-for="item in list" :key="item.benefitId">
@@ -14,7 +14,13 @@
 				</view>
 				<view class="store">{{ item.storeName || '适用门店' }} · {{ Number(item.serviceType) === 2 ? '一对多' : '一对一' }}</view>
 				<view class="gift-coach" v-if="Number(item.orderSource) === 1">仅可预约赠送教练：{{ item.coachName || '--' }}</view>
-				<view class="lesson-box">
+				<view class="lesson-box" v-if="item.isMonthlyFlag">
+					<view><text>{{ item.remainingDaysText }}</text><text>剩余天数</text></view>
+					<view><text>{{ item.frozenLessons || 0 }}</text><text>已预约</text></view>
+					<view><text>{{ item.usedLessons || 0 }}</text><text>已完成</text></view>
+					<view><text>{{ item.validityDaysText }}</text><text>总天数</text></view>
+				</view>
+				<view class="lesson-box" v-else>
 					<view><text>{{ item.remainingLessons || 0 }}</text><text>剩余可约</text></view>
 					<view><text>{{ item.frozenLessons || 0 }}</text><text>已预约</text></view>
 					<view><text>{{ item.usedLessons || 0 }}</text><text>已完成</text></view>
@@ -38,8 +44,8 @@
 								<text>第{{ bill.periodNo }}期</text>
 								<text>{{ bill.durationDays || '--' }}天 · ¥{{ priceText(bill.dueAmount) }}</text>
 							</view>
-							<view class="installment-state" :class="installmentStatusClass(item, bill)">{{ installmentStatusText(item, bill) }}</view>
-							<view v-if="canPayInstallment(item, bill)" class="installment-pay"
+							<view class="installment-state" :class="bill.statusClassName">{{ bill.statusLabel }}</view>
+							<view v-if="bill.canPayFlag" class="installment-pay"
 								:class="{ disabled: item.installmentPaying }" @click.stop="payInstallment(item, bill)">
 								{{ item.installmentPaying ? '支付中' : '立即支付' }}
 							</view>
@@ -84,7 +90,8 @@
 				total: 0,
 				loaded: false,
 				loading: false,
-				noMore: false
+				noMore: false,
+				listRequestSeq: 0
 			}
 		},
 		onShow() {
@@ -97,13 +104,18 @@
 			if (!this.noMore) this.loadList(false);
 		},
 		methods: {
-			changeStatus(status) {
-				if (this.activeStatus === status) return;
+			changeStatus(event) {
+				const dataset = event && event.currentTarget ? event.currentTarget.dataset : null;
+				const rawStatus = dataset && dataset.status !== undefined ? dataset.status : '';
+				const status = rawStatus === '' ? '' : Number(rawStatus);
+				// 请求未结束时仍允许切换标签，避免页面停留在旧的空列表。
+				if (this.activeStatus === status && !this.loading) return;
 				this.activeStatus = status;
 				this.loadList(true);
 			},
 			loadList(reset, done) {
-				if (this.loading) {
+				// 仅拦截重复上拉翻页；返回页面和切换标签的刷新请求必须执行。
+				if (this.loading && !reset) {
 					done && done();
 					return;
 				}
@@ -111,12 +123,22 @@
 					this.page = 1;
 					this.noMore = false;
 				}
+				const requestSeq = ++this.listRequestSeq;
 				this.loading = true;
 				const params = { page: this.page, limit: this.limit };
 				if (this.activeStatus !== '') params.status = this.activeStatus;
 				getPrivateBenefits(params).then((res) => {
+					// 只接受最后一次刷新的结果，防止旧请求把新课程列表覆盖掉。
+					if (requestSeq !== this.listRequestSeq) {
+						done && done();
+						return;
+					}
 					const data = res.data || {};
-					const rows = (data.list || []).map((item) => Object.assign({}, item, {
+					const rawList = Array.isArray(data.list) ? data.list : [];
+					const rows = rawList.map((item) => Object.assign({}, item, {
+						isMonthlyFlag: Number(item.productTypeId) === 3,
+						validityDaysText: this.dayText(item.validityDays),
+						remainingDaysText: this.dayText(item.remainingDays),
 						statusLabel: this.statusText(item),
 						statusClassName: this.statusClass(item),
 						canBookFlag: this.canBook(item),
@@ -135,6 +157,10 @@
 					this.loading = false;
 					done && done();
 				}).catch((e) => {
+					if (requestSeq !== this.listRequestSeq) {
+						done && done();
+						return;
+					}
 					this.loaded = true;
 					this.loading = false;
 					this.config.Toast((e && e.message) || '权益加载失败');
@@ -150,10 +176,17 @@
 				return getPrivateInstallmentDetail({ planId: item.installmentPlanId }).then((res) => {
 					const data = res.data || {};
 					item.installmentPlan = data.plan || {};
-					item.installmentBills = data.bills || [];
 					item.installmentCount = item.installmentPlan.installmentCount || item.installmentCount;
 					item.installmentCurrentPeriod = item.installmentPlan.currentPeriod || item.installmentCurrentPeriod;
 					item.installmentStatus = item.installmentPlan.status || item.installmentStatus;
+					// 旧版 uni-app 编译器不支持在嵌套 v-for 的 class 表达式中同时传入 item 和 bill。
+					// 因此在数据加载时提前计算展示字段，模板只读取 bill 自身属性，避免 render 函数编译为空。
+					const rawBills = Array.isArray(data.bills) ? data.bills : [];
+					item.installmentBills = rawBills.map((bill) => Object.assign({}, bill, {
+						statusLabel: this.installmentStatusText(item, bill),
+						statusClassName: this.installmentStatusClass(item, bill),
+						canPayFlag: this.canPayInstallment(item, bill)
+					}));
 					item.installmentLoading = false;
 				}).catch((e) => {
 					item.installmentLoading = false;
@@ -226,6 +259,11 @@
 				const n = Number(value || 0);
 				return isNaN(n) ? '0.00' : n.toFixed(2);
 			},
+			dayText(value) {
+				if (Number(value) === -1) return '长期';
+				const days = Number(value || 0);
+				return isNaN(days) ? '0' : String(Math.max(0, Math.ceil(days)));
+			},
 			canBook(item) {
 				return Number(item.status) === 1 && Number(item.remainingLessons) > 0 && !this.isExpired(item.expireAt);
 			},
@@ -265,8 +303,9 @@
 <style lang="scss" scoped>
 	page { background: #F4F4F4; }
 	.benefit-page { min-height: 100vh; background: #F4F4F4; padding-bottom: 30rpx; }
-	.tabs { white-space: nowrap; padding: 20rpx 24rpx; background: #FFF; box-sizing: border-box; }
-	.tab { display: inline-flex; min-width: 112rpx; height: 60rpx; margin-right: 14rpx; padding: 0 20rpx; align-items: center; justify-content: center; border-radius: 30rpx; background: #F5F5F5; color: #777; font-size: 24rpx; box-sizing: border-box; }
+	.tabs { display: flex; width: 100%; padding: 20rpx 24rpx; background: #FFF; box-sizing: border-box; }
+	.tab { display: flex; flex: 1; min-width: 0; height: 60rpx; margin-right: 14rpx; padding: 0; align-items: center; justify-content: center; border-radius: 30rpx; background: #F5F5F5; color: #777; font-size: 24rpx; box-sizing: border-box; }
+	.tab:last-child { margin-right: 0; }
 	.tab.active { color: #FFF; background: #E15B00; font-weight: 700; }
 	.list { padding: 24rpx; }
 	.card { margin-bottom: 20rpx; padding: 28rpx; background: #FFF; border-radius: 20rpx; }
