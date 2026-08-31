@@ -13,15 +13,44 @@
 			</view>
 		</view>
 
+		<!-- 当前停卡放在会员卡列表之前，避免客户卡片较多时找不到恢复入口 -->
+		<view class="cp-sec cp-current-sec" v-if="activeRecords.length">
+			<view class="cp-sec__title">当前停卡</view>
+			<view class="cp-rec cp-current" v-for="rec in activeRecords" :key="rec.pauseId">
+				<view class="cp-rec__row">
+					<view>
+						<text class="cp-current__card">{{ pauseCardName(rec) }}</text>
+						<text class="cp-rec__type" :class="rec.pauseType === 1 ? 'is-paid' : 'is-free'">
+							{{ rec.pauseType === 1 ? ('付费¥' + formatPrice(rec.amount)) : '免费' }}
+						</text>
+					</view>
+					<text class="cp-rec__tag" :class="{ 'is-on': rec.displayStatus === 0, 'is-wait': rec.displayStatus === 11 }">{{ statusText(rec.displayStatus) }}</text>
+				</view>
+				<view class="cp-rec__line">
+					<text class="cp-rec__label">开始时间</text>
+					<text class="cp-rec__val">{{ fmtDate(rec.startTime) }}</text>
+				</view>
+				<view class="cp-rec__line" v-if="rec.endTime">
+					<text class="cp-rec__label">计划结束时间</text>
+					<text class="cp-rec__val">{{ fmtDate(rec.endTime) }}</text>
+				</view>
+				<view class="cp-rec__btn cp-rec__btn--primary" :data-pause-id="rec.pauseId" @click="onPauseAction">
+					{{ pauseActionText(rec) }}
+				</view>
+			</view>
+		</view>
+
 		<!-- 可停的卡 -->
 		<view class="cp-sec">
 			<view class="cp-sec__title">我的会员卡</view>
-			<view v-if="cards.length" class="cp-card" v-for="(card, idx) in cards" :key="card.cardOrderId || idx">
+			<view v-if="cards.length" class="cp-card" v-for="(card, idx) in cards" :key="card.cardOrderId">
 				<view class="cp-card__info">
 					<text class="cp-card__name">{{ cardTypeText(card.type) }}</text>
 					<text class="cp-card__sub">有效期至 {{ fmtDate(card.validityDate) }}</text>
 				</view>
-				<view v-if="cardEligible(card)" class="cp-card__btn" :data-idx="idx" @click="onApply">申请停卡</view>
+				<view v-if="findActivePause(card.cardOrderId)" class="cp-card__btn is-resume"
+					:data-card-order-id="card.cardOrderId" @click="onCardPauseAction">{{ cardPauseActionText(card) }}</view>
+				<view v-else-if="cardEligible(card)" class="cp-card__btn" :data-idx="idx" @click="onApply">申请停卡</view>
 				<view v-else class="cp-card__btn is-disabled" :data-idx="idx" @click="onIneligibleTap">{{ ineligibleReason(card) }}</view>
 			</view>
 			<view v-else-if="loaded" class="cp-tip">暂无生效中的会员卡</view>
@@ -29,8 +58,8 @@
 
 		<!-- 停卡记录 -->
 		<view class="cp-sec">
-			<view class="cp-sec__title">停卡记录</view>
-			<view v-if="records.length" class="cp-rec" v-for="(rec, idx) in records" :key="rec.pauseId || idx">
+			<view class="cp-sec__title">历史停卡记录</view>
+			<view v-if="historyRecords.length" class="cp-rec" v-for="rec in historyRecords" :key="rec.pauseId">
 				<view class="cp-rec__row">
 					<view>
 						<text class="cp-rec__type" :class="rec.pauseType === 1 ? 'is-paid' : 'is-free'">
@@ -59,9 +88,8 @@
 					<text class="cp-rec__label">实际停卡天数</text>
 					<text class="cp-rec__val">{{ rec.actualDays }} 天</text>
 				</view>
-				<view v-if="rec.displayStatus === 0 || rec.displayStatus === 11" class="cp-rec__btn" :data-idx="idx" @click="onCancel">立即取消停卡</view>
 			</view>
-			<view v-else-if="loaded" class="cp-tip">还没有停卡记录</view>
+			<view v-else-if="loaded" class="cp-tip">还没有历史停卡记录</view>
 		</view>
 
 		<view class="cp-note">
@@ -124,6 +152,7 @@
 	import {
 		getCardPausePrecheck,
 		applyCardPause,
+		resumeCardPause,
 		cancelCardPause,
 		getCardPauseList
 	} from '@/api/index'
@@ -197,6 +226,13 @@
 					return this.selectedTier != null;
 				}
 				return false;
+			},
+			// 当前停卡和待生效申请必须优先展示，不能埋在多张会员卡之后。
+			activeRecords() {
+				return this.records.filter((rec) => rec.displayStatus === 0 || rec.displayStatus === 11);
+			},
+			historyRecords() {
+				return this.records.filter((rec) => rec.displayStatus !== 0 && rec.displayStatus !== 11);
 			}
 		},
 		onShow() {
@@ -287,6 +323,20 @@
 			// 而非 precheckLoaded——后者会被网络抖动等无关失败一并置 false,见 isVipMember 定义处注释) 且这张卡是权益卡性质
 			cardEligible(card) {
 				return this.isVipMember && Number(card.cardNature) === 1;
+			},
+			// cardOrderId 在不同接口中可能是数字或字符串，统一转字符串匹配。
+			findActivePause(cardOrderId) {
+				return this.activeRecords.find((rec) => String(rec.cardOrderId) === String(cardOrderId));
+			},
+			pauseCardName(rec) {
+				const card = this.cards.find((item) => String(item.cardOrderId) === String(rec.cardOrderId));
+				return card ? this.cardTypeText(card.type) : '会员卡';
+			},
+			pauseActionText(rec) {
+				return rec && rec.displayStatus === 11 ? '取消停卡申请' : '恢复会员卡';
+			},
+			cardPauseActionText(card) {
+				return this.pauseActionText(this.findActivePause(card.cardOrderId));
 			},
 			// 不满足资格时按钮上的说明文案:cardNature 是卡的固有属性(购买商品时定死,不因开通权益会员而改变),
 			// 优先判断卡本身支不支持,避免对压根不是权益卡的卡显示"开通权益会员后可用"这种开了也没用的误导文案
@@ -432,31 +482,42 @@
 					that.config.Toast((e && e.message) || '申请失败');
 				});
 			},
-			// 提前取消停卡(同 onApply,data-idx + dataset 传参,规避 v-if 元素内联传参取参错乱)
-			onCancel(e) {
+			// 从页面顶部“当前停卡”直接恢复或取消待生效申请。
+			onPauseAction(e) {
 				if (this.submitting) return;
-				const rec = this.records[Number(e.currentTarget.dataset.idx)];
+				const pauseId = e.currentTarget.dataset.pauseId;
+				const rec = this.activeRecords.find((item) => String(item.pauseId) === String(pauseId));
 				if (!rec) return;
+				this.confirmPauseAction(rec);
+			},
+			// 会员卡右侧也直接提供恢复入口，客户无需再寻找停卡记录。
+			onCardPauseAction(e) {
+				if (this.submitting) return;
+				const rec = this.findActivePause(e.currentTarget.dataset.cardOrderId);
+				if (!rec) return;
+				this.confirmPauseAction(rec);
+			},
+			confirmPauseAction(rec) {
 				const pending = rec.displayStatus === 11;
 				const that = this;
 				uni.showModal({
-					title: '立即取消停卡',
+					title: pending ? '取消停卡申请' : '恢复会员卡',
 					content: pending
-						? '确认立即取消本次停卡？尚未开始停卡，已顺延的天数将全部扣回，付费停卡费用不退还。'
-						: '确认立即取消本次停卡？取消后卡立即可用，按实际已停天数顺延有效期，付费停卡费用不退还。',
+						? '确认取消本次停卡申请？尚未开始停卡，已顺延的天数将全部扣回，付费停卡费用不退还。'
+						: '确认恢复会员卡？恢复后会员卡立即可用，并按照实际停卡天数顺延有效期，付费停卡费用不退还。',
 					success: (r) => {
 						if (!r.confirm) return;
 						that.submitting = true;
-						cancelCardPause({
+						const action = pending ? cancelCardPause : resumeCardPause;
+						action({
 							pauseId: rec.pauseId
 						}).then(() => {
 							that.submitting = false;
-							that.config.Toast(pending ? '已取消停卡' : '已取消停卡，会员卡可正常使用');
-							that.loadRecords();
-							that.loadPrecheck();
+							that.config.Toast(pending ? '停卡申请已取消' : '会员卡已恢复，可正常使用');
+							that.loadAll();
 						}).catch((e) => {
 							that.submitting = false;
-							that.config.Toast((e && e.message) || '取消失败');
+							that.config.Toast((e && e.message) || (pending ? '取消失败' : '恢复失败'));
 						});
 					}
 				});
@@ -584,6 +645,33 @@
 	.cp-card__btn.is-disabled {
 		background: #EEEEEE;
 		color: #999;
+	}
+
+	.cp-card__btn.is-resume {
+		background: #2E9E5B;
+	}
+
+	.cp-current-sec {
+		margin-bottom: 28rpx;
+	}
+
+	.cp-current {
+		border: 2rpx solid rgba(46, 158, 91, 0.2);
+		box-shadow: 0 6rpx 20rpx rgba(46, 158, 91, 0.08);
+	}
+
+	.cp-current__card {
+		font-size: 28rpx;
+		font-weight: 600;
+		color: #222;
+		margin-right: 16rpx;
+	}
+
+	.cp-rec__btn--primary {
+		background: #2E9E5B;
+		border-color: #2E9E5B;
+		color: #FFFFFF;
+		font-weight: 600;
 	}
 
 	.cp-rec {
