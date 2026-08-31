@@ -47,12 +47,6 @@
 		</view>
 
 		<view class="price-card">
-			<picker v-if="Number(marketingType) === 0" :range="couponOptions" range-key="label" :value="couponIndex" @change="onCouponChange">
-				<view class="price-row clickable">
-					<text>优惠券</text>
-					<text class="muted">{{ selectedCoupon.label }} ›</text>
-				</view>
-			</picker>
 			<view class="price-row"><text>商品原价</text><text class="strong">¥{{ priceText(productOriginalAmount) }}</text></view>
 			<view class="price-row" v-if="hasBenefitPrice">
 				<text>权益优惠后金额</text>
@@ -120,8 +114,7 @@
 		getProductBookableCoaches,
 		quotePrivateOrder,
 		createPrivateOrder,
-		confirmPrivateOrderWechatPay,
-		getUsablePrivateCoupons
+		confirmPrivateOrderWechatPay
 	} from '@/api/private-training.js'
 
 	export default {
@@ -139,8 +132,6 @@
 				coachLoadFailed: false,
 				coachIndex: 0,
 				selectedCoachId: '',
-				coupons: [],
-				couponIndex: 0,
 				benefitOptionIndex: 0,
 				waitingForBenefitReturn: false,
 				quote: {},
@@ -159,16 +150,6 @@
 			},
 			selectedCoach() {
 				return this.coaches.find((item) => String(item.id) === String(this.selectedCoachId)) || null;
-			},
-			couponOptions() {
-				const count = this.coupons.length;
-				const first = [{ memberCouponId: '', label: count ? (count + ' 张可用') : '暂无可用' }];
-				return first.concat(this.coupons.map((item) => Object.assign({}, item, {
-					label: (item.couponName || '优惠券') + ' -¥' + this.priceText(item.calcDiscountAmount)
-				})));
-			},
-			selectedCoupon() {
-				return this.couponOptions[this.couponIndex] || this.couponOptions[0];
 			},
 			isNormalPurchase() {
 				return Number(this.marketingType) === 0;
@@ -194,7 +175,7 @@
 				return amount !== undefined && amount !== null ? amount : (this.product.salePrice || 0);
 			},
 			displayDiscountAmount() {
-				// 普通购买只展示权益优惠；活动购买继续展示活动价优惠，优惠券金额由优惠券行单独展示。
+				// 普通购买只展示权益优惠，活动购买继续展示活动价优惠。
 				const amount = Number(this.marketingType) === 0
 					? this.quote.benefitDiscountAmount
 					: this.quote.activityDiscountAmount;
@@ -227,10 +208,9 @@
 			if (!this.waitingForBenefitReturn) return;
 			this.waitingForBenefitReturn = false;
 			if (!this.loaded || !this.selectedStore) return;
-			// 权益购买成功回来后，清空旧券选择并重新让后端判定权益价。
-			this.couponIndex = 0;
+			// 权益购买成功回来后，重新让后端判定权益价。
 			uni.showLoading({ title: '更新权益价' });
-			this.refreshPricing(true).then(() => {
+			this.refreshPricing().then(() => {
 				uni.hideLoading();
 			}).catch((err) => {
 				uni.hideLoading();
@@ -253,7 +233,7 @@
 					const preferred = String(this.preferredStoreId || '');
 					const index = this.stores.findIndex((item) => String(item.storeId) === preferred);
 					this.storeIndex = index >= 0 ? index : 0;
-					return this.refreshStoreData(true);
+					return this.refreshStoreData();
 				}).then(() => {
 					this.loaded = true;
 					uni.hideLoading();
@@ -263,11 +243,11 @@
 					this.config.Toast((e && e.message) || '确认订单加载失败');
 				});
 			},
-			refreshStoreData(loadCoupons) {
+			refreshStoreData() {
 				if (!this.selectedStore) return Promise.resolve();
 				this.selectedCoachId = '';
 				this.coachIndex = 0;
-				return Promise.all([this.loadCoaches(), this.refreshPricing(loadCoupons)]);
+				return Promise.all([this.loadCoaches(), this.refreshPricing()]);
 			},
 			loadCoaches() {
 				this.coachesLoaded = false;
@@ -284,7 +264,7 @@
 					this.coachLoadFailed = true;
 				});
 			},
-			baseOrderParams(includeCoupon) {
+			baseOrderParams() {
 				const params = {
 					productId: this.productId,
 					storeId: this.selectedStore && this.selectedStore.storeId,
@@ -292,47 +272,22 @@
 					marketingType: this.marketingType
 				};
 				if (this.marketingActivityId) params.marketingActivityId = this.marketingActivityId;
-				if (includeCoupon && this.selectedCoupon.memberCouponId) {
-					params.memberCouponId = this.selectedCoupon.memberCouponId;
-				}
 				return params;
 			},
-			refreshPricing(loadCoupons) {
-				return quotePrivateOrder(this.baseOrderParams(true)).then((res) => {
+			refreshPricing() {
+				return quotePrivateOrder(this.baseOrderParams()).then((res) => {
 					this.quote = res.data || {};
 					if (this.payMethod === 4 && !this.installmentAvailable) this.payMethod = 1;
-					if (loadCoupons && Number(this.marketingType) === 0) return this.loadCoupons();
-				});
-			},
-			loadCoupons() {
-				return getUsablePrivateCoupons({
-					productId: this.productId,
-					storeId: this.selectedStore.storeId,
-					amount: this.quote.originalAmount || this.product.salePrice,
-					marketingType: this.marketingType
-				}).then((res) => {
-					this.coupons = res.data || [];
-					this.couponIndex = 0;
-				}).catch(() => {
-					this.coupons = [];
-					this.couponIndex = 0;
 				});
 			},
 			onStoreChange(e) {
 				this.storeIndex = Number(e.detail.value || 0);
-				this.couponIndex = 0;
 				this.benefitOptionIndex = 0;
 				this.quote = {};
 				uni.showLoading({ title: '更新中' });
-				this.refreshStoreData(true).then(() => uni.hideLoading()).catch((err) => {
+				this.refreshStoreData().then(() => uni.hideLoading()).catch((err) => {
 					uni.hideLoading();
 					this.config.Toast((err && err.message) || '门店信息更新失败');
-				});
-			},
-			onCouponChange(e) {
-				this.couponIndex = Number(e.detail.value || 0);
-				this.refreshPricing(false).catch((err) => {
-					this.config.Toast((err && err.message) || '价格试算失败');
 				});
 			},
 			onBenefitChange(e) {
@@ -372,7 +327,7 @@
 					return;
 				}
 				this.submitting = true;
-				const params = this.baseOrderParams(true);
+				const params = this.baseOrderParams();
 				if (this.selectedCoachId) params.coachId = this.selectedCoachId;
 				params.payMethod = this.payMethod;
 				createPrivateOrder(params).then((res) => {

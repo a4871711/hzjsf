@@ -16,7 +16,6 @@
 			<view class="section-title">费用明细</view>
 			<view class="row"><text>商品原价</text><text>¥{{ priceText(order.originalAmount) }}</text></view>
 			<view class="row" v-if="Number(order.discountAmount) > 0"><text>优惠金额</text><text class="red">-¥{{ priceText(order.discountAmount) }}</text></view>
-			<view class="row" v-if="couponRel"><text>优惠券</text><text>{{ couponRel.couponName || '优惠券' }}</text></view>
 			<view class="row total"><text>应付金额</text><text>¥{{ priceText(order.payableAmount) }}</text></view>
 			<view class="row" v-if="Number(order.paidAmount) > 0"><text>实付金额</text><text>¥{{ priceText(order.paidAmount) }}</text></view>
 			<view class="row" v-if="Number(order.refundAmount) > 0"><text>已退金额</text><text>¥{{ priceText(order.refundAmount) }}</text></view>
@@ -45,7 +44,6 @@
 			return {
 				orderNo: '',
 				order: {},
-				couponRel: null,
 				loaded: false
 			}
 		},
@@ -58,7 +56,6 @@
 				getPrivateOrderDetail({ orderNo: this.orderNo }).then((res) => {
 					const data = res.data || {};
 					this.order = data.order || {};
-					this.couponRel = data.couponRel || null;
 					this.loaded = true;
 				}).catch((e) => {
 					this.loaded = true;
@@ -78,7 +75,7 @@
 					0: '可返回订单列表继续支付或取消',
 					1: '分期订单已完成首付',
 					2: '支付成功后已生成对应课时权益',
-					3: '本订单不再占用优惠券',
+					3: '订单已取消，不可继续支付',
 					4: '退款结果以原支付渠道到账为准'
 				})[Number(status)] || '';
 			},

@@ -48,14 +48,6 @@
 				</view>
 			</picker>
 			<view class="store-address" v-if="selectedStore">{{ selectedStore.storeAddress || '门店详情请咨询客服' }}</view>
-
-			<picker v-if="Number(marketingType) === 0 && isLoggedIn()" :range="couponOptions" range-key="label"
-				:value="couponIndex" @change="onCouponChange">
-				<view class="picker-row coupon-row">
-					<text class="label">优惠券</text>
-					<view class="picker-value">{{ selectedCoupon.label }} <text>›</text></view>
-				</view>
-			</picker>
 		</view>
 
 		<view class="section coach-section">
@@ -131,8 +123,7 @@
 		getPrivateProductDetail,
 		getPrivateProductStores,
 		getProductBookableCoaches,
-		quotePrivateOrder,
-		getUsablePrivateCoupons
+		quotePrivateOrder
 	} from '@/api/private-training.js'
 
 	export default {
@@ -148,8 +139,6 @@
 				coachesLoaded: false,
 				storeIndex: 0,
 				quote: {},
-				coupons: [],
-				couponIndex: 0,
 				loaded: false,
 				submitting: false,
 				fallbackCover: '/static/image/card_bg.png'
@@ -162,15 +151,6 @@
 			},
 			selectedStore() {
 				return this.stores[this.storeIndex] || null;
-			},
-			couponOptions() {
-				const first = [{ memberCouponId: '', label: '不使用优惠券' }];
-				return first.concat(this.coupons.map((item) => Object.assign({}, item, {
-					label: (item.couponName || '优惠券') + ' -¥' + this.priceText(item.calcDiscountAmount)
-				})));
-			},
-			selectedCoupon() {
-				return this.couponOptions[this.couponIndex] || this.couponOptions[0];
 			},
 			currentPrice() {
 				if (this.quote.payableAmount !== undefined && this.quote.payableAmount !== null) {
@@ -194,7 +174,7 @@
 		},
 		onShow() {
 			if (this.loaded && this.isLoggedIn() && this.selectedStore && !this.quote.payableAmount) {
-				this.refreshPricing(true);
+				this.refreshPricing();
 			}
 		},
 		methods: {
@@ -215,7 +195,7 @@
 					this.loaded = true;
 					uni.hideLoading();
 					this.loadCoaches().then(() => {
-						if (this.isLoggedIn() && this.selectedStore) this.refreshPricing(true);
+						if (this.isLoggedIn() && this.selectedStore) this.refreshPricing();
 					});
 				}).catch((e) => {
 					uni.hideLoading();
@@ -239,7 +219,7 @@
 			isLoggedIn() {
 				return !!uni.getStorageSync('token');
 			},
-			baseOrderParams(includeCoupon) {
+			baseOrderParams() {
 				const params = {
 					productId: this.productId,
 					storeId: this.selectedStore && this.selectedStore.storeId,
@@ -247,44 +227,21 @@
 					marketingType: this.marketingType
 				};
 				if (this.marketingActivityId) params.marketingActivityId = this.marketingActivityId;
-				if (includeCoupon && this.selectedCoupon.memberCouponId) {
-					params.memberCouponId = this.selectedCoupon.memberCouponId;
-				}
 				return params;
 			},
-			refreshPricing(loadCoupons) {
+			refreshPricing() {
 				if (!this.selectedStore || !this.isLoggedIn()) return Promise.resolve();
-				return quotePrivateOrder(this.baseOrderParams(true)).then((res) => {
+				return quotePrivateOrder(this.baseOrderParams()).then((res) => {
 					this.quote = res.data || {};
-					if (loadCoupons && Number(this.marketingType) === 0) return this.loadCoupons();
 				}).catch((e) => {
 					this.config.Toast((e && e.message) || '价格试算失败');
 				});
 			},
-			loadCoupons() {
-				return getUsablePrivateCoupons({
-					productId: this.productId,
-					storeId: this.selectedStore.storeId,
-					amount: this.quote.originalAmount || this.product.salePrice,
-					marketingType: this.marketingType
-				}).then((res) => {
-					this.coupons = res.data || [];
-					this.couponIndex = 0;
-				}).catch(() => {
-					this.coupons = [];
-					this.couponIndex = 0;
-				});
-			},
-				onStoreChange(e) {
-					this.storeIndex = Number(e.detail.value || 0);
-					this.couponIndex = 0;
-					this.quote = {};
-					this.loadCoaches();
-					if (this.isLoggedIn()) this.refreshPricing(true);
-			},
-			onCouponChange(e) {
-				this.couponIndex = Number(e.detail.value || 0);
-				this.refreshPricing(false);
+			onStoreChange(e) {
+				this.storeIndex = Number(e.detail.value || 0);
+				this.quote = {};
+				this.loadCoaches();
+				if (this.isLoggedIn()) this.refreshPricing();
 			},
 			buyNow() {
 				if (this.submitting || !this.stores.length) return;
@@ -372,7 +329,6 @@
 	.store-info-row { padding: 18rpx 0; align-items: flex-start; }
 	.store-info-row text:last-child { line-height: 38rpx; }
 	.picker-row { display: flex; min-height: 80rpx; align-items: center; border-bottom: 1rpx solid #EEE; }
-	.coupon-row { border-bottom: none; }
 	.label { color: #555; font-size: 26rpx; }
 	.picker-value { flex: 1; margin-left: 30rpx; color: #222; text-align: right; font-size: 26rpx; }
 	.picker-value text { margin-left: 12rpx; color: #AAA; font-size: 34rpx; }

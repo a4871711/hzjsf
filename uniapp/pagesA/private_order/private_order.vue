@@ -152,7 +152,7 @@
 			confirmCancel(item) {
 				uni.showModal({
 					title: '取消订单',
-					content: '取消后，本单占用的优惠券将自动退回。',
+					content: '确认取消该订单？取消后不能继续支付。',
 					confirmText: '确认取消',
 					success: (r) => {
 						if (!r.confirm) return;
