@@ -38,6 +38,10 @@ import java.util.Map;
 @Service
 @Transactional
 public class CardOrderServiceImpl implements CardOrderService {
+    static final int AUTO_PAY_SETTLEMENT_REJECTED = 0;
+    static final int AUTO_PAY_SETTLEMENT_APPLIED = 1;
+    static final int AUTO_PAY_SETTLEMENT_IDEMPOTENT = 2;
+
     @Autowired
     private CardOrderMapper cardOrderMapper;
     @Autowired
@@ -327,6 +331,50 @@ public class CardOrderServiceImpl implements CardOrderService {
             // 只有待支付状态可以进入支付成功流程，已支付、已取消等状态均保持幂等。
             return 0;
         }
+        return completeCardOrder(cardOrder, wallet, transaction_id, payType);
+    }
+
+    @Override
+    public int updateAutoPayCardOrder(String orderNo, BigDecimal amount, String transactionId) throws ParseException {
+        // 自动扣费回调与普通支付共用订单行锁，防止并发回调重复延长有效期。
+        CardOrder cardOrder = cardOrderMapper.selectByOrderNoForUpdate(orderNo);
+        int decision = evaluateAutoPaySettlement(cardOrder, amount, transactionId);
+        if (decision != AUTO_PAY_SETTLEMENT_APPLIED) {
+            return decision;
+        }
+        if (Integer.valueOf(5).equals(cardOrder.getStatus())) {
+            // 仅自动扣费允许在微信确认成功后从历史误取消状态恢复；普通订单不走此入口。
+            log.warn("恢复已被超时任务取消的自动扣费订单,orderNo={}", orderNo);
+        }
+        return completeCardOrder(cardOrder, amount, transactionId, ConfigConstant.WXAUTOPAY);
+    }
+
+    /**
+     * 自动扣费结算决策不访问数据库，便于覆盖状态、金额和重复回调边界。
+     */
+    static int evaluateAutoPaySettlement(CardOrder cardOrder, BigDecimal amount, String transactionId) {
+        if (cardOrder == null || cardOrder.getAutoPay() == null || cardOrder.getAutoPay() <= 0
+                || cardOrder.getRealPayment() == null || amount == null
+                || cardOrder.getRealPayment().compareTo(amount) != 0
+                || StringUtils.isBlank(transactionId)) {
+            return AUTO_PAY_SETTLEMENT_REJECTED;
+        }
+        if (Integer.valueOf(4).equals(cardOrder.getStatus())) {
+            boolean samePayment = Integer.valueOf(ConfigConstant.WXAUTOPAY).equals(cardOrder.getPayType())
+                    && transactionId.equals(cardOrder.getTransactionNo());
+            return samePayment ? AUTO_PAY_SETTLEMENT_IDEMPOTENT : AUTO_PAY_SETTLEMENT_REJECTED;
+        }
+        if (Integer.valueOf(0).equals(cardOrder.getStatus())
+                || Integer.valueOf(5).equals(cardOrder.getStatus())) {
+            return AUTO_PAY_SETTLEMENT_APPLIED;
+        }
+        return AUTO_PAY_SETTLEMENT_REJECTED;
+    }
+
+    /** 执行会员卡生效的原子操作，调用方必须先锁住并校验订单状态。 */
+    private int completeCardOrder(CardOrder cardOrder, BigDecimal wallet,
+                                  String transaction_id, Integer payType) throws ParseException {
+        String orderNo = cardOrder.getOrderNo();
         //限时秒杀会员卡：支付成功后 CAS 扣减秒杀库存(幂等由上面 status==4 早返回保证,只会执行一次)。
         //会员卡无商品硬库存,秒杀库存仅活动表承载;高并发下极端超卖仅记警告不阻断已付订单(P0 取舍,见《秒杀功能.md》Q1b)。
         if (cardOrder.getFlashSaleActivityId() != null) {

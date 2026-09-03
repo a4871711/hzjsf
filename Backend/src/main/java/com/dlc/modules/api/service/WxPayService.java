@@ -87,6 +87,16 @@ public interface WxPayService {
     void papAutoPay();
 
     /**
+     * 在同一事务中完成自动扣费订单结算和收支明细记账。
+     *
+     * @return true=已结算或相同流水已处理，false=拒绝处理
+     */
+    boolean processPapPaymentNotify(Map<String, String> resultMap);
+
+    /** 处理已验签的微信代扣失败通知，结束待处理订单并释放占用的营销券。 */
+    void processPapPaymentFailure(Map<String, String> resultMap);
+
+    /**
      * 创建自动扣费订单
      * @param device
      */

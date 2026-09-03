@@ -63,10 +63,6 @@ public class WxPayController extends BaseController {
     @Autowired
     private RedisUtils redisUtils;
     @Autowired
-    private CardOrderService cardOrderService;
-    @Autowired
-    private IncomePayDetailService incomePayDetailService;
-    @Autowired
     private UserInfoService userInfoService;
     @Autowired
     private DeviceMapper deviceMapper;
@@ -203,20 +199,19 @@ public class WxPayController extends BaseController {
             if (!WXPayUtil.isSignatureValid(resultMap, config.getKey())) { //API密钥
                 //签名验证失败
                 response.getWriter().print(setWechatXml("FAIL", "签名失败"));
+                return;
             }
-            if (resultMap.get("return_code").equals("SUCCESS") && resultMap.get("result_code").equals("SUCCESS")) {
+            if ("SUCCESS".equals(resultMap.get("return_code"))
+                    && "SUCCESS".equals(resultMap.get("result_code"))) {
                 log.info(">>微信代扣扣款回调成功");
-                //更新健身卡订单
-                log.info("-------微信代扣更新健身卡订单=========" );
-                String orderNo = resultMap.get("out_trade_no");
-                BigDecimal wallet = new BigDecimal(resultMap.get("total_fee")).divide(new BigDecimal(100));
-                String transaction_id = resultMap.get("transaction_id");
-                int res = cardOrderService.updateCardOrder(orderNo, wallet, transaction_id, ConfigConstant.WXAUTOPAY, null);
-                if (res > 0) {
-                    log.info("=========添加自动续费收支明细==========");
-                    incomePayDetailService.saveIncomePayDetail(orderNo,transaction_id,wallet,ConfigConstant.WXAUTOPAY);
+                // 只有订单、会员权益和收支明细同一事务完成后，才向微信确认成功。
+                if (!wxPayService.processPapPaymentNotify(resultMap)) {
+                    response.getWriter().print(setWechatXml("FAIL", "订单校验或结算失败"));
+                    return;
                 }
             }else{
+                // 签名已校验，微信明确通知扣款失败时结束待处理订单，避免永久占用优惠券。
+                wxPayService.processPapPaymentFailure(resultMap);
                 //这一块好像不对，能走到这里的好像都是一些成功签约，但是卡余额不足之类的原因扣费失败。待核查后删除
 //                String contractId = resultMap.get("contract_id");
 //                Long userId = userInfoService.getUserIdByContractId(contractId);
@@ -226,12 +221,12 @@ public class WxPayController extends BaseController {
             response.getWriter().print(setWechatXml("SUCCESS", "OK"));
             return;
         }catch (Exception e) {
-            log.info(">>代扣扣款回调通知异常{}",e);
+            log.error(">>代扣扣款回调通知异常", e);
             try {
-                response.getWriter().print(setWechatXml("FAIL", "参数格式校验错误"));
+                response.getWriter().print(setWechatXml("FAIL", "业务处理失败"));
                 return;
             } catch (IOException e1) {
-
+                log.error("返回微信自动扣费失败应答异常", e1);
             }
         }
     }

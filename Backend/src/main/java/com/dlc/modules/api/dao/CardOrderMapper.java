@@ -40,7 +40,10 @@ public interface CardOrderMapper {
 
     Map<String,Object> selectCardOrderByUSerId(Long userId);
 
-    List<CardOrder> selectAllCardOrderByStatus();
+    List<CardOrder> selectAllCardOrderByStatus(@Param("autoPayType") Integer autoPayType);
+
+    /** 微信代扣请求发出前标记订单，使其不被普通30分钟任务取消。 */
+    int markAutoPayProcessing(@Param("orderNo") String orderNo, @Param("autoPayType") Integer autoPayType);
 
     Long queryStoreIdByAddress(Long storeAddrId);
 

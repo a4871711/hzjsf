@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSONArray;
 import com.dlc.modules.api.dao.*;
 import com.dlc.modules.api.entity.*;
 import com.dlc.modules.api.service.OrderTaskService;
+import com.dlc.common.utils.ConfigConstant;
 import org.apache.commons.lang.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +48,7 @@ public class OrderTaskServiceImpl implements OrderTaskService{
         Long updateTime = ((new Date().getTime()) - 30l * 60l * 1000l);
         log.info("updateTime:"+updateTime);
         //健身卡订单 '订单状态：订单状态：0 待付款，1 待发货，2 待收货，3待评价，4已完成 5已取消',
-        List<CardOrder> cardOrderList = cardOrderMapper.selectAllCardOrderByStatus();
+        List<CardOrder> cardOrderList = cardOrderMapper.selectAllCardOrderByStatus(ConfigConstant.WXAUTOPAY);
         for (CardOrder co : cardOrderList){
             if (co.getCreatedDate().getTime() < updateTime){
                 // 条件取消与支付回调竞争：只有仍为待付款的订单才取消并释放其营销券。

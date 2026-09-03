@@ -19,6 +19,13 @@ public interface CardOrderService {
 
     int updateCardOrder(String orderNo, BigDecimal wallet, String transaction_id, Integer payType, Integer autoPay) throws ParseException;
 
+    /**
+     * 处理微信委托代扣成功订单。
+     *
+     * @return 0=拒绝处理，1=本次完成结算，2=相同流水已结算（幂等成功）
+     */
+    int updateAutoPayCardOrder(String orderNo, BigDecimal amount, String transactionId) throws ParseException;
+
     Map<String,Object> selectCardOrderByUSerId(Long userId);
 
     Map<String,Object> queryCardInfoByUserId(Long userId);

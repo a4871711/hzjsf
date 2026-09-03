@@ -204,26 +204,25 @@ public class WxPayServiceImpl implements WxPayService {
 	                papPayApply.setStoreName(storeAddress.getStoreName());
 	                papPayApply.setStoreAddress(storeAddress.getStoreAddrDetail());
 	            }*/
-	            //发起扣款申请
-	            Map<String, String> result = papPayApply(papPayApply);
-	            if(result != null && result.get("return_code").equals("SUCCESS") && result.get("result_code").equals("SUCCESS")){
-	                //申请扣款成功==等待回调处理卡订单...
-	                log.info("第一次发起代扣申请成功");
-		            }else {
+		            // 只有真正准备调用微信代扣时才标记为代扣处理中，避免用户放弃签约的订单长期占用优惠券。
+		            if (!markAutoPayProcessing(orderNo)) {
+		                return;
+		            }
+		            Map<String, String> result = papPayApply(papPayApply);
+		            if(result != null && "SUCCESS".equals(result.get("return_code"))
+		                    && "SUCCESS".equals(result.get("result_code"))){
+		                //申请扣款成功==等待回调处理卡订单...
+		                log.info("第一次发起代扣申请成功");
+		            }else if (result != null) {
 		                // 申请扣款失败：只取消仍为待支付的订单，并释放本订单占用的营销券。
-		                if (cardOrderMapper.cancelPendingOrder(cardOrder.getCardOrderId()) > 0
-		                        && cardOrder.getMemberCouponId() != null) {
-		                    int released = mkMemberCouponApiDao.releaseForCardOrder(
-		                            cardOrder.getMemberCouponId(), cardOrder.getCardOrderId());
-		                    if (released == 0) {
-		                        log.warn("会员卡代扣失败取消，但营销券释放0行,orderNo={},memberCouponId={}",
-		                                orderNo, cardOrder.getMemberCouponId());
-		                    }
-		                }
+		                cancelPendingAutoPayOrder(cardOrder, "首次代扣申请失败");
 		                log.info("第一次发起代扣申请失败");
 	                //解约--让用户重新发起
 	                deleteContract(contractId);
-	            }
+		            } else {
+		                // 网络异常时无法确定微信是否已受理，保留订单等待回调/查单，不能误取消。
+		                log.warn("首次代扣未收到明确微信响应，保留待处理订单,orderNo={}", orderNo);
+		            }
         	}else {
         		try {
 	        		log.info(">>微信代扣价格为零");
@@ -259,6 +258,99 @@ public class WxPayServiceImpl implements WxPayService {
             		log.error("定时器任务自动代扣申请报错=={}",e);
             	}
             }
+        }
+    }
+
+    @Transactional
+    @Override
+    public boolean processPapPaymentNotify(Map<String, String> resultMap) {
+        if (resultMap == null) {
+            return false;
+        }
+        try {
+            MyConfig config = new MyConfig();
+            if (!config.getProAppID().equals(resultMap.get("appid"))
+                    || !config.getMchID().equals(resultMap.get("mch_id"))) {
+                log.warn("微信自动扣费回调商户身份不匹配,orderNo={}", resultMap.get("out_trade_no"));
+                return false;
+            }
+
+            String orderNo = resultMap.get("out_trade_no");
+            String transactionId = resultMap.get("transaction_id");
+            String totalFee = resultMap.get("total_fee");
+            if (!isValidWechatOrderNo(orderNo) || StringUtils.isBlank(transactionId)
+                    || StringUtils.isBlank(totalFee)) {
+                log.warn("微信自动扣费回调缺少必填字段,orderNo={}", orderNo);
+                return false;
+            }
+
+            BigDecimal totalFeeFen = new BigDecimal(totalFee);
+            if (totalFeeFen.scale() > 0 || totalFeeFen.compareTo(BigDecimal.ZERO) <= 0) {
+                log.warn("微信自动扣费回调金额非正整数分,orderNo={},totalFee={}", orderNo, totalFee);
+                return false;
+            }
+            BigDecimal amount = totalFeeFen.movePointLeft(2).setScale(2);
+            int result = cardOrderService.updateAutoPayCardOrder(orderNo, amount, transactionId);
+            if (result == CardOrderServiceImpl.AUTO_PAY_SETTLEMENT_APPLIED) {
+                int incomeRows = incomePayDetailService.saveIncomePayDetail(
+                        orderNo, transactionId, amount, ConfigConstant.WXAUTOPAY);
+                if (incomeRows <= 0) {
+                    // 订单、会员权益和收支明细必须同成同败，交给微信后续重试。
+                    throw new RRException("自动扣费收支明细写入失败,orderNo=" + orderNo);
+                }
+                return true;
+            }
+            if (result == CardOrderServiceImpl.AUTO_PAY_SETTLEMENT_IDEMPOTENT) {
+                log.info("微信自动扣费重复回调已幂等处理,orderNo={}", orderNo);
+                return true;
+            }
+            log.warn("微信自动扣费订单拒绝结算,orderNo={}", orderNo);
+            return false;
+        } catch (NumberFormatException e) {
+            log.warn("微信自动扣费回调金额格式错误,orderNo={},totalFee={}",
+                    resultMap.get("out_trade_no"), resultMap.get("total_fee"));
+            return false;
+        } catch (ParseException e) {
+            throw new RRException("自动扣费订单处理失败,orderNo=" + resultMap.get("out_trade_no"), e);
+        } catch (RRException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RRException("自动扣费回调校验失败,orderNo=" + resultMap.get("out_trade_no"), e);
+        }
+    }
+
+    @Transactional
+    @Override
+    public void processPapPaymentFailure(Map<String, String> resultMap) {
+        if (resultMap == null) {
+            return;
+        }
+        try {
+            MyConfig config = new MyConfig();
+            if (!config.getProAppID().equals(resultMap.get("appid"))
+                    || !config.getMchID().equals(resultMap.get("mch_id"))) {
+                log.warn("微信自动扣费失败回调商户身份不匹配,orderNo={}", resultMap.get("out_trade_no"));
+                return;
+            }
+            String orderNo = resultMap.get("out_trade_no");
+            if (!isValidWechatOrderNo(orderNo)) {
+                log.warn("微信自动扣费失败回调订单号不合法,orderNo={}", orderNo);
+                return;
+            }
+            CardOrder cardOrder = cardOrderMapper.selectByOrderNoForUpdate(orderNo);
+            if (cardOrder == null || !Integer.valueOf(0).equals(cardOrder.getStatus())
+                    || cardOrder.getAutoPay() == null || cardOrder.getAutoPay() <= 0
+                    || !Integer.valueOf(ConfigConstant.WXAUTOPAY).equals(cardOrder.getPayType())) {
+                log.info("微信自动扣费失败回调无待结束订单,orderNo={}", orderNo);
+                return;
+            }
+            cancelPendingAutoPayOrder(cardOrder, "微信代扣失败回调");
+            log.info("微信自动扣费失败订单已结束,orderNo={},errCode={}",
+                    orderNo, resultMap.get("err_code"));
+        } catch (RRException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RRException("自动扣费失败回调处理异常,orderNo=" + resultMap.get("out_trade_no"), e);
         }
     }
 
@@ -327,16 +419,57 @@ public class WxPayServiceImpl implements WxPayService {
                 papPayApply.setStoreName(storeAddress.getStoreName());
                 papPayApply.setStoreAddress(storeAddress.getStoreAddrDetail());
             }*/
-            //发起扣款申请
+            // 先标记代扣处理中，再调微信；标记失败时不会向微信发起资金请求。
+            if (!markAutoPayProcessing(orderNo)) {
+                return;
+            }
             Map<String, String> result = papPayApply(papPayApply);
-            if(result != null && result.get("return_code").equals("SUCCESS") && result.get("result_code").equals("SUCCESS")){
+            if(result != null && "SUCCESS".equals(result.get("return_code"))
+                    && "SUCCESS".equals(result.get("result_code"))){
                 log.info("定时器自动代扣申请扣款成功{}", result);
                 redisUtils.set("papAutoPay_" + device.getDeviceId(), validityDate, 86400 * 3);
-            }else {
+            }else if (result != null) {
+                CardOrder pendingOrder = cardOrderMapper.selectByOrderNo(orderNo);
+                cancelPendingAutoPayOrder(pendingOrder, "定时自动代扣申请失败");
                 log.info("定时器自动代扣申请扣款失败{}", result);
+            } else {
+                log.warn("定时自动代扣未收到明确微信响应，保留待处理订单,orderNo={}", orderNo);
             }
         }
 
+    }
+
+    /**
+     * payType=13 在 status=0 期间表示微信代扣正在处理。
+     * 这个标记必须在调用微信前写入，否则不允许发起资金请求。
+     */
+    private boolean markAutoPayProcessing(String orderNo) {
+        if (cardOrderMapper.markAutoPayProcessing(orderNo, ConfigConstant.WXAUTOPAY) == 1) {
+            return true;
+        }
+        CardOrder current = cardOrderMapper.selectByOrderNo(orderNo);
+        if (current != null && (Integer.valueOf(4).equals(current.getStatus())
+                || (Integer.valueOf(0).equals(current.getStatus())
+                && Integer.valueOf(ConfigConstant.WXAUTOPAY).equals(current.getPayType())))) {
+            log.info("自动扣费订单已发起或已完成，不重复请求微信,orderNo={}", orderNo);
+            return false;
+        }
+        throw new RRException("自动扣费订单无法进入待扣款状态,orderNo=" + orderNo);
+    }
+
+    /** 明确申请失败才取消订单；未知结果不走此方法。 */
+    private void cancelPendingAutoPayOrder(CardOrder cardOrder, String scene) {
+        if (cardOrder == null || cardOrderMapper.cancelPendingOrder(cardOrder.getCardOrderId()) <= 0) {
+            return;
+        }
+        if (cardOrder.getMemberCouponId() != null) {
+            int released = mkMemberCouponApiDao.releaseForCardOrder(
+                    cardOrder.getMemberCouponId(), cardOrder.getCardOrderId());
+            if (released == 0) {
+                log.warn("{}，但营销券释放0行,orderNo={},memberCouponId={}",
+                        scene, cardOrder.getOrderNo(), cardOrder.getMemberCouponId());
+            }
+        }
     }
 
     //https://pay.weixin.qq.com/wiki/doc/api/wxpay_v2/papay/chapter3_3.shtml

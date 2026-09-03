@@ -532,12 +532,21 @@
     FOR UPDATE
   </select>
 
-  <!--查询所有未付款的健身卡订单-->
+  <!-- 普通未付款订单可走30分钟超时取消。
+       只排除已标记为微信代扣处理中的订单；仅选了自动续费商品、但未完成签约/发起代扣的订单仍会正常超时。 -->
   <select id="selectAllCardOrderByStatus" resultType="com.dlc.modules.api.entity.CardOrder">
     SELECT *
     FROM card_order
     WHERE status = 0
+      AND (payType IS NULL OR payType != #{autoPayType})
   </select>
+
+  <update id="markAutoPayProcessing">
+    UPDATE card_order
+    SET payType = #{autoPayType}
+    WHERE orderNo = #{orderNo} AND status = 0
+      AND (payType IS NULL OR payType != #{autoPayType})
+  </update>
   <!--根据门店地址id查门店id-->
   <select id="queryStoreIdByAddress" resultType="java.lang.Long" parameterType="java.lang.Long">
     select storeId from store_address where storeAddrId = #{storeAddrId}
