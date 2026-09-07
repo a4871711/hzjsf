@@ -50,26 +50,6 @@
 			<view class="store-address" v-if="selectedStore">{{ selectedStore.storeAddress || '门店详情请咨询客服' }}</view>
 		</view>
 
-		<view class="section coach-section">
-			<view class="section-head">
-				<view class="section-title">可预约教练</view>
-				<text class="section-extra" v-if="coaches.length">共 {{ coaches.length }} 位</text>
-			</view>
-			<scroll-view v-if="coaches.length" class="coach-scroll" scroll-x :show-scrollbar="false">
-				<view class="coach-list">
-					<view class="coach-card" v-for="coach in coaches" :key="coach.id">
-						<image v-if="coach.avatarUrl" class="coach-avatar" :src="coach.avatarUrl" mode="aspectFill"></image>
-						<view v-else class="coach-avatar coach-avatar-fallback">{{ coachInitial(coach.coachName) }}</view>
-						<view class="coach-name">{{ coach.coachName || '教练' }}</view>
-						<view class="coach-level">{{ coach.coachLevel || '专业教练' }}</view>
-					</view>
-				</view>
-			</scroll-view>
-			<view v-else-if="coachesLoaded" class="coach-empty">当前暂无符合预约条件的教练</view>
-			<view v-else class="coach-empty">教练信息加载中...</view>
-			<view class="coach-tip">未指定教练的课程，可选择适用门店内符合预约条件的教练</view>
-		</view>
-
 		<view class="section" v-if="product.targetDesc">
 			<view class="section-title">课程简介</view>
 			<view class="paragraph">{{ product.targetDesc }}</view>
@@ -122,7 +102,6 @@
 	import {
 		getPrivateProductDetail,
 		getPrivateProductStores,
-		getProductBookableCoaches,
 		quotePrivateOrder
 	} from '@/api/private-training.js'
 
@@ -135,8 +114,6 @@
 				marketingActivityId: '',
 				product: {},
 				stores: [],
-				coaches: [],
-				coachesLoaded: false,
 				storeIndex: 0,
 				quote: {},
 				loaded: false,
@@ -194,26 +171,11 @@
 					this.storeIndex = index >= 0 ? index : 0;
 					this.loaded = true;
 					uni.hideLoading();
-					this.loadCoaches().then(() => {
-						if (this.isLoggedIn() && this.selectedStore) this.refreshPricing();
-					});
+					if (this.isLoggedIn() && this.selectedStore) this.refreshPricing();
 				}).catch((e) => {
 					uni.hideLoading();
 					this.loaded = true;
 					this.config.Toast((e && e.message) || '商品加载失败');
-				});
-			},
-			loadCoaches() {
-				this.coachesLoaded = false;
-				return getProductBookableCoaches({
-					productId: this.productId,
-					storeId: this.selectedStore && this.selectedStore.storeId
-				}).then((res) => {
-					this.coaches = res.data || [];
-					this.coachesLoaded = true;
-				}).catch(() => {
-					this.coaches = [];
-					this.coachesLoaded = true;
 				});
 			},
 			isLoggedIn() {
@@ -240,7 +202,6 @@
 			onStoreChange(e) {
 				this.storeIndex = Number(e.detail.value || 0);
 				this.quote = {};
-				this.loadCoaches();
 				if (this.isLoggedIn()) this.refreshPricing();
 			},
 			buyNow() {
@@ -278,10 +239,6 @@
 			},
 			validityDetailText(value) {
 				return Number(value) === -1 ? '购买后长期有效' : ('购买后 ' + Number(value || 0) + ' 天内有效');
-			},
-			coachInitial(name) {
-				const value = String(name || '教');
-				return value.slice(0, 1);
 			},
 			refundText(product) {
 				if (product.refundRule) return product.refundRule;
@@ -334,17 +291,6 @@
 	.picker-value text { margin-left: 12rpx; color: #AAA; font-size: 34rpx; }
 	.store-address { padding: 15rpx 0 20rpx; color: #999; font-size: 22rpx; border-bottom: 1rpx solid #EEE; }
 	.paragraph { color: #666; font-size: 26rpx; line-height: 44rpx; white-space: pre-wrap; }
-	.section-head { display: flex; align-items: center; margin-bottom: 26rpx; }
-	.section-extra { margin-left: auto; color: #A0A2AA; font-size: 22rpx; }
-	.coach-scroll { width: 100%; white-space: nowrap; }
-	.coach-list { display: inline-flex; padding-right: 14rpx; }
-	.coach-card { width: 180rpx; margin-right: 18rpx; padding: 22rpx 14rpx; text-align: center; background: #F7F7F9; border-radius: 18rpx; box-sizing: border-box; }
-	.coach-avatar { width: 104rpx; height: 104rpx; border-radius: 52rpx; background: #FFE8D9; }
-	.coach-avatar-fallback { display: flex; margin: 0 auto; align-items: center; justify-content: center; color: #8C4C2D; font-size: 42rpx; font-weight: 800; }
-	.coach-name { margin-top: 14rpx; overflow: hidden; color: #24252A; font-size: 25rpx; font-weight: 800; text-overflow: ellipsis; }
-	.coach-level { margin-top: 7rpx; overflow: hidden; color: #999BA3; font-size: 21rpx; text-overflow: ellipsis; }
-	.coach-empty { padding: 30rpx 0; color: #A2A4AC; text-align: center; font-size: 24rpx; }
-	.coach-tip { margin-top: 22rpx; padding: 16rpx 18rpx; color: #8A6B57; background: #FFF7F0; border-radius: 12rpx; font-size: 21rpx; line-height: 34rpx; }
 	.gift-card { display: flex; padding: 24rpx; align-items: center; background: linear-gradient(135deg, #FFF6EE, #FFEBDD); border: 1rpx solid #FFD1B5; border-radius: 18rpx; }
 	.gift-icon { width: 72rpx; height: 72rpx; display: flex; align-items: center; justify-content: center; color: #FF571A; background: #FFF; border-radius: 18rpx; font-size: 27rpx; font-weight: 800; }
 	.gift-content { margin-left: 20rpx; color: #8B441E; font-size: 27rpx; font-weight: 800; }
