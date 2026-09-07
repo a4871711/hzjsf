@@ -8,13 +8,12 @@
     <r-search ref="search" :searchData="searchData" :searchForm="searchForm" :searchHandle="searchHandle" />
     <r-table
       :isSelection="false"
-      :isHandle="true"
+      :isHandle="false"
       :isPagination="true"
       :tableData="tableData"
       :tableCols="tableCols"
       :tablePage="pagination"
       :loading="tableLoading"
-      :tableHandles="tableHandles"
       @refresh="page()"
       ref="rtable" />
     <r-form labelWidth="120px" :isHandle="true" :formRules="formRules" :formCols="formCols" :formHandle="formHandle" :formData="formData" ref="elForm" :inline="false" dialogWidth="500px" />
@@ -46,9 +45,6 @@ export default {
         { label: '搜索', type: 'primary', handle: e => this.getData() },
         { label: '重置', handle: e => this.reset() }
       ],
-      tableHandles: [
-        { label: '新增类型', type: 'primary', icon: 'el-icon-plus', isShow: () => this.checkBtn('sys:ptproducttype:save'), handle: e => this.openAdd() }
-      ],
       tableData: [],
       tableCols: [
         { label: 'ID', prop: 'id', width: 80 },
@@ -63,8 +59,7 @@ export default {
           fixed: 'right',
           btnList: [
             { label: '编辑', type: 'success', size: 'mini', icon: 'el-icon-edit', isShow: () => this.checkBtn('sys:ptproducttype:update'), handle: (row) => this.elFormDetail(row) },
-            { label: (row) => row.status === 1 ? '停用' : '启用', type: (row) => row.status === 1 ? 'warning' : 'primary', size: 'mini', isShow: () => this.checkBtn('sys:ptproducttype:update'), handle: (row) => this.toggleStatus(row) },
-            { label: '删除', type: 'danger', size: 'mini', icon: 'el-icon-delete', isShow: () => this.checkBtn('sys:ptproducttype:delete'), handle: (row) => this.del(row) }
+            { label: (row) => row.status === 1 ? '停用' : '启用', type: (row) => row.status === 1 ? 'warning' : 'primary', size: 'mini', isShow: () => this.checkBtn('sys:ptproducttype:update'), handle: (row) => this.toggleStatus(row) }
           ]
         }
       ],
@@ -135,11 +130,7 @@ export default {
       this.pagination.offset = 1
       this.getData()
     },
-    // ===== 新增 / 编辑 =====
-    openAdd () {
-      this.formData = this.blankForm()
-      this.elFormVisible()
-    },
+    // ===== 编辑 =====
     elFormDetail (row) {
       var form = this.blankForm()
       Object.keys(form).forEach(function (key) {
@@ -159,9 +150,7 @@ export default {
       var data = Object.assign({}, this.formData)
       data.sortNo = data.sortNo === '' ? 0 : Number(data.sortNo)
       try {
-        var res = !data.id
-          ? await this.apis.ptProductType_save(data)
-          : await this.apis.ptProductType_update(data)
+        var res = await this.apis.ptProductType_update(data)
         if (res && res.code === 0) {
           this.$message.success('操作成功')
           this.elFormVisible()
@@ -182,21 +171,6 @@ export default {
       }).then((res) => {
         if (res && res.code === 0) {
           this.$message.success('已' + word)
-          this.getData()
-        }
-      }).catch(() => {})
-    },
-    // ===== 删除（后端校验未被商品引用）=====
-    del (row) {
-      this.$confirm('确定要删除类型【' + (row.typeName || '') + '】吗？已被商品使用的类型不可删除。', '提示', {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }).then(() => {
-        return this.apis.ptProductType_delete([row.id])
-      }).then((res) => {
-        if (res && res.code === 0) {
-          this.$message.success('删除成功')
           this.getData()
         }
       }).catch(() => {})
