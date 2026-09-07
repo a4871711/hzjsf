@@ -2,6 +2,67 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.dlc.modules.api.dao.CoachApiDao">
 
+    <resultMap id="storeCoachDisplayMap" type="com.dlc.modules.api.entity.PtCoachOption">
+        <id column="id" property="id" />
+        <result column="coach_name" property="coachName" />
+        <result column="mobile" property="mobile" />
+        <result column="avatar_url" property="avatarUrl" />
+        <result column="coach_level" property="coachLevel" />
+        <result column="intro" property="intro" />
+        <result column="sort_no" property="sortNo" />
+    </resultMap>
+
+    <!-- 展示门店所属私教；使用 EXISTS 避免关联数据重复导致分页重复。 -->
+    <sql id="storeCoachDisplayWhere">
+        where c.status = 1 and c.deleted = 0
+          and exists (
+              select 1 from pt_coach_store_rel r
+              where r.coach_id = c.id and r.store_id = #{storeId}
+          )
+    </sql>
+
+    <select id="queryStoreCoaches" resultMap="storeCoachDisplayMap">
+        select c.id, c.coach_name, c.mobile, c.avatar_url, c.coach_level, c.intro, c.sort_no
+        from pt_coach c
+        <include refid="storeCoachDisplayWhere" />
+        order by c.sort_no desc, c.id asc
+        limit #{offset}, #{limit}
+    </select>
+
+    <select id="countStoreCoaches" resultType="int">
+        select count(*) from pt_coach c
+        <include refid="storeCoachDisplayWhere" />
+    </select>
+
+    <!-- 详情同样限制当前门店，避免通过教练ID查看其他门店资料。 -->
+    <select id="queryStoreCoachDetail" resultType="java.util.LinkedHashMap">
+        select c.id,
+               c.coach_no as coachNo,
+               c.coach_name as coachName,
+               c.mobile,
+               c.gender,
+               c.avatar_url as avatarUrl,
+               c.coach_level as coachLevel,
+               c.intro,
+               c.certificate_urls as certificateUrls,
+               (select group_concat(distinct coalesce(sa.storeName, s.storeName)
+                                    order by r.store_id separator '、')
+                  from pt_coach_store_rel r
+                  left join store_address sa on sa.storeAddrId = r.store_id
+                  left join store s on s.storeId = sa.storeId
+                 where r.coach_id = c.id) as storeNames
+        from pt_coach c
+        where c.id = #{coachId}
+          and c.status = 1
+          and c.deleted = 0
+          and exists (
+              select 1 from pt_coach_store_rel current_rel
+              where current_rel.coach_id = c.id and current_rel.store_id = #{storeId}
+          )
+        limit 1
+    </select>
+
+
     <!--
         需求 8.3：商品适用门店 ∩ 教练所属门店 ∩ 教练正常状态 ∩ 教练有排班 ∩ 商品指定教练范围(为空则不限)。
         用 pt_coach_schedule 与 pt_coach_store_rel 联合确保"教练在该重叠门店确有启用排班"，而不仅是门店归属。

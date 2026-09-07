@@ -33,6 +33,16 @@ export function getPrivateProductStores(params = {}) {
 	return post('/ptProduct/stores', params, false);
 }
 
+// 公开门店私教展示，storeId 为 store_address.storeAddrId。
+export function getStorePrivateCoaches(params = {}) {
+	return post('/coach/listByStore', params, false);
+}
+
+// 公开私教资料详情；后端按门店校验归属，不提供预约能力。
+export function getStorePrivateCoachDetail(params = {}) {
+	return post('/coach/detail', params, false);
+}
+
 // 商品未指定教练时，后端会返回适用门店内所有符合预约条件的教练
 export function getProductBookableCoaches(params = {}) {
 	return post('/coach/listByProduct', params, false);

@@ -1,6 +1,7 @@
 package com.dlc.modules.api.service.impl;
 
 import com.dlc.common.exception.RRException;
+import com.dlc.common.utils.PageUtils;
 import com.dlc.modules.api.dao.CoachApiDao;
 import com.dlc.modules.api.dao.PtPrivateAppointmentDao;
 import com.dlc.modules.api.dao.PtProductApiDao;
@@ -17,7 +18,9 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 私教教练会员端只读浏览 Service 实现。
@@ -26,6 +29,9 @@ import java.util.List;
  */
 @Service("coachApiService")
 public class CoachApiServiceImpl implements CoachApiService {
+
+    private static final int DEFAULT_PAGE_SIZE = 10;
+    private static final int MAX_PAGE_SIZE = 100;
 
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
@@ -36,6 +42,39 @@ public class CoachApiServiceImpl implements CoachApiService {
     private PtProductApiDao ptProductApiDao;
     @Autowired
     private PtPrivateAppointmentDao ptPrivateAppointmentDao;
+
+    @Override
+    public PageUtils listByStore(Long storeId, Integer page, Integer limit) {
+        if (storeId == null || storeId <= 0) {
+            throw new RRException("门店ID不能为空且必须大于0");
+        }
+        int currentPage = page == null ? 1 : page;
+        int pageSize = limit == null ? DEFAULT_PAGE_SIZE : limit;
+        if (currentPage < 1 || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+            throw new RRException("分页参数不合法，每页最多100条");
+        }
+        // 使用 long 计算偏移量，防止极大页码乘法溢出后读到错误页。
+        long offset = ((long) currentPage - 1) * pageSize;
+        int total = coachApiDao.countStoreCoaches(storeId);
+        List<PtCoachOption> rows = Collections.emptyList();
+        // 阿里规约：无记录或超出末页时直接返回，避免无效分页查询。
+        if (offset < total) {
+            rows = coachApiDao.queryStoreCoaches(storeId, (int) offset, pageSize);
+        }
+        return new PageUtils(rows, total, pageSize, currentPage);
+    }
+
+    @Override
+    public Map<String, Object> detail(Long coachId, Long storeId) {
+        if (coachId == null || coachId <= 0 || storeId == null || storeId <= 0) {
+            throw new RRException("参数不合法");
+        }
+        Map<String, Object> detail = coachApiDao.queryStoreCoachDetail(coachId, storeId);
+        if (detail == null) {
+            throw new RRException("教练不存在或不属于当前门店");
+        }
+        return detail;
+    }
 
     @Override
     public List<PtCoachOption> listByProduct(Long productId, Long storeId) {

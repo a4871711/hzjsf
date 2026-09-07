@@ -193,6 +193,12 @@
 					}
 				},
 				{
+					"path": "private_coach_detail/private_coach_detail",
+					"style": {
+						"navigationBarTitleText": "教练详情"
+					}
+				},
+				{
 					"path": "private_order_confirm/private_order_confirm",
 					"style": {
 						"navigationBarTitleText": "确认订单"

@@ -18,6 +18,18 @@ import java.util.Map;
 @Repository
 public interface CoachApiDao {
 
+    /** 门店私教展示查询，仅返回公开展示字段。 */
+    List<PtCoachOption> queryStoreCoaches(@Param("storeId") Long storeId,
+                                         @Param("offset") Integer offset,
+                                         @Param("limit") Integer limit);
+
+    int countStoreCoaches(@Param("storeId") Long storeId);
+
+    /** 按当前门店校验并查询私教公开详情。 */
+    Map<String, Object> queryStoreCoachDetail(@Param("coachId") Long coachId,
+                                              @Param("storeId") Long storeId);
+
+
     /**
      * 需求 8.3 交集：商品适用门店 ∩ 教练所属门店 ∩ 教练正常状态 ∩ 教练有排班 ∩ 商品指定教练范围(为空则不限)。
      */

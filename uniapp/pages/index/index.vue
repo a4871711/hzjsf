@@ -100,18 +100,6 @@
 				:storeAddrId="myStore.storeAddrId"></vip-benefit-card>
 		</view>
 
-		<!-- 门店教练 -->
-		<view class="shop-jl">
-			<view class="index-title flex_s">
-				<view>门店教练</view>
-			</view>
-			<view class="shop-scroll-view">
-				<coach-scroll-view :coach-list="coachList"></coach-scroll-view>
-			</view>
-		</view>
-
-
-
 		<!-- 我的门店 -->
 		<view class="mystore">
 			<view class="index-title flex_s">
@@ -163,7 +151,6 @@
 </template>
 
 <script>
-	import CoachScrollView from '@/components/coach-scroll-view.vue';
 	import VipCard from '@/components/vip-card.vue';
 	import VipBenefitCard from '@/components/vip-benefit-card.vue';
 	import FlashSaleCard from '@/components/flash-sale-card/flash-sale-card.vue';
@@ -172,7 +159,6 @@
 		getSwiper,
 		getMyStore,
 		getfitCardList,
-		getCoachList,
 		getStoreCount,
 		getVipCardList,
 		flashSaleCurrent,
@@ -184,7 +170,6 @@
 	} from '@/api/my.js'
 	export default {
 		components: {
-			CoachScrollView,
 			VipCard,
 			VipBenefitCard,
 			FlashSaleCard,
@@ -197,7 +182,6 @@
 				interval: 3000,
 				duration: 500,
 				imageList: [], //轮播
-				coachList: [], // 门店教练
 				cardList: [], // vip卡片列表
 				benefitCardList: [], // VIP权益卡列表
 				flashSaleList: [], // 限时秒杀商品列表
@@ -316,7 +300,6 @@
 					store.storeImgUrl = store.storeImgUrl.split(',').map(url => url.trim());
 					store.distance = parseFloat((store.distance / 1000).toFixed(2));
 					this.myStore = store
-					this.getCoachList(store.storeId);
 					this.getfitCardList(store.storeAddrId);
 					this.getFlashSale(store.storeAddrId);
 					this.getStoreCount(this.latitude, this.longitude)
@@ -467,17 +450,6 @@
 			},
 			goPrivateCourses() {
 				uni.switchTab({ url: '/pages/private_course/private_course' });
-			},
-			// 教练列表
-			getCoachList(storeId) {
-				let data = {
-					page: 1,
-					limit: 10,
-					storeId: storeId
-				}
-				getCoachList(data).then((res) => {
-					this.coachList = res.page.list;
-				});
 			},
 			// 门店数量
 			getStoreCount(latitude, longitude) {
@@ -864,8 +836,4 @@
 		margin-top: 50rpx;
 	}
 
-	// 门店教练
-	.shop-jl {
-		margin-top: 47rpx;
-	}
 </style>

@@ -24,6 +24,21 @@ public class CoachApiController extends BaseController {
     @Autowired
     private CoachApiService coachApiService;
 
+    /** 门店私教展示列表；storeId 使用 store_address.storeAddrId。 */
+    @RequestMapping("/listByStore")
+    public R listByStore(Long storeId, Integer page, Integer limit) {
+        return R.reOk(coachApiService.listByStore(storeId, page, limit));
+    }
+
+    /** 门店私教只读详情；storeId 用于校验教练确实属于当前门店。 */
+    @RequestMapping("/detail")
+    public R detail(Long coachId, Long storeId) {
+        if (coachId == null || storeId == null) {
+            return R.reError("参数不完整");
+        }
+        return R.reOk(coachApiService.detail(coachId, storeId));
+    }
+
     /** 需求 8.3：某私教商品当前可预约的教练列表 */
     @RequestMapping("/listByProduct")
     public R listByProduct(Long productId, Long storeId) {

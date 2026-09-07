@@ -12,6 +12,7 @@ public class PtCoachOption implements Serializable {
 
     private Long id;
     private String coachName;
+    private String mobile;
     private String avatarUrl;
     private String coachLevel;
     private String intro;
@@ -22,6 +23,9 @@ public class PtCoachOption implements Serializable {
 
     public String getCoachName() { return coachName; }
     public void setCoachName(String coachName) { this.coachName = coachName; }
+
+    public String getMobile() { return mobile; }
+    public void setMobile(String mobile) { this.mobile = mobile; }
 
     public String getAvatarUrl() { return avatarUrl; }
     public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }

@@ -6,6 +6,37 @@
 			<u-icon name="arrow-down" color="#9B9CA5" size="14"></u-icon>
 		</view>
 
+		<view class="section-tabs">
+			<view class="section-tab" :class="{ active: activeTab === 'coach' }" @click="switchSection('coach')">教练</view>
+			<view class="section-tab" :class="{ active: activeTab === 'course' }" @click="switchSection('course')">课程</view>
+		</view>
+
+		<view v-if="activeTab === 'coach'">
+			<view class="coach-list" v-if="coachList.length">
+				<view class="coach-row" v-for="item in coachList" :key="item.id" @click="openCoachDetail(item)">
+					<image v-if="item.avatarUrl" class="coach-avatar" :src="item.avatarUrl" mode="aspectFill"></image>
+					<view v-else class="coach-avatar coach-avatar-fallback">{{ coachInitial(item.coachName) }}</view>
+					<view class="coach-main">
+						<view class="coach-title-row">
+							<text class="coach-name">{{ item.coachName || '教练' }}</text>
+							<text class="coach-type-tag">私教</text>
+							<text class="coach-level-tag" v-if="item.coachLevel">{{ item.coachLevel }}</text>
+						</view>
+						<text class="coach-mobile">手机号：{{ item.mobile || '暂无手机号' }}</text>
+					</view>
+					<u-icon name="arrow-right" color="#B4B6BF" size="17"></u-icon>
+				</view>
+			</view>
+			<view class="empty" v-else-if="!coachLoading">
+				<u-icon name="account" color="#C5C6CC" size="48"></u-icon>
+				<text>{{ coachError || (currentStore.storeAddrId ? '当前门店暂无教练' : '请先选择门店') }}</text>
+			</view>
+			<view class="loading-text" v-if="coachLoading">教练加载中...</view>
+			<view class="loading-text retry-text" v-else-if="coachError" @click="loadCoaches(false)">加载失败，点击重试</view>
+			<view class="loading-text" v-else-if="coachList.length" @click="loadCoaches(false)">{{ coachNoMore ? '已经到底了' : '点击或上拉加载更多' }}</view>
+		</view>
+
+		<view v-show="activeTab === 'course'">
 		<view class="search-box">
 			<u-icon name="search" color="#A8A9B2" size="21"></u-icon>
 			<input v-model="keyword" confirm-type="search" placeholder="搜索课程" placeholder-class="search-placeholder"
@@ -77,16 +108,26 @@
 
 		<view class="loading-text" v-if="loading">课程加载中...</view>
 		<view class="loading-text" v-else-if="list.length">{{ noMore ? '已经到底了' : '上拉加载更多' }}</view>
+		</view>
 	</view>
 </template>
 
 <script>
-	import { getPrivateProductList, getPrivateProductTypes } from '@/api/private-training.js'
+	import { getPrivateProductList, getPrivateProductTypes, getStorePrivateCoaches } from '@/api/private-training.js'
 	import { getMyStore } from '@/api/index.js'
 
 	export default {
 		data() {
 			return {
+				activeTab: 'course',
+				coachList: [],
+				coachPage: 1,
+				coachLoading: false,
+				coachLoaded: false,
+				coachNoMore: false,
+				coachError: '',
+				coachRequestSequence: 0,
+				storeRequestSequence: 0,
 				keyword: '',
 				productTypeOptions: [{ label: '商品类型', value: '' }],
 				productTypeIndex: 0,
@@ -135,9 +176,77 @@
 			this.loadCurrentStore(true, () => uni.stopPullDownRefresh());
 		},
 		onReachBottom() {
-			if (!this.noMore) this.loadList(false);
+			if (this.activeTab === 'coach') this.loadCoaches(false);
+			else if (!this.noMore) this.loadList(false);
+		},
+		onUnload() {
+			// 页面销毁后让未完成请求失效，避免异步回调继续更新页面。
+			this.requestSequence += 1;
+			this.coachRequestSequence += 1;
+			this.storeRequestSequence += 1;
 		},
 		methods: {
+			switchSection(tab) {
+				if (this.activeTab === tab) return;
+				this.activeTab = tab;
+				if (tab === 'coach' && !this.coachLoaded) this.loadCoaches(false);
+				if (tab === 'course' && !this.loaded) this.loadList(true);
+			},
+			resetCoaches() {
+				this.coachRequestSequence += 1;
+				this.coachList = [];
+				this.coachPage = 1;
+				this.coachLoading = false;
+				this.coachLoaded = false;
+				this.coachNoMore = false;
+				this.coachError = '';
+			},
+			loadCoaches(reset, done) {
+				if (reset) this.resetCoaches();
+				if (!this.currentStore.storeAddrId || this.coachLoading || this.coachNoMore) {
+					done && done();
+					return;
+				}
+				const sequence = ++this.coachRequestSequence;
+				this.coachLoading = true;
+				this.coachError = '';
+				// 私教与课程统一使用门店地址ID，不能再传旧教练接口的主门店ID。
+				getStorePrivateCoaches({ storeId: this.currentStore.storeAddrId, page: this.coachPage, limit: this.limit }).then((res) => {
+					if (sequence !== this.coachRequestSequence) return;
+					const data = res.data || {};
+					const rows = data.list || [];
+					this.coachList = this.coachList.concat(rows);
+					this.coachNoMore = data.totalCount != null
+						? this.coachList.length >= Number(data.totalCount) : rows.length < this.limit;
+					this.coachPage += 1;
+					this.coachLoaded = true;
+				}).catch((e) => {
+					if (sequence !== this.coachRequestSequence) return;
+					this.coachError = (e && e.message) || '教练加载失败';
+				}).finally(() => {
+					if (sequence === this.coachRequestSequence) this.coachLoading = false;
+					done && done();
+				});
+			},
+			openCoachDetail(item) {
+				if (!item || !item.id || !this.currentStore.storeAddrId) return;
+				const url = '/pagesA/private_coach_detail/private_coach_detail?coachId=' +
+					encodeURIComponent(item.id) + '&storeId=' + encodeURIComponent(this.currentStore.storeAddrId);
+				uni.navigateTo({ url });
+			},
+			coachInitial(name) {
+				return String(name || '教').slice(0, 1);
+			},
+			refreshSection(done) {
+				// 两个标签共用门店，刷新时同时失效旧列表，按当前标签加载。
+				this.resetCoaches();
+				this.requestSequence += 1;
+				this.list = [];
+				this.loaded = false;
+				this.loading = false;
+				if (this.activeTab === 'coach') this.loadCoaches(false, done);
+				else this.loadList(true, done);
+			},
 			loadProductTypes() {
 				getPrivateProductTypes().then((res) => {
 					const rows = res.data || [];
@@ -151,6 +260,7 @@
 				});
 			},
 			loadCurrentStore(force, done) {
+				const sequence = ++this.storeRequestSequence;
 				const location = this.$store.state.latilongi || {};
 				getMyStore({
 					offset: 0,
@@ -158,20 +268,22 @@
 					userLng: location.longitude,
 					userLat: location.latitude
 				}).then((res) => {
+					if (sequence !== this.storeRequestSequence) { done && done(); return; }
 					const store = ((res.data || [])[0]) || {};
 					const changed = String(store.storeAddrId || '') !== String(this.currentStore.storeAddrId || '');
 					this.currentStore = store;
 					if (!this.initialized || changed || force) {
 						this.initialized = true;
-						this.loadList(true, done);
+						this.refreshSection(done);
 					} else {
 						done && done();
 					}
 				}).catch(() => {
+					if (sequence !== this.storeRequestSequence) { done && done(); return; }
 					if (!this.initialized || force) {
 						this.initialized = true;
 						this.currentStore = {};
-						this.loadList(true, done);
+						this.refreshSection(done);
 					} else {
 						done && done();
 					}
@@ -313,6 +425,23 @@
 <style lang="scss" scoped>
 	page { background: #F5F5F7; }
 	.course-page { min-height: 100vh; padding-bottom: 32rpx; background: #F5F5F7; box-sizing: border-box; }
+	.section-tabs { display: flex; padding: 12rpx 30rpx 24rpx; background: #FFF; }
+	.section-tab { flex: 1; padding: 18rpx 0; text-align: center; color: #777984; font-size: 30rpx; border-bottom: 4rpx solid transparent; }
+	.section-tab.active { color: #FF541A; border-bottom-color: #FF541A; font-weight: 700; }
+	.coach-list { padding: 0 22rpx; background: #F5F5F7; }
+	.coach-row { display: flex; min-height: 138rpx; padding: 24rpx 16rpx; align-items: center; border-bottom: 1rpx solid #ECECF0; background: #FFF; box-sizing: border-box; }
+	.coach-row:first-child { border-radius: 20rpx 20rpx 0 0; }
+	.coach-row:last-child { border-bottom: 0; border-radius: 0 0 20rpx 20rpx; }
+	.coach-avatar { display: block; width: 112rpx; height: 112rpx; flex-shrink: 0; border-radius: 56rpx; background: #E9EAED; }
+	.coach-avatar-fallback { display: flex; align-items: center; justify-content: center; color: #398FEA; background: #DDEBFA; font-size: 38rpx; font-weight: 700; }
+	.coach-main { flex: 1; min-width: 0; margin-left: 24rpx; }
+	.coach-title-row { display: flex; min-width: 0; align-items: center; overflow: hidden; }
+	.coach-name { max-width: 230rpx; overflow: hidden; color: #22232A; font-size: 30rpx; line-height: 42rpx; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+	.coach-type-tag, .coach-level-tag { flex-shrink: 0; margin-left: 12rpx; padding: 5rpx 12rpx; border-radius: 8rpx; font-size: 20rpx; line-height: 26rpx; }
+	.coach-type-tag { color: #777984; background: #F0F1F4; }
+	.coach-level-tag { color: #2C8FEA; background: #E7F3FF; }
+	.coach-mobile { display: block; margin-top: 18rpx; overflow: hidden; color: #8F919B; font-size: 24rpx; line-height: 34rpx; text-overflow: ellipsis; white-space: nowrap; }
+	.retry-text { color: #FF541A; }
 	.store-row { display: flex; height: 86rpx; padding: 0 30rpx; align-items: center; background: #FFF; }
 	.store-name { max-width: 520rpx; margin: 0 12rpx; color: #22232A; font-size: 29rpx; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 	.search-box { display: flex; height: 78rpx; margin: 4rpx 30rpx 20rpx; padding: 0 26rpx; align-items: center; border-radius: 39rpx; background: #F1F1F3; box-sizing: border-box; }
