@@ -193,6 +193,7 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
 
         // 4) 新版首期只激活第1期天数；旧规则继续使用订单完整有效期，避免改变历史行为。
         Integer firstDurationDays = staged ? (Integer) stagedPeriods.get(0).get("durationDays") : order.getValidityDays();
+        // 首次发放默认由销售人服务；已有权益保持后台设置的服务人。
         memberPrivateBenefitService.activate(order.getId(), order.getMemberId(), order.getProductId(),
                 order.getStoreId(), order.getCoachId(), order.getLessonCount(), firstDurationDays);
 
@@ -246,6 +247,7 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
         if (order != null) {
             ptPrivateOrderDao.markInstallmentPartPaid(order.getId(), scale(amount));
             Integer firstDurationDays = bill.getDurationDays() == null ? order.getValidityDays() : bill.getDurationDays();
+            // 独立首付回调也使用销售人作为默认服务人，已有权益不覆盖。
             memberPrivateBenefitService.activate(order.getId(), order.getMemberId(), order.getProductId(),
                     order.getStoreId(), order.getCoachId(), order.getLessonCount(), firstDurationDays);
         }

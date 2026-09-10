@@ -275,7 +275,7 @@
             </el-col>
           </el-row>
 
-          <!-- ⑤ 适用门店 / 指定教练 / 可见人群 -->
+          <!-- ⑤ 适用门店 / 可选的销售人 / 可见人群 -->
           <div class="group-title">适用范围</div>
           <el-row :gutter="16">
             <el-col :span="24">
@@ -286,11 +286,11 @@
               </el-form-item>
             </el-col>
             <el-col :span="24">
-              <el-form-item label="指定教练">
-                <el-select v-model="form.coachIds" multiple filterable placeholder="留空=不限教练（符合条件的教练都可约）" style="width:100%;">
+              <el-form-item label="可选的销售人">
+                <el-select v-model="form.coachIds" multiple filterable placeholder="请选择可选的销售人，可多选" style="width:100%;">
                   <el-option v-for="op in coachOptions" :key="op.value" :label="op.label" :value="op.value" />
                 </el-select>
-                <span class="tip">销售提成在商品仅指定一名教练时自动归属；课时费按实际授课教练结算。</span>
+                <span class="tip">销售提成在商品仅配置一名销售人时自动归属；课时费按实际授课教练结算。</span>
               </el-form-item>
             </el-col>
             <el-col :span="24">
@@ -461,7 +461,7 @@ export default {
           { value: 2, label: '一对多' }
           ] },
         { type: 'select', placeholder: '适用门店', prop: 'storeId', width: 160, options: [] },
-        { type: 'select', placeholder: '指定教练', prop: 'coachId', width: 150, options: [] },
+        { type: 'select', placeholder: '可选的销售人', prop: 'coachId', width: 150, options: [] },
         { type: 'input', placeholder: '最低价', prop: 'minPrice', width: 110 },
         { type: 'input', placeholder: '最高价', prop: 'maxPrice', width: 110 },
         { type: 'select',
@@ -498,7 +498,7 @@ export default {
         { label: '服务类型', type: 'tag', width: 90, prop: 'serviceType', theme: (row) => row.serviceType === 1 ? 'info' : 'warning', formatter: e => e.serviceType === 1 ? '一对一' : '一对多' },
         // 列表暂保持精简展示；后端聚合名称用于导出，完整配置仍在编辑详情中查看。
         { label: '适用门店', width: 90, formatter: () => '详情查看' },
-        { label: '指定教练', width: 90, formatter: () => '详情查看' },
+        { label: '可选的销售人', width: 90, formatter: () => '详情查看' },
         { label: '价格', type: 'html', width: 130, html: (row) => this.priceHtml(row) },
         { label: '课时', prop: 'lessonCount', width: 70 },
         { label: '单次时长', prop: 'durationMinutes', width: 90, formatter: e => (e.durationMinutes || 0) + '分钟' },
@@ -755,7 +755,7 @@ export default {
         return { value: item.id, label: item.coachName + (item.mobile ? ('（' + item.mobile + '）') : '') }
       })
       this.coachOptions = opts
-      this.searchForm[this.searchIndex(this.searchForm, '指定教练')].options = opts
+      this.searchForm[this.searchIndex(this.searchForm, '可选的销售人')].options = opts
     },
     async getGroupClassList () {
       var res = await this.apis.ptProduct_groupClassOptions()

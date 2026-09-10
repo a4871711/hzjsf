@@ -77,6 +77,14 @@ public class CoachApiServiceImpl implements CoachApiService {
     }
 
     @Override
+    public List<PtCoachOption> salesByProduct(Long productId) {
+        if (productId == null || productId <= 0 || ptProductApiDao.queryObject(productId) == null) {
+            throw new RRException("商品不存在");
+        }
+        return coachApiDao.queryProductSalespeople(productId);
+    }
+
+    @Override
     public List<PtCoachOption> listByProduct(Long productId, Long storeId) {
         PtProduct product = ptProductApiDao.queryObject(productId);
         if (product == null) {

@@ -278,10 +278,6 @@
           AND sch.weekday = #{weekday}
           AND sch.is_enabled = 1
           AND sch.store_id IN (SELECT store_id FROM pt_product_store_rel WHERE product_id = #{productId})
-          AND (
-                NOT EXISTS (SELECT 1 FROM pt_product_coach_rel WHERE product_id = #{productId})
-                OR sch.coach_id IN (SELECT coach_id FROM pt_product_coach_rel WHERE product_id = #{productId})
-              )
         <if test="storeId != null">
             AND sch.store_id = #{storeId}
         </if>

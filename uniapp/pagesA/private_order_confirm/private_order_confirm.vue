@@ -17,20 +17,20 @@
 			</view>
 		</view>
 
-		<view class="section-title">选择教练 <text>（可选）</text></view>
+		<view class="section-title">选择销售人 <text>（可选）</text></view>
 		<view class="coach-panel">
 			<picker :range="coachOptions" range-key="coachName" :value="coachIndex" @change="onCoachChange">
 				<view class="coach-picker-row clickable">
 					<view>
-						<view class="coach-picker-label">{{ selectedCoach ? (selectedCoach.coachName || '教练') : '不指定教练' }}</view>
-						<view class="coach-picker-tip">{{ selectedCoach ? (selectedCoach.coachLevel || '专业教练') : '可在预约课程时再选择教练' }}</view>
+						<view class="coach-picker-label">{{ selectedCoach ? (selectedCoach.coachName || '销售人') : '不指定销售人' }}</view>
+						<view class="coach-picker-tip">{{ selectedCoach ? (selectedCoach.mobile || '本次购买对应的销售人') : '请选择本次购买对应的销售人' }}</view>
 					</view>
 					<text class="coach-picker-arrow">›</text>
 				</view>
 			</picker>
-			<view class="empty-coach" v-if="coachLoadFailed">教练列表加载失败，可先不指定教练</view>
-			<view class="empty-coach" v-else-if="coachesLoaded && !coaches.length">当前门店暂无可预约教练，可先不指定</view>
-			<view class="empty-coach" v-else-if="!coachesLoaded">教练信息加载中...</view>
+			<view class="empty-coach" v-if="coachLoadFailed">销售人列表加载失败，可先不指定销售人</view>
+			<view class="empty-coach" v-else-if="coachesLoaded && !coaches.length">暂无可选销售人，可先不指定</view>
+			<view class="empty-coach" v-else-if="!coachesLoaded">销售人信息加载中...</view>
 		</view>
 
 		<view class="info-card">
@@ -121,7 +121,7 @@
 	import {
 		getPrivateProductDetail,
 		getPrivateProductStores,
-		getProductBookableCoaches,
+		getProductSalespeople,
 		quotePrivateOrder,
 		createPrivateOrder,
 		confirmPrivateOrderWechatPay
@@ -157,7 +157,7 @@
 				return this.stores[this.storeIndex] || null;
 			},
 			coachOptions() {
-				return [{ id: '', coachName: '不指定教练' }].concat(this.coaches);
+				return [{ id: '', coachName: '不指定销售人' }].concat(this.coaches);
 			},
 			selectedCoach() {
 				return this.coaches.find((item) => String(item.id) === String(this.selectedCoachId)) || null;
@@ -263,9 +263,8 @@
 			loadCoaches() {
 				this.coachesLoaded = false;
 				this.coachLoadFailed = false;
-				return getProductBookableCoaches({
-					productId: this.productId,
-					storeId: this.selectedStore.storeId
+				return getProductSalespeople({
+					productId: this.productId
 				}).then((res) => {
 					this.coaches = res.data || [];
 					this.coachesLoaded = true;

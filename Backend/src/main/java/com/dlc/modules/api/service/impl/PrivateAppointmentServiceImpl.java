@@ -86,12 +86,12 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
     @Override
     public List<PtCoachOption> coaches(Long memberId, Long benefitId) {
         PtMemberPrivateBenefitEntity benefit = checkOwnBenefit(memberId, benefitId);
-        // 复用第10步 8.3 交集:商品指定教练 ∩ 门店 ∩ status=1 ∩ 有启用排班
+        // 按商品适用门店、教练正常状态和排班筛选授课人；商品销售人名单不参与预约。
         List<PtCoachOption> coaches = coachApiService.listByProduct(benefit.getProductId(), benefit.getStoreId());
         if (benefit.getCoachId() == null) {
             return coaches;
         }
-        // 受赠或后台绑定教练的权益只能预约指定教练；返回与提交两端都做约束。
+        // 已分配服务人的权益只能预约该服务人；返回与提交两端都做约束。
         List<PtCoachOption> bound = new ArrayList<PtCoachOption>();
         for (PtCoachOption coach : coaches) {
             if (benefit.getCoachId().equals(coach.getId())) {
@@ -509,7 +509,7 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
 
     private void validateBenefitCoach(PtMemberPrivateBenefitEntity benefit, Long coachId) {
         if (benefit != null && benefit.getCoachId() != null && !benefit.getCoachId().equals(coachId)) {
-            throw new RRException("该权益只能预约指定教练");
+            throw new RRException("该权益只能预约所属服务人");
         }
     }
 

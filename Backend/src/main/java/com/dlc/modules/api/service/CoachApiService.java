@@ -20,6 +20,9 @@ public interface CoachApiService {
     /** 按门店校验并返回私教只读资料，不包含课程预约能力。 */
     Map<String, Object> detail(Long coachId, Long storeId);
 
+    /** 商品配置的销售人，未配置时返回全部正常启用人员。 */
+    List<PtCoachOption> salesByProduct(Long productId);
+
     /** 需求 8.3 交集：返回该商品当前可预约的教练列表 */
     List<PtCoachOption> listByProduct(Long productId, Long storeId);
 

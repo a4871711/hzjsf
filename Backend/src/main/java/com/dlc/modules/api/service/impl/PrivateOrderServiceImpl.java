@@ -181,14 +181,14 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
     }
 
     /**
-     * 教练可以在购买时暂不指定；如果会员已选择教练，仍必须校验其当前可服务商品和门店。
+     * 购买时可不指定销售人；已选择时仅校验商品销售范围，不按授课排班过滤。
      */
     void validateCoachSelection(Long productId, Long storeId, Long coachId) {
         if (coachId == null) {
             return;
         }
-        if (coachApiDao.countBookableCoach(productId, storeId, coachId) == 0) {
-            throw new RRException("所选教练当前无法在该门店服务此课程");
+        if (coachApiDao.countProductSalesperson(productId, coachId) == 0) {
+            throw new RRException("所选销售人不在该商品可选范围内或已停用");
         }
     }
 
@@ -476,6 +476,7 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
             // 整单提成由规则类型决定：一次性支付成功后按订单实收金额结算给订单归属教练。
             settleWholeOrderCommission(order, scale(wallet));
 
+            // 新权益默认由销售人服务，后续可在后台独立改派；已有权益由 activate 幂等返回，避免覆盖改派结果。
             // 分期首付的权益已在 createInstallmentPlan 内激活；一次性支付在此激活。
             memberPrivateBenefitService.activate(order.getId(), order.getMemberId(), order.getProductId(),
                     order.getStoreId(), order.getCoachId(), order.getLessonCount(), order.getValidityDays());

@@ -13,7 +13,7 @@ import java.lang.reflect.Proxy;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
 
-/** 私教订单教练可选与已选校验回归测试。 */
+/** 私教订单销售人可选与已选校验回归测试。 */
 public class PrivateOrderServiceImplCoachValidationTest {
 
     @Test
@@ -23,7 +23,7 @@ public class PrivateOrderServiceImplCoachValidationTest {
 
         invokeValidation(service, 1L, 2L, null);
 
-        assertEquals("未选择教练时不应查询教练可预约关系", 0, lookupCount[0]);
+        assertEquals("未选择销售人时不应查询销售人销售范围", 0, lookupCount[0]);
     }
 
     @Test
@@ -32,7 +32,7 @@ public class PrivateOrderServiceImplCoachValidationTest {
 
         try {
             invokeValidation(service, 1L, 2L, 3L);
-            fail("不可服务当前商品的教练必须被拒绝");
+            fail("不可服务当前商品的销售人必须被拒绝");
         } catch (RRException expected) {
             // 预期由后端业务校验明确拒绝。
         }
@@ -45,6 +45,26 @@ public class PrivateOrderServiceImplCoachValidationTest {
         invokeValidation(service, 1L, 2L, 3L);
     }
 
+    @Test
+    public void shouldKeepBenefitServicePersonConstraintIndependent() throws Exception {
+        PrivateAppointmentServiceImpl appointments = new PrivateAppointmentServiceImpl();
+        com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity benefit =
+                new com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity();
+        Method validation = PrivateAppointmentServiceImpl.class.getDeclaredMethod(
+                "validateBenefitCoach", com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity.class, Long.class);
+        validation.setAccessible(true);
+        // 未分配服务人时允许另选授课人，分配后只允许该服务人。
+        validation.invoke(appointments, benefit, 9L);
+        benefit.setCoachId(9L);
+        validation.invoke(appointments, benefit, 9L);
+        try {
+            validation.invoke(appointments, benefit, 10L);
+            fail("不得预约权益所属服务人之外的人员");
+        } catch (InvocationTargetException expected) {
+            assertEquals(RRException.class, expected.getCause().getClass());
+        }
+    }
+
     private void invokeValidation(PrivateOrderServiceImpl service, Long productId, Long storeId,
                                    Long coachId) throws Exception {
         final Method method;
@@ -52,7 +72,7 @@ public class PrivateOrderServiceImplCoachValidationTest {
             method = PrivateOrderServiceImpl.class.getDeclaredMethod(
                     "validateCoachSelection", Long.class, Long.class, Long.class);
         } catch (NoSuchMethodException e) {
-            fail("应提供统一的教练选择校验逻辑");
+            fail("应提供统一的销售人选择校验逻辑");
             return;
         }
         method.setAccessible(true);
@@ -78,7 +98,7 @@ public class PrivateOrderServiceImplCoachValidationTest {
         InvocationHandler handler = new InvocationHandler() {
             @Override
             public Object invoke(Object proxy, Method method, Object[] args) {
-                if ("countBookableCoach".equals(method.getName())) {
+                if ("countProductSalesperson".equals(method.getName())) {
                     lookupCount[0]++;
                     return bookableCount;
                 }

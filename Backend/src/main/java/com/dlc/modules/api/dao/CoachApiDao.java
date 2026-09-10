@@ -18,6 +18,11 @@ import java.util.Map;
 @Repository
 public interface CoachApiDao {
 
+    /** 商品销售人范围与预约门店、排班无关。 */
+    List<PtCoachOption> queryProductSalespeople(@Param("productId") Long productId);
+
+    int countProductSalesperson(@Param("productId") Long productId, @Param("coachId") Long coachId);
+
     /** 门店私教展示查询，仅返回公开展示字段。 */
     List<PtCoachOption> queryStoreCoaches(@Param("storeId") Long storeId,
                                          @Param("offset") Integer offset,
@@ -31,12 +36,12 @@ public interface CoachApiDao {
 
 
     /**
-     * 需求 8.3 交集：商品适用门店 ∩ 教练所属门店 ∩ 教练正常状态 ∩ 教练有排班 ∩ 商品指定教练范围(为空则不限)。
+     * 需求 8.3 交集：商品适用门店 ∩ 教练所属门店 ∩ 教练正常状态 ∩ 教练有排班。
      */
     List<PtCoachOption> queryBookableCoaches(@Param("productId") Long productId,
                                              @Param("storeId") Long storeId);
 
-    /** 下单时校验所选教练确实能在所选门店服务该商品 */
+    /** 校验授课教练确实能在所选门店服务该商品 */
     int countBookableCoach(@Param("productId") Long productId,
                            @Param("storeId") Long storeId,
                            @Param("coachId") Long coachId);

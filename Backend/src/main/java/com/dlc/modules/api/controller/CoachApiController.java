@@ -39,6 +39,12 @@ public class CoachApiController extends BaseController {
         return R.reOk(coachApiService.detail(coachId, storeId));
     }
 
+    /** 商品可选销售人：未配置时返回全部正常启用人员，不使用授课排班过滤。 */
+    @RequestMapping("/salesByProduct")
+    public R salesByProduct(Long productId) {
+        return R.reOk(coachApiService.salesByProduct(productId));
+    }
+
     /** 需求 8.3：某私教商品当前可预约的教练列表 */
     @RequestMapping("/listByProduct")
     public R listByProduct(Long productId, Long storeId) {

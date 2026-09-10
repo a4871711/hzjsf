@@ -197,3 +197,8 @@ export function submitPrivateComment(params = {}) {
 export function getPrivateComments(params = {}) {
 	return post('/coachComment/myList', params, true);
 }
+
+// 购买时的销售人选项，独立于预约授课人。
+export function getProductSalespeople(params = {}) {
+	return post('/coach/salesByProduct', params, false);
+}
