@@ -87,6 +87,7 @@
 				});
 			},
 			benefitStatusText(item) {
+                if (Number(item.activationPending) === 1) return '待生效';
 				if (Number(item.status) === 1 && this.isExpired(item.expireAt)) return '已过期';
 				return ({ 1: '生效中', 2: '已用完', 3: '已过期', 4: '已退款', 5: '请假中' })[Number(item.status)] || '未知状态';
 			},

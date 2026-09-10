@@ -50,8 +50,10 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
         benefit.setUsedLessons(0);
         benefit.setFrozenLessons(0);
         benefit.setRemainingLessons(lessonCount);
-        benefit.setEffectiveAt(now);
-        benefit.setExpireAt(calcExpireAt(now, validityDays));
+        // 仅新建合同进入七天等待期；已存在合同在上面的幂等分支直接返回。
+        Date effectiveAt = new Date(now.getTime() + java.util.concurrent.TimeUnit.DAYS.toMillis(7));
+        benefit.setEffectiveAt(effectiveAt);
+        benefit.setExpireAt(calcExpireAt(effectiveAt, validityDays));
         benefit.setStatus(1);
         try {
             ptMemberPrivateBenefitDao.save(benefit);
@@ -61,6 +63,19 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
             ptMemberPrivateBenefitDao.save(benefit);
         }
         return benefit;
+    }
+
+    @Override
+    public void activateOnFirstCompletion(Long benefitId) {
+        PtMemberPrivateBenefitEntity benefit = lockAndGet(benefitId, 1);
+        Date completedAt = new Date();
+        // 只处理仍在等待期的正常合同。重复核销、旧合同或已满七天的合同都不再次调整。
+        if (Integer.valueOf(1).equals(benefit.getStatus()) && benefit.getEffectiveAt() != null
+                && benefit.getEffectiveAt().after(completedAt)) {
+            if (ptMemberPrivateBenefitDao.activateOnFirstCompletion(benefitId, completedAt) != 1) {
+                throw new RRException("合同生效状态已变化，请刷新后重试");
+            }
+        }
     }
 
     @Override

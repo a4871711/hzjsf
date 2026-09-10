@@ -229,6 +229,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
             }
             throw new RRException("仅已预约状态可完成核销");
         }
+        // 仅正常核销触发生效，不能放入公共扣课方法，否则爽约扣课也会提前生效。
+        memberPrivateBenefitService.activateOnFirstCompletion(apt.getBenefitId());
         // 冻结转已用(第11步,同事务)
         memberPrivateBenefitService.finish(apt.getBenefitId(), lessonOf(apt));
         settlePerLessonCommission(apt);
@@ -406,7 +408,12 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         // 先锁会员行，串行化同会员跨教练/门店/权益的并发预约，防止同时突破周期上限。
         userInfoMapper.lockUser(benefit.getMemberId());
         int periodDays = lessonLimitPeriodDaysOf(product);
-        LocalDate periodStart = lessonLimitPeriodStart(benefit.getEffectiveAt(), targetDate, periodDays);
+        // 等待期也可预约；尚未生效时以购买后权益创建日计算预约周期。
+        Date periodAnchor = benefit.getEffectiveAt();
+        if (periodAnchor != null && periodAnchor.after(new Date())) {
+            periodAnchor = benefit.getCreatedAt();
+        }
+        LocalDate periodStart = lessonLimitPeriodStart(periodAnchor, targetDate, periodDays);
         LocalDate periodEndExclusive = periodStart.plusDays(periodDays);
         int periodUsedLessons = 0;
         List<Integer> occupiedLessons = ptPrivateAppointmentDao.listBenefitPeriodLessonsForUpdate(

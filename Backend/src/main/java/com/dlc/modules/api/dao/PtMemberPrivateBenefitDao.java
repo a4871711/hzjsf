@@ -35,6 +35,9 @@ public interface PtMemberPrivateBenefitDao {
     /** 新建权益(回填自增 id;benefit_no 撞唯一键由调用方重试) */
     int save(PtMemberPrivateBenefitEntity entity);
 
+    /** 在权益行锁内提前生效，到期时间平移以保留已续费或后台调整的有效期。 */
+    int activateOnFirstCompletion(@Param("id") Long id, @Param("completedAt") java.util.Date completedAt);
+
     /** 分期续期：延长到期日；已过期但仍有剩余课时的权益恢复为生效中。 */
     int extendValidityByOrderId(@Param("orderId") Long orderId, @Param("durationDays") Integer durationDays);
 

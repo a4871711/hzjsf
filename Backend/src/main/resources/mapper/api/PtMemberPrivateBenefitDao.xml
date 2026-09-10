@@ -61,7 +61,8 @@
                    WHEN COALESCE(o.product_type_id, p.product_type_id) = 3 THEN
                        GREATEST(0, CEIL(TIMESTAMPDIFF(SECOND,
                            CASE WHEN b.status = 5 AND b.pause_started_at IS NOT NULL
-                                THEN b.pause_started_at ELSE NOW() END,
+                                THEN b.pause_started_at
+                                WHEN b.effective_at &gt; NOW() THEN b.effective_at ELSE NOW() END,
                            b.expire_at) / 86400.0))
                    ELSE NULL
                END AS remainingDays,
@@ -73,6 +74,8 @@
                b.used_lessons AS usedLessons,
                b.frozen_lessons AS frozenLessons,
                b.remaining_lessons AS remainingLessons,
+               COALESCE(o.paid_at, b.created_at) AS purchasedAt,
+               (b.status = 1 AND b.effective_at &gt; NOW()) AS activationPending,
                b.effective_at AS effectiveAt,
                b.expire_at AS expireAt,
                b.pause_started_at AS pauseStartedAt,
@@ -87,7 +90,7 @@
         LEFT JOIN pt_coach c ON c.id = b.coach_id
         WHERE b.member_id = #{userId}
         <if test="status != null and status != ''">
-            AND b.status = #{status}
+            AND CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 6 ELSE b.status END = #{status}
         </if>
         ORDER BY (b.status = 5 OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))) DESC,
                  b.id DESC
@@ -101,7 +104,7 @@
         FROM pt_member_private_benefit b
         WHERE b.member_id = #{userId}
         <if test="status != null and status != ''">
-            AND b.status = #{status}
+            AND CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 6 ELSE b.status END = #{status}
         </if>
     </select>
 
@@ -117,6 +120,16 @@
              #{totalLessons}, #{usedLessons}, #{frozenLessons}, #{remainingLessons},
              #{effectiveAt}, #{expireAt}, #{status})
     </insert>
+
+    <!-- 先计算到期日再写生效日，避免 MySQL 同一 SET 内取到已经更新的 effective_at。
+         保留原有效时长（含分期续期、后台改期）；长期合同的到期日仍为 NULL。 -->
+    <update id="activateOnFirstCompletion">
+        UPDATE pt_member_private_benefit
+        SET expire_at = CASE WHEN expire_at IS NULL THEN NULL
+                ELSE DATE_SUB(expire_at, INTERVAL TIMESTAMPDIFF(SECOND, #{completedAt}, effective_at) SECOND) END,
+            effective_at = #{completedAt}, updated_at = NOW()
+        WHERE id = #{id} AND status = 1 AND effective_at &gt; #{completedAt}
+    </update>
 
     <!-- 分期后续期续费：提前支付从原到期日续，逾期后支付从当前时间重新起算。 -->
     <update id="extendValidityByOrderId">

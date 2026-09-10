@@ -27,7 +27,10 @@
 					<view><text>{{ item.totalLessons || 0 }}</text><text>总课时</text></view>
 				</view>
 				<view class="row"><text>权益编号</text><text>{{ item.benefitNo || '--' }}</text></view>
-				<view class="row"><text>有效期至</text><text>{{ item.expireAtText }}</text></view>
+				<view class="row"><text>购买时间</text><text>{{ item.purchasedAtText }}</text></view>
+                <view class="row"><text>{{ item.activationPending ? '预计生效' : '生效时间' }}</text><text>{{ item.effectiveAtText }}</text></view>
+                <view class="row" v-if="item.activationPending"><text>生效规则</text><text>7天内首次完成上课即提前生效</text></view>
+                <view class="row"><text>有效期至</text><text>{{ item.expireAtText }}</text></view>
 				<view class="row pause-row" v-if="Number(item.status) === 5"><text>请假状态</text><text>{{ item.pauseStartedAtText }}起 · 结束后自动顺延</text></view>
 				<view class="row"><text>上课规则</text><text>每日最多 {{ item.dailyLessonLimit || 1 }} 节，每节 {{ item.durationMinutes || 0 }} 分钟</text></view>
 				<view class="installment-box" v-if="item.installmentPlanId">
@@ -79,6 +82,7 @@
 			return {
 				tabs: [
 					{ label: '全部', value: '' },
+					{ label: '待生效', value: 6 },
 					{ label: '生效中', value: 1 },
 					{ label: '已用完', value: 2 },
 					{ label: '已过期', value: 3 },
@@ -145,6 +149,9 @@
 						statusClassName: this.statusClass(item),
 						canBookFlag: this.canBook(item),
 						expireAtText: this.expireText(item.expireAt),
+                        activationPending: Number(item.activationPending) === 1,
+                        purchasedAtText: this.dateTimeText(item.purchasedAt),
+                        effectiveAtText: this.dateTimeText(item.effectiveAt),
 						pauseStartedAtText: this.dateTimeText(item.pauseStartedAt),
 						installmentExpanded: false,
 						installmentLoading: false,
@@ -278,6 +285,7 @@
 				uni.navigateTo({ url });
 			},
 			statusText(item) {
+				if (Number(item.activationPending) === 1) return '待生效';
 				if (Number(item.status) === 1 && this.isExpired(item.expireAt)) return '已过期';
 				return ({ 1: '生效中', 2: '已用完', 3: '已过期', 4: '已退款', 5: '请假中' })[Number(item.status)] || '未知';
 			},
@@ -314,8 +322,8 @@
 <style lang="scss" scoped>
 	page { background: #F4F4F4; }
 	.benefit-page { min-height: 100vh; background: #F4F4F4; padding-bottom: 30rpx; }
-	.tabs { display: flex; width: 100%; padding: 20rpx 24rpx; background: #FFF; box-sizing: border-box; }
-	.tab { display: flex; flex: 1; min-width: 0; height: 60rpx; margin-right: 14rpx; padding: 0; align-items: center; justify-content: center; border-radius: 30rpx; background: #F5F5F5; color: #777; font-size: 24rpx; box-sizing: border-box; }
+	.tabs { display: flex; flex-wrap: wrap; gap: 10rpx 0; width: 100%; padding: 20rpx 24rpx; background: #FFF; box-sizing: border-box; }
+	.tab { display: flex; flex: 0 0 calc(25% - 14rpx); min-width: 0; height: 60rpx; margin-right: 14rpx; padding: 0; align-items: center; justify-content: center; border-radius: 30rpx; background: #F5F5F5; color: #777; font-size: 24rpx; box-sizing: border-box; }
 	.tab:last-child { margin-right: 0; }
 	.tab.active { color: #FFF; background: #E15B00; font-weight: 700; }
 	.list { padding: 24rpx; }

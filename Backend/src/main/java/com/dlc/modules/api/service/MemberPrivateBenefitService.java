@@ -13,7 +13,7 @@ public interface MemberPrivateBenefitService {
 
     /**
      * 支付回调建权益(一次性/分期首付同口径)。按 order_id 查重幂等,已存在直接返回既有权益。
-     * total=remaining=lessonCount,effective_at=now,expire_at=now+validityDays(-1 长期为 NULL),status=1。
+     * total=remaining=lessonCount,effective_at=now+7天,expire_at=effective_at+validityDays(-1 长期为 NULL),status=1。
      *
      * @param orderId      来源私教订单ID(幂等键)
      * @param memberId     会员ID
@@ -27,6 +27,9 @@ public interface MemberPrivateBenefitService {
     PtMemberPrivateBenefitEntity activate(Long orderId, Long memberId, Long productId,
                                           Long storeId, Long coachId,
                                           Integer lessonCount, Integer validityDays);
+
+    /** 首次正常上课完成时提前生效；仅等待期内调整，取消和爽约不调用。 */
+    void activateOnFirstCompletion(Long benefitId);
 
     /** 后续期支付成功：从“现有到期时间与当前时间较晚者”起增加本期天数，并恢复已过期权益。 */
     void extendValidity(Long orderId, Integer durationDays);

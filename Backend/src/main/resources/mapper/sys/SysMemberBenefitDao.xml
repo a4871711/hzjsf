@@ -18,7 +18,7 @@
         <if test="storeId != null and storeId != ''">
             AND b.store_id = #{storeId}
         </if>
-        <!-- 生效时间区间;止日含当天(&lt;次日零点) -->
+        <!-- 购买后权益创建时间区间;止日含当天(&lt;次日零点) -->
         <if test="startTime != null and startTime != ''">
             AND b.created_at &gt;= #{startTime}
         </if>
@@ -60,6 +60,8 @@
         b.frozen_lessons      AS frozenLessons,
         b.remaining_lessons   AS remainingLessons,
         b.status              AS status,
+        (b.status = 1 AND b.effective_at &gt; NOW()) AS activationPending,
+        DATE_FORMAT(COALESCE(o.paid_at, b.created_at), '%Y-%m-%d %H:%i:%s') AS purchasedAt,
         DATE_FORMAT(b.effective_at, '%Y-%m-%d %H:%i:%s') AS effectiveAt,
         DATE_FORMAT(b.expire_at, '%Y-%m-%d %H:%i:%s')    AS expireAt,
         DATE_FORMAT(b.pause_started_at, '%Y-%m-%d %H:%i:%s') AS pauseStartedAt,
@@ -72,7 +74,7 @@
         <where>
             1 = 1
             <if test="status != null and status != ''">
-                AND b.status = #{status}
+                AND CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 6 ELSE b.status END = #{status}
             </if>
             <include refid="CommonFilter"/>
         </where>
@@ -88,7 +90,7 @@
         <where>
             1 = 1
             <if test="status != null and status != ''">
-                AND b.status = #{status}
+                AND CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 6 ELSE b.status END = #{status}
             </if>
             <include refid="CommonFilter"/>
         </where>
@@ -98,7 +100,8 @@
          沿用除 status 外的筛选(状态由 CASE 分桶) -->
     <select id="queryStat" resultType="java.util.LinkedHashMap" parameterType="map">
         SELECT
-            COUNT(CASE WHEN b.status = 1 THEN 1 END)          AS activeCount,
+            COUNT(CASE WHEN b.status = 1 AND (b.effective_at IS NULL OR b.effective_at &lt;= NOW()) THEN 1 END) AS activeCount,
+            COUNT(CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 1 END) AS pendingCount,
             COUNT(CASE WHEN b.status = 2 THEN 1 END)          AS usedUpCount,
             COUNT(CASE WHEN b.status = 3 THEN 1 END)          AS expiredCount,
             COUNT(CASE WHEN b.status = 4 THEN 1 END)          AS refundedCount,
@@ -367,6 +370,7 @@
             #{id}
         </foreach>
           AND b.status = 1
+          AND (b.effective_at IS NULL OR b.effective_at &lt;= NOW())
           AND b.remaining_lessons &gt; 0
           AND b.frozen_lessons = 0
           AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
@@ -388,6 +392,7 @@
             #{id}
         </foreach>
           AND status = 1
+          AND (effective_at IS NULL OR effective_at &lt;= NOW())
           AND remaining_lessons &gt; 0
           AND frozen_lessons = 0
           AND (expire_at IS NULL OR expire_at &gt; NOW())

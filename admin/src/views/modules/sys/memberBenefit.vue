@@ -2,7 +2,7 @@
   <div>
     <div class="page-head">
       <h2 class="page-title">私教合同</h2>
-      <p class="page-sub">会员已购私教课时账本查看；支持后台批量调整课时、请假、有效期、归属门店和服务人</p>
+      <p class="page-sub">新合同支付成功满7天生效；期间首次完成上课则提前生效，有效期从生效时间起算。待生效时可预约，生效后可请假。</p>
     </div>
 
     <!-- 顶部统计卡:取 list 返回的 stat -->
@@ -10,7 +10,7 @@
       <el-col :span="4">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-num" style="color:#67C23A">{{ stat.activeCount || 0 }}</div>
-          <div class="stat-label">生效中权益</div>
+          <div class="stat-label">生效中权益 · 待生效 {{ stat.pendingCount || 0 }}</div>
         </el-card>
       </el-col>
       <el-col :span="4">
@@ -154,7 +154,7 @@
         <div class="detail-section-title">权益信息</div>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">权益编号</span>{{ detail.benefitNo || '—' }}</el-col>
-          <el-col :span="12"><span class="lab">课程状态</span><span v-html="statusTag(detail.status)"></span></el-col>
+          <el-col :span="12"><span class="lab">课程状态</span><span v-html="statusTag(detail.status, detail.activationPending)"></span></el-col>
         </el-row>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">会员</span>{{ detail.memberName || '—' }}</el-col>
@@ -179,7 +179,8 @@
 
         <div class="detail-section-title">时间</div>
         <el-row class="detail-row">
-          <el-col :span="12"><span class="lab">生效时间</span>{{ detail.effectiveAt || '—' }}</el-col>
+          <el-col :span="12"><span class="lab">购买时间</span>{{ detail.purchasedAt || '—' }}</el-col>
+          <el-col :span="12"><span class="lab">{{ Number(detail.activationPending) === 1 ? '预计生效' : '生效时间' }}</span>{{ detail.effectiveAt || '—' }}</el-col>
           <el-col :span="12"><span class="lab">到期时间</span>{{ detail.expireAt || '长期有效' }}</el-col>
         </el-row>
         <el-row class="detail-row" v-if="Number(detail.status) === 5">
@@ -210,6 +211,7 @@ export default {
         { type: "input", placeholder: "私教商品", prop: "productKeyword", width: 180 },
         { type: "select", placeholder: "所属门店", prop: "storeId", width: 180, options: [] },
         { type: "select", placeholder: "课程状态", prop: "status", width: 160, options: [
+          { value: 6, label: '待生效' },
           { value: 1, label: '生效中' },
           { value: 2, label: '已用完' },
           { value: 3, label: '已过期' },
@@ -241,9 +243,10 @@ export default {
         { label: "已用课时", prop: "usedLessons", width: 80 },
         { label: "冻结课时", prop: "frozenLessons", width: 90, type: "html", html: e => e.frozenLessons > 0 ? '<span style="color:#E6A23C">' + e.frozenLessons + '</span>' : String(e.frozenLessons) },
         { label: "剩余课时", prop: "remainingLessons", width: 90, type: "html", html: e => e.remainingLessons > 0 ? '<span style="color:#67C23A">' + e.remainingLessons + '</span>' : String(e.remainingLessons) },
-        { label: "生效时间", prop: "effectiveAt", width: 160, formatter: e => e.effectiveAt || '—' },
+        { label: "购买时间", prop: "purchasedAt", width: 160, formatter: e => e.purchasedAt || '—' },
+        { label: "生效时间（含预计）", prop: "effectiveAt", width: 160, formatter: e => e.effectiveAt || '—' },
         { label: "到期时间", prop: "expireAt", width: 160, formatter: e => e.expireAt || '长期' },
-        { label: "课程状态", prop: "status", width: 90, type: "html", html: e => this.statusTag(e.status) },
+        { label: "课程状态", prop: "status", width: 90, type: "html", html: e => this.statusTag(e.status, e.activationPending) },
         {
           label: "操作",
           type: "button",
@@ -272,8 +275,10 @@ export default {
   },
   methods: {
     // 课程状态:1生效中 / 2已用完 / 3已过期 / 4已退款 / 5请假中
-    statusTag(status) {
+    statusTag(status, activationPending) {
+      if (Number(activationPending) === 1) status = 6;
       var map = {
+        6: ['待生效', '#fdf6ec', '#E6A23C', '#faecd8'],
         1: ['生效中', '#f0f9eb', '#67C23A', '#e1f3d8'],
         2: ['已用完', '#f4f4f5', '#909399', '#e9e9eb'],
         3: ['已过期', '#fdf6ec', '#E6A23C', '#faecd8'],

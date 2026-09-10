@@ -331,6 +331,7 @@
                b.frozen_lessons AS frozenLessons,
                b.remaining_lessons AS remainingLessons,
                b.status,
+               (b.status = 1 AND b.effective_at &gt; NOW()) AS activationPending,
                DATE_FORMAT(b.effective_at, '%Y-%m-%d %H:%i:%s') AS effectiveAt,
                DATE_FORMAT(b.expire_at, '%Y-%m-%d %H:%i:%s') AS expireAt
         FROM pt_member_private_benefit b
