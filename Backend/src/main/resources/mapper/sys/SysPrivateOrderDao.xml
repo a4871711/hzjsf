@@ -212,8 +212,6 @@
                c.coach_name AS coachName,
                c.mobile
         FROM pt_coach c
-        INNER JOIN pt_coach_store_rel csr
-                ON csr.coach_id = c.id AND csr.store_id = #{storeId}
         WHERE c.deleted = 0 AND c.status = 1
           AND (#{keyword} IS NULL OR #{keyword} = ''
                OR CAST(c.id AS CHAR) LIKE concat('%', #{keyword}, '%')
@@ -269,12 +267,10 @@
         LIMIT 1
     </select>
 
-    <!-- 商品明确绑定且仅绑定一个可用教练时自动带入销售归属；未绑定或绑定多个均不自动猜。 -->
+    <!-- 商品明确配置且仅配置一个可用销售人时自动带入销售归属；未绑定或绑定多个均不自动猜。 -->
     <select id="querySingleCoachId" resultType="java.lang.Long">
         SELECT MIN(c.id)
         FROM pt_coach c
-        INNER JOIN pt_coach_store_rel csr
-                ON csr.coach_id = c.id AND csr.store_id = #{storeId}
         INNER JOIN pt_product_coach_rel pcr
                 ON pcr.coach_id = c.id AND pcr.product_id = #{productId}
         WHERE c.deleted = 0 AND c.status = 1
@@ -284,8 +280,6 @@
     <select id="countAvailableCoach" resultType="int">
         SELECT COUNT(*)
         FROM pt_coach c
-        INNER JOIN pt_coach_store_rel csr
-                ON csr.coach_id = c.id AND csr.store_id = #{storeId}
         WHERE c.id = #{coachId} AND c.deleted = 0 AND c.status = 1
           AND (NOT EXISTS (SELECT 1 FROM pt_product_coach_rel pcr
                            WHERE pcr.product_id = #{productId})

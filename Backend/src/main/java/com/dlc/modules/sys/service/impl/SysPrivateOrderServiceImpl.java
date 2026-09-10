@@ -108,7 +108,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         Long memberId = requiredLong(params.get("memberId"), "会员");
         Long productId = requiredLong(params.get("productId"), "私教商品");
         Long storeId = requiredLong(params.get("storeId"), "购买门店");
-        Long coachId = optionalLong(params.get("coachId"), "销售教练");
+        Long coachId = optionalLong(params.get("coachId"), "销售人");
         BigDecimal paidAmount = requiredAmount(params.get("paidAmount"));
         String remark = buildManualRemark(params.get("remark"));
 
@@ -129,7 +129,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         if (coachId == null) {
             coachId = sysPrivateOrderDao.querySingleCoachId(productId, storeId);
         } else if (sysPrivateOrderDao.countAvailableCoach(coachId, productId, storeId) == 0) {
-            throw new RRException("所选教练当前无法在该门店服务此商品");
+            throw new RRException("所选销售人不在商品可选范围内或已停用");
         }
 
         PtPrivateOrderEntity order = buildManualOrder(member, product, memberId, storeId,

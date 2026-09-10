@@ -81,7 +81,7 @@
               :value="item.id" />
           </el-select>
         </el-form-item>
-        <el-form-item label="销售教练">
+        <el-form-item label="销售人">
           <el-select
             v-model="createForm.coachId"
             filterable
@@ -90,7 +90,7 @@
             :disabled="!createForm.productId"
             :remote-method="searchCreateCoaches"
             :loading="coachLoading"
-            placeholder="选填；商品仅绑定一名可用教练时自动归属"
+            placeholder="选填；商品仅配置一名可用销售人时自动归属"
             style="width:420px"
             @visible-change="onCreateCoachVisible">
             <el-option
