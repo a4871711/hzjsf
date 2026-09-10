@@ -64,8 +64,8 @@ public class SysPrivateOrderController extends AbstractController {
 
         List<Map<String, Object>> list = sysPrivateOrderService.queryList(params);
         String[] titles = {"订单编号", "会员姓名", "手机号", "购买商品", "商品类型", "服务类型", "购买门店",
-                "营销活动", "支付方式", "原价", "优惠合计", "应付金额", "实付金额", "累计退款",
-                "课时(剩余/总)", "到期时间", "订单状态", "下单时间", "支付时间", "结清时间", "退款时间", "订单来源", "销售人", "备注"};
+                "营销活动", "支付方式", "原价", "优惠合计", "应付金额", "本次实付", "整单累计退款",
+                "课时(剩余/总)", "到期时间", "订单状态", "购买时间", "支付时间", "结清时间", "退款时间", "订单来源", "销售人", "备注", "是否分期", "支付单号"};
         String fileName = "私教购买记录_" + new SimpleDateFormat("yyyyMMddHHmmss").format(new Date()) + ".xlsx";
         XSSFWorkbook workbook = ExportExcel.getXSSFWorkbook("购买记录", titles, buildExportValues(list));
         writeWorkbook(response, fileName, workbook);
@@ -80,7 +80,7 @@ public class SysPrivateOrderController extends AbstractController {
     }
 
     static String[][] buildExportValues(List<Map<String, Object>> list) {
-        String[][] values = new String[list.size()][24];
+        String[][] values = new String[list.size()][26];
         for (int i = 0; i < list.size(); i++) {
             Map<String, Object> row = list.get(i);
             values[i][0] = valueOf(row.get("orderNo"));
@@ -95,19 +95,21 @@ public class SysPrivateOrderController extends AbstractController {
             values[i][9] = valueOf(row.get("originalAmount"));
             values[i][10] = valueOf(row.get("discountAmount"));
             values[i][11] = valueOf(row.get("payableAmount"));
-            values[i][12] = valueOf(row.get("paidAmount"));
+            values[i][12] = valueOf(row.get("recordPaidAmount"));
             values[i][13] = valueOf(row.get("refundAmount"));
             values[i][14] = lessonsText(row);
             values[i][15] = valueOf(row.get("expireAt"));
             values[i][16] = orderStatusText(row.get("orderStatus"));
-            values[i][17] = valueOf(row.get("createdAt"));
-            values[i][18] = valueOf(row.get("paidAt"));
+            values[i][17] = valueOf(row.get("recordPurchasedAt"));
+            values[i][18] = valueOf(row.get("recordPaidAt"));
             values[i][19] = valueOf(row.get("settledAt"));
             values[i][20] = valueOf(row.get("refundAt"));
             values[i][21] = valueOf(row.get("sourceName"));
             values[i][22] = valueOf(row.get("salesCoachName"));
             values[i][23] = valueOf(row.get("remark"));
-
+            Integer period = integerValue(row.get("installmentPeriod"));
+            values[i][24] = period == null ? "否" : "第" + period + "期";
+            values[i][25] = valueOf(row.get("paymentOrderNo"));
         }
         return values;
     }
@@ -156,7 +158,7 @@ public class SysPrivateOrderController extends AbstractController {
             return "储值";
         }
         if (Integer.valueOf(4).equals(code)) {
-            return "分期";
+            return "微信";
         }
         if (Integer.valueOf(9).equals(code)) {
             return "其他";

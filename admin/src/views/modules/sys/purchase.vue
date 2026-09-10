@@ -2,7 +2,7 @@
   <div>
     <div class="page-head">
       <h2 class="page-title">购买记录</h2>
-      <p class="page-sub">私教商品购买记录查看、后台手工新增、备注编辑、退款登记和客户端隐藏；购买记录不允许删除</p>
+      <p class="page-sub">分期付款逐期显示；备注、隐藏和退款登记作用于整张订单，购买记录不允许删除</p>
     </div>
     <el-row :gutter="16" class="stat-row">
       <el-col :xs="12" :sm="6" v-for="(card, idx) in statCards" :key="idx">
@@ -15,6 +15,7 @@
     </el-row>
     <r-search ref="search" :searchData="searchData" :searchForm="searchForm" :searchHandle="searchHandle" />
     <r-table
+      row-key="recordKey"
       :isSelection="false"
       :isHandle="false"
       :isPagination="true"
@@ -137,7 +138,18 @@
     <!-- 订单详情抽屉:双列字段 + 权益课时 + 券快照 -->
     <el-drawer title="订单详情" :visible.sync="detailVisible" size="640px" :append-to-body="true">
       <div class="detail-wrap" v-if="detail">
-        <div class="detail-section-title">订单信息</div>
+        <div v-if="paymentDetail">
+          <div class="detail-section-title">本次购买记录</div>
+          <el-row class="detail-row">
+            <el-col :span="12"><span class="lab">是否分期</span>{{ installmentText(paymentDetail.installmentPeriod) }}</el-col>
+            <el-col :span="12"><span class="lab">本次实付</span>{{ money(paymentDetail.recordPaidAmount) }}</el-col>
+          </el-row>
+          <el-row class="detail-row">
+            <el-col :span="24"><span class="lab">支付单号</span>{{ paymentDetail.paymentOrderNo || '—' }}</el-col>
+            <el-col :span="24"><span class="lab">支付时间</span>{{ paymentDetail.recordPaidAt || '—' }}</el-col>
+          </el-row>
+        </div>
+        <div class="detail-section-title">整单信息</div>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">订单编号</span>{{ detail.orderNo || '—' }}</el-col>
           <el-col :span="12"><span class="lab">订单状态</span><span v-html="orderStatusTag(detail.orderStatus)"></span></el-col>
@@ -306,15 +318,16 @@ export default {
         { label: "服务类型", prop: "serviceType", width: 90, formatter: e => this.serviceTypeText(e.serviceType) },
         { label: "购买门店", prop: "storeName" },
         { label: "会员类型", prop: "benefitVipCardId", width: 90, formatter: e => this.memberTypeText(e) },
+        { label: "是否分期", prop: "installmentPeriod", width: 100, formatter: e => this.installmentText(e.installmentPeriod) },
         { label: "支付方式", prop: "payMethod", width: 90, formatter: e => this.payMethodText(e.payMethod) },
-        { label: "实付金额", prop: "paidAmount", width: 100, formatter: e => this.money(e.paidAmount) },
-        { label: "退款金额", prop: "refundAmount", width: 100, type: "html", html: e => e.refundAmount > 0 ? '<span style="color:#F56C6C">' + this.money(e.refundAmount) + '</span>' : this.money(e.refundAmount) },
+        { label: "本次实付", prop: "recordPaidAmount", width: 100, formatter: e => this.money(e.recordPaidAmount) },
+        { label: "整单累计退款", prop: "refundAmount", width: 120, type: "html", html: e => e.refundAmount > 0 ? '<span style="color:#F56C6C">' + this.money(e.refundAmount) + '</span>' : this.money(e.refundAmount) },
         { label: "备注", prop: "remark", width: 180, formatter: e => e.remark || '—' },
         { label: "课时(剩余/总)", prop: "remainingLessons", width: 110, formatter: e => this.showBenefitLedger(e) ? (e.remainingLessons + '/' + e.totalLessons) : '—' },
         { label: "到期时间", prop: "expireAt", width: 160, formatter: e => this.showBenefitLedger(e) ? (e.expireAt || '长期') : '—' },
         { label: "订单状态", prop: "orderStatus", width: 90, type: "html", html: e => this.orderStatusTag(e.orderStatus) },
         { label: "客户端显示", prop: "clientHidden", width: 100, formatter: e => Number(e.clientHidden) === 1 ? "已隐藏" : "显示中" },
-        { label: "购买时间", prop: "createdAt", width: 160, formatter: e => e.createdAt || '—' },
+        { label: "购买时间", prop: "recordPurchasedAt", width: 160, formatter: e => e.recordPurchasedAt || '—' },
         {
           label: "操作",
           type: "button",
@@ -357,6 +370,7 @@ export default {
       ],
       pagination: { limit: 10, offset: 1, total: 1 },
       detailVisible: false,
+      paymentDetail: null,
       detail: null,
       refundVisible: false,
       refundRow: null,
@@ -396,10 +410,10 @@ export default {
         return '¥' + (isFinite(amount) ? amount : 0).toFixed(2);
       };
       return [
-        { label: '订单总数（筛选结果）', value: Number(stats.orderCount) || 0, unit: '单', color: '#409EFF' },
-        { label: '已支付订单', value: Number(stats.paidOrderCount) || 0, unit: '单', color: '#67C23A' },
+        { label: '购买记录数（筛选结果）', value: Number(stats.orderCount) || 0, unit: '单', color: '#409EFF' },
+        { label: '已支付记录', value: Number(stats.paidOrderCount) || 0, unit: '单', color: '#67C23A' },
         { label: '实付金额', value: money(stats.paidAmount), unit: '', color: '#E6A23C' },
-        { label: '退款金额', value: money(stats.refundAmount), unit: '', color: '#F56C6C' }
+        { label: '整单退款（去重）', value: money(stats.refundAmount), unit: '', color: '#F56C6C' }
       ];
     },
     // 退款登记只按真实收款控制上限，不因赠课或权益状态改变登记金额。
@@ -424,8 +438,11 @@ export default {
     validityText(days) {
       return (days == -1) ? '长期有效' : (days != null ? days + ' 天' : '—');
     },
+    installmentText(period) {
+      return Number(period) > 0 ? '第' + period + '期' : '否';
+    },
     payMethodText(m) {
-      var map = { 1: '微信', 2: '支付宝', 3: '储值', 4: '分期', 9: '其他' };
+      var map = { 1: '微信', 2: '支付宝', 3: '储值', 4: '微信', 9: '其他' };
       return map[m] || '—';
     },
     // 待支付和已取消订单尚无有效课时权益，列表不展示课时与到期时间。
@@ -691,6 +708,7 @@ export default {
       }
     },
     async openDetail(row) {
+      this.paymentDetail = row;
       this.detail = null;
       this.detailVisible = true;
       var res = await this.apis.privateOrder_info({ id: row.id });

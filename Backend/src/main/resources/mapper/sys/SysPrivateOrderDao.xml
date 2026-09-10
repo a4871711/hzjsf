@@ -13,7 +13,8 @@
             <!-- 购买记录只展示已进入支付流程的有效订单；待支付和已取消订单不参与列表、统计及导出。 -->
             AND o.order_status NOT IN (0, 3)
             <if test="orderNo != null and orderNo != ''">
-                AND o.order_no LIKE concat('%', #{orderNo}, '%')
+                AND (o.order_no LIKE concat('%', #{orderNo}, '%')
+                     OR ib.pay_order_no LIKE concat('%', #{orderNo}, '%'))
             </if>
             <if test="memberKeyword != null and memberKeyword != ''">
                 AND (o.member_name LIKE concat('%', #{memberKeyword}, '%')
@@ -30,10 +31,10 @@
             </if>
             <!-- 止日含当天(&lt;次日零点),避免只到 00:00:00 漏当天记录 -->
             <if test="startTime != null and startTime != ''">
-                AND o.created_at &gt;= #{startTime}
+                AND COALESCE(ib.paid_time, o.created_at) &gt;= #{startTime}
             </if>
             <if test="endTime != null and endTime != ''">
-                AND o.created_at &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+                AND COALESCE(ib.paid_time, o.created_at) &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
             </if>
             <!-- 门店数据权限:storeIds 为逗号分隔串,空则不过滤(超级管理员看全部) -->
             <if test="storeIds != null and storeIds != ''">
@@ -119,15 +120,31 @@
         DATE_FORMAT(o.created_at, '%Y-%m-%d %H:%i:%s')  AS createdAt
     </sql>
 
-    <select id="queryList" resultType="java.util.LinkedHashMap" parameterType="map">
-        SELECT <include refid="Columns"/>
+    <!-- 分期首付和后续已支付账单逐笔展示；未支付账单不生成购买记录。
+         普通订单仍为一条记录，底层订单 ID 保留给备注、隐藏和整单退款入口。 -->
+    <sql id="PaymentJoins">
         FROM pt_private_order o
+        LEFT JOIN pt_order_installment_plan ip ON ip.order_id = o.id AND o.pay_method = 4
+        LEFT JOIN pt_order_installment_bill ib ON ib.plan_id = ip.id AND ib.status = 1
+    </sql>
+
+    <select id="queryList" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT <include refid="Columns"/>,
+               CASE WHEN ib.id IS NULL THEN CONCAT('order-', o.id)
+                    ELSE CONCAT('bill-', ib.id) END AS recordKey,
+               ib.id AS installmentBillId,
+               CASE WHEN o.pay_method = 4 THEN COALESCE(ib.period_no, 1) ELSE NULL END AS installmentPeriod,
+               COALESCE(ib.pay_order_no, o.order_no) AS paymentOrderNo,
+               CASE WHEN ib.id IS NULL THEN o.paid_amount ELSE ib.paid_amount END AS recordPaidAmount,
+               DATE_FORMAT(COALESCE(ib.paid_time, o.created_at), '%Y-%m-%d %H:%i:%s') AS recordPurchasedAt,
+               DATE_FORMAT(COALESCE(ib.paid_time, o.paid_at), '%Y-%m-%d %H:%i:%s') AS recordPaidAt
+        <include refid="PaymentJoins"/>
         LEFT JOIN pt_coach sc ON sc.id = o.coach_id
         LEFT JOIN store_address s ON s.storeAddrId = o.store_id
         LEFT JOIN vip_benefit_card vc ON vc.vip_card_id = o.benefit_vip_card_id
         LEFT JOIN pt_member_private_benefit b ON b.order_id = o.id
         <include refid="Filter"/>
-        ORDER BY o.created_at DESC, o.id DESC
+        ORDER BY COALESCE(ib.paid_time, o.created_at) DESC, o.id DESC, ib.id DESC
         <if test="offset != null and limit != null">
             LIMIT #{offset}, #{limit}
         </if>
@@ -135,18 +152,27 @@
 
     <select id="queryTotal" resultType="int" parameterType="map">
         SELECT COUNT(1)
-        FROM pt_private_order o
+        <include refid="PaymentJoins"/>
         <include refid="Filter"/>
     </select>
 
+    <!-- 本期实付逐笔累加；整单退款按订单聚合一次，避免多期付款重复累计退款。 -->
     <select id="queryStats" resultType="java.util.LinkedHashMap" parameterType="map">
-        SELECT COUNT(1) AS orderCount,
-               IFNULL(SUM(CASE WHEN o.pay_status IN (1, 2, 3) THEN 1 ELSE 0 END), 0) AS paidOrderCount,
-               IFNULL(SUM(CASE WHEN o.pay_status IN (1, 2, 3)
-                               THEN IFNULL(o.paid_amount, 0) ELSE 0 END), 0) AS paidAmount,
-               IFNULL(SUM(IFNULL(o.refund_amount, 0)), 0) AS refundAmount
-        FROM pt_private_order o
-        <include refid="Filter"/>
+        SELECT IFNULL(SUM(t.recordCount), 0) AS orderCount,
+               IFNULL(SUM(t.paidCount), 0) AS paidOrderCount,
+               IFNULL(SUM(t.paidAmount), 0) AS paidAmount,
+               IFNULL(SUM(t.refundAmount), 0) AS refundAmount
+        FROM (
+            SELECT o.id, COUNT(*) AS recordCount,
+                   SUM(CASE WHEN o.pay_status IN (1, 2, 3) THEN 1 ELSE 0 END) AS paidCount,
+                   SUM(CASE WHEN o.pay_status IN (1, 2, 3)
+                       THEN CASE WHEN ib.id IS NULL THEN IFNULL(o.paid_amount, 0)
+                                 ELSE IFNULL(ib.paid_amount, 0) END ELSE 0 END) AS paidAmount,
+                   MAX(IFNULL(o.refund_amount, 0)) AS refundAmount
+            <include refid="PaymentJoins"/>
+            <include refid="Filter"/>
+            GROUP BY o.id
+        ) t
     </select>
 
     <!-- 详情:storeIds 过滤在 SQL 内收口,越权/不存在返回 null(controller 按 404 处理) -->
