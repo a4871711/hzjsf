@@ -267,23 +267,55 @@
         </if>
     </select>
 
-    <!-- 只改权益未来使用门店;预约表已有 store_id 不在本动作中修改,保留历史事实。 -->
+    <select id="lockStoreChangeableBenefitIds" resultType="long">
+        SELECT b.id
+        FROM pt_member_private_benefit b
+        INNER JOIN pt_private_order o ON o.id = b.order_id AND o.deleted = 0
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND b.status IN (1, 2, 3)
+          AND o.order_status != 4
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND b.store_id IN (${storeAddrIds})
+            AND o.store_id IN (${storeAddrIds})
+        </if>
+        ORDER BY o.id, b.id
+        FOR UPDATE
+    </select>
+
+    <select id="countStoreSyncedBenefits" resultType="int">
+        SELECT COUNT(*)
+        FROM pt_member_private_benefit b
+        INNER JOIN pt_private_order o ON o.id = b.order_id AND o.deleted = 0
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND b.store_id = #{targetStoreAddrId}
+          AND o.store_id = #{targetStoreAddrId}
+    </select>
+
+    <!-- 同步合同与购买记录的当前归属，预约表保留实际上课门店。 -->
     <update id="updateStoreBatch">
         UPDATE pt_member_private_benefit b
+        INNER JOIN pt_private_order o ON o.id = b.order_id AND o.deleted = 0
         INNER JOIN store_address target_sa
             ON target_sa.storeAddrId = #{targetStoreAddrId}
            AND target_sa.status = 1
         INNER JOIN store target_s
             ON target_s.storeId = target_sa.storeId
            AND target_s.status = 1
-        SET b.store_id = target_sa.storeAddrId
+        SET b.store_id = target_sa.storeAddrId,
+            o.store_id = target_sa.storeAddrId,
+            b.updated_at = NOW(),
+            o.updated_at = NOW()
         WHERE b.id IN
         <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
           AND b.status IN (1, 2, 3)
+          AND o.order_status != 4
         <if test="storeAddrIds != null and storeAddrIds != ''">
             AND b.store_id IN (${storeAddrIds})
+            AND o.store_id IN (${storeAddrIds})
             AND target_sa.storeAddrId IN (${storeAddrIds})
         </if>
     </update>

@@ -1,7 +1,7 @@
 <template>
   <div>
     <div class="page-head">
-      <h2 class="page-title">会员私教权益</h2>
+      <h2 class="page-title">私教合同</h2>
       <p class="page-sub">会员已购私教课时账本查看；支持后台批量调整课时、请假、有效期、归属门店和服务人</p>
     </div>
 
@@ -108,7 +108,7 @@
             <el-option v-for="item in storeOptions" :key="item.value" :label="item.label" :value="item.value" />
           </el-select>
         </el-form-item>
-        <div class="dialog-tip">只变更权益后续使用的门店，已有预约记录仍保留原上课门店。</div>
+        <div class="dialog-tip">同步变更合同和购买记录的门店，已有预约仍保留原上课门店。</div>
       </el-form>
       <span slot="footer">
         <el-button @click="storeDialog.show = false">取消</el-button>
@@ -406,7 +406,7 @@ export default {
         this.$message.warning('请选择目标门店');
         return;
       }
-      this.$confirm('确认将选中权益的未来归属门店变更为所选门店吗？', '批量变更门店', {
+      this.$confirm('确认同步变更所选合同及对应购买记录的门店吗？', '批量变更门店', {
         type: 'warning'
       }).then(async () => {
         try {

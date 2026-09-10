@@ -64,7 +64,15 @@ public interface SysMemberBenefitDao {
     int countStoreAddressInScope(@Param("storeAddrId") Long storeAddrId,
                                  @Param("storeAddrIds") String storeAddrIds);
 
-    /** 批量更新权益的未来归属门店。 */
+    /** 同时锁定合同权益和来源订单；两者原门店均须处于管理员权限范围。 */
+    List<Long> lockStoreChangeableBenefitIds(@Param("benefitIds") List<Long> benefitIds,
+                                             @Param("storeAddrIds") String storeAddrIds);
+
+    /** 检查所选合同及来源订单是否全部同步到目标门店。 */
+    int countStoreSyncedBenefits(@Param("benefitIds") List<Long> benefitIds,
+                                @Param("targetStoreAddrId") Long targetStoreAddrId);
+
+    /** 同步更新权益和对应购买记录的门店，历史预约门店不跟随变更。 */
     int updateStoreBatch(@Param("benefitIds") List<Long> benefitIds,
                          @Param("targetStoreAddrId") Long targetStoreAddrId,
                          @Param("storeAddrIds") String storeAddrIds);

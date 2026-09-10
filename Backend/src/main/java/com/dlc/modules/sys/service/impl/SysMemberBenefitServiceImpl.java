@@ -88,12 +88,15 @@ public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
                 || sysMemberBenefitDao.countStoreAddressInScope(targetStoreAddrId, storeAddrIds) != 1) {
             throw new RRException("目标门店不存在或不在门店权限范围内");
         }
-        if (sysMemberBenefitDao.countChangeableBenefits(normalizedIds, storeAddrIds) != normalizedIds.size()) {
-            throw new RRException("所选权益中存在不存在、已退款或不在门店权限范围内的记录，批量操作已取消");
+        // 合同与购买记录共用门店归属；同时锁定两表并校验旧门店权限，防止并发改派或越权移动订单。
+        List<Long> lockedIds = sysMemberBenefitDao.lockStoreChangeableBenefitIds(normalizedIds, storeAddrIds);
+        if (lockedIds == null || lockedIds.size() != normalizedIds.size()) {
+            throw new RRException("所选合同或来源订单不存在、已退款或不在门店权限范围内，批量操作已取消");
         }
-        int updatedRows = sysMemberBenefitDao.updateStoreBatch(normalizedIds, targetStoreAddrId, storeAddrIds);
-        if (updatedRows != normalizedIds.size()) {
-            throw new RRException("批量变更门店失败，未修改任何不完整数据");
+        sysMemberBenefitDao.updateStoreBatch(normalizedIds, targetStoreAddrId, storeAddrIds);
+        // 多表 UPDATE 返回两张表的影响行数，按最终关联状态校验，兼容重复选择同一门店。
+        if (sysMemberBenefitDao.countStoreSyncedBenefits(normalizedIds, targetStoreAddrId) != normalizedIds.size()) {
+            throw new RRException("合同和购买记录门店同步失败，已取消本次全部修改");
         }
     }
 

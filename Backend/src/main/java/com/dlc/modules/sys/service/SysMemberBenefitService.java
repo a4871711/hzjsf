@@ -31,7 +31,7 @@ public interface SysMemberBenefitService {
     /** 批量增加/减少总课时；减少仅能扣剩余课时，整批不完整时全部回滚。 */
     void batchAdjustTotalLessons(List<Long> benefitIds, String operation, Integer lessons, String storeAddrIds);
 
-    /** 批量变更权益未来使用门店,历史预约记录不跟随变更。 */
+    /** 批量同步合同权益和对应购买记录的门店，历史预约记录不跟随变更。 */
     void batchChangeStore(List<Long> benefitIds, Long targetStoreAddrId, String storeAddrIds);
 
     /** 批量变更权益所属服务人;不改订单销售归属和已生成预约的实际授课教练。 */
