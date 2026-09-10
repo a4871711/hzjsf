@@ -95,6 +95,11 @@ public class PtPrivateOrderEntity implements Serializable {
     private Date updatedAt;
     /** 是否删除:0否 1是 */
     private Integer deleted;
+    /** 客户端隐藏标记：只控制订单展示，不改变支付、权益与结算。 */
+    private Integer clientHidden;
+
+    public Integer getClientHidden() { return clientHidden; }
+    public void setClientHidden(Integer clientHidden) { this.clientHidden = clientHidden; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

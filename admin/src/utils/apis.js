@@ -1507,6 +1507,24 @@ export default {
 			data: $http.adornData({ ...data }, false, 'json')
 		});
 	},
+	// 私教购买记录-保存或清空备注
+	privateOrder_remark(data) {
+		return $http({
+			url: $http.adornUrl('/sys/privateOrder/remark'),
+			method: 'post',
+			contentType: 'json',
+			data: $http.adornData({ ...data }, false, 'json')
+		});
+	},
+	// 私教购买记录-控制客户端订单可见性
+	privateOrder_clientVisibility(data) {
+		return $http({
+			url: $http.adornUrl('/sys/privateOrder/clientVisibility'),
+			method: 'post',
+			contentType: 'json',
+			data: $http.adornData({ ...data }, false, 'json')
+		});
+	},
 	// 私教购买记录-永久删除订单及本地关联数据
 	privateOrder_delete(data) {
 		return $http({

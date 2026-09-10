@@ -42,9 +42,28 @@
         </where>
     </sql>
 
+    <!-- 当前订单及其赠课子单有任何核销、扣课、附赠消费或提成流水时都禁止删除。 -->
+    <sql id="DeleteBlocked">
+        EXISTS (
+            SELECT 1 FROM pt_private_order d
+            WHERE (d.id = o.id OR (d.source_order_id = o.id AND d.order_source = 1 AND d.deleted = 0))
+              AND (
+                EXISTS (SELECT 1 FROM pt_private_appointment a
+                        WHERE a.order_id = d.id AND a.appointment_status = 3)
+                OR EXISTS (SELECT 1 FROM pt_member_private_benefit pb
+                           WHERE pb.order_id = d.id AND pb.used_lessons &gt; 0)
+                OR EXISTS (SELECT 1 FROM pt_member_group_benefit gb
+                           WHERE gb.source_order_id = d.id AND gb.used_count &gt; 0)
+                OR EXISTS (SELECT 1 FROM coach_trade_detail ct WHERE ct.orderNo = d.order_no)
+              )
+        )
+    </sql>
+
     <sql id="Columns">
         o.id,
         o.order_no              AS orderNo,
+        o.client_hidden         AS clientHidden,
+        (<include refid="DeleteBlocked"/>) AS deleteBlocked,
         o.member_id             AS memberId,
         o.member_name           AS memberName,
         o.member_mobile         AS memberMobile,
@@ -73,6 +92,12 @@
         o.pay_status            AS payStatus,
         o.order_status          AS orderStatus,
         o.order_source          AS orderSource,
+        CASE WHEN o.order_source = 1 THEN '赠送'
+             WHEN o.pay_method = 9 THEN '后台创建'
+             WHEN o.pay_method IN (1, 4) THEN '微信支付'
+             ELSE '其他' END     AS sourceName,
+        o.coach_id              AS salesCoachId,
+        COALESCE(NULLIF(TRIM(sc.coach_name), ''), '系统') AS salesCoachName,
         o.source_order_id       AS sourceOrderId,
         o.source_benefit_id     AS sourceBenefitId,
         o.remark                AS remark,
@@ -97,6 +122,7 @@
     <select id="queryList" resultType="java.util.LinkedHashMap" parameterType="map">
         SELECT <include refid="Columns"/>
         FROM pt_private_order o
+        LEFT JOIN pt_coach sc ON sc.id = o.coach_id
         LEFT JOIN store_address s ON s.storeAddrId = o.store_id
         LEFT JOIN vip_benefit_card vc ON vc.vip_card_id = o.benefit_vip_card_id
         LEFT JOIN pt_member_private_benefit b ON b.order_id = o.id
@@ -127,6 +153,7 @@
     <select id="queryDetail" resultType="java.util.LinkedHashMap">
         SELECT <include refid="Columns"/>
         FROM pt_private_order o
+        LEFT JOIN pt_coach sc ON sc.id = o.coach_id
         LEFT JOIN store_address s ON s.storeAddrId = o.store_id
         LEFT JOIN vip_benefit_card vc ON vc.vip_card_id = o.benefit_vip_card_id
         LEFT JOIN pt_member_private_benefit b ON b.order_id = o.id
@@ -470,6 +497,38 @@
         UPDATE mk_flash_sale_activity
         SET sold_count = GREATEST(IFNULL(sold_count, 0) - 1, 0)
         WHERE id = #{activityId}
+    </update>
+
+    <select id="lockAppointments" resultType="long">
+        SELECT id FROM pt_private_appointment WHERE order_id = #{orderId} ORDER BY id FOR UPDATE
+    </select>
+    <select id="lockPrivateBenefits" resultType="long">
+        SELECT id FROM pt_member_private_benefit WHERE order_id = #{orderId} ORDER BY id FOR UPDATE
+    </select>
+    <select id="lockGroupBenefits" resultType="long">
+        SELECT id FROM pt_member_group_benefit WHERE source_order_id = #{orderId} ORDER BY id FOR UPDATE
+    </select>
+    <select id="countDeleteBlocked" resultType="int">
+        SELECT COUNT(*) FROM pt_private_order o
+        WHERE o.id = #{orderId} AND (<include refid="DeleteBlocked"/>)
+    </select>
+    <!-- 备注修改再次限定门店范围，不能借订单 ID 越权更新。 -->
+    <update id="updateRemark">
+        UPDATE pt_private_order
+        SET remark = #{remark}, updated_by = #{operatorId}, updated_at = NOW()
+        WHERE id = #{id} AND deleted = 0
+        <if test="storeIds != null and storeIds != ''">
+            AND store_id IN (${storeIds})
+        </if>
+    </update>
+
+    <update id="setClientHidden">
+        UPDATE pt_private_order
+        SET client_hidden = #{clientHidden}, updated_by = #{operatorId}, updated_at = NOW()
+        WHERE id = #{id} AND deleted = 0
+        <if test="storeIds != null and storeIds != ''">
+            AND store_id IN (${storeIds})
+        </if>
     </update>
 
     <delete id="deleteOrder">

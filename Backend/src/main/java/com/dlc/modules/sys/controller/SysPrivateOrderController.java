@@ -65,7 +65,7 @@ public class SysPrivateOrderController extends AbstractController {
         List<Map<String, Object>> list = sysPrivateOrderService.queryList(params);
         String[] titles = {"订单编号", "会员姓名", "手机号", "购买商品", "商品类型", "服务类型", "购买门店",
                 "营销活动", "支付方式", "原价", "优惠合计", "应付金额", "实付金额", "累计退款",
-                "课时(剩余/总)", "到期时间", "订单状态", "下单时间", "支付时间", "结清时间", "退款时间"};
+                "课时(剩余/总)", "到期时间", "订单状态", "下单时间", "支付时间", "结清时间", "退款时间", "订单来源", "销售人", "备注"};
         String fileName = "私教购买记录_" + new SimpleDateFormat("yyyyMMddHHmmss").format(new Date()) + ".xlsx";
         XSSFWorkbook workbook = ExportExcel.getXSSFWorkbook("购买记录", titles, buildExportValues(list));
         writeWorkbook(response, fileName, workbook);
@@ -80,7 +80,7 @@ public class SysPrivateOrderController extends AbstractController {
     }
 
     static String[][] buildExportValues(List<Map<String, Object>> list) {
-        String[][] values = new String[list.size()][21];
+        String[][] values = new String[list.size()][24];
         for (int i = 0; i < list.size(); i++) {
             Map<String, Object> row = list.get(i);
             values[i][0] = valueOf(row.get("orderNo"));
@@ -104,6 +104,10 @@ public class SysPrivateOrderController extends AbstractController {
             values[i][18] = valueOf(row.get("paidAt"));
             values[i][19] = valueOf(row.get("settledAt"));
             values[i][20] = valueOf(row.get("refundAt"));
+            values[i][21] = valueOf(row.get("sourceName"));
+            values[i][22] = valueOf(row.get("salesCoachName"));
+            values[i][23] = valueOf(row.get("remark"));
+
         }
         return values;
     }
@@ -250,20 +254,38 @@ public class SysPrivateOrderController extends AbstractController {
         return R.ok().put("orderNo", orderNo);
     }
 
-    /**
-     * 永久删除订单及可定位的本地关联数据。
-     * 前端必须回传人工输入的订单号，Service 在订单行锁内再次严格比对。
-     */
+    /** 复用订单删除管理权限，仅修改会员端可见性。 */
+    @RequestMapping("/clientVisibility")
+    @RequiresPermissions("sys:privateOrder:delete")
+    public R clientVisibility(@RequestBody Map<String, Object> params) {
+        Long orderId = parseLong(params.get("orderId"));
+        Object hidden = params.get("clientHidden");
+        String value = hidden == null ? "" : hidden.toString();
+        if (!"0".equals(value) && !"1".equals(value)) {
+            return R.error("显示状态只能为0或1");
+        }
+        sysPrivateOrderService.setClientHidden(orderId, Integer.valueOf(value), getUserId(),
+                ShiroUtils.getUserEntity().getStoreAddrIds());
+        return R.ok();
+    }
+
+    /** 购买记录作为业务凭证永久保留，旧客户端调用删除接口也统一拒绝。 */
     @RequestMapping("/delete")
     @RequiresPermissions("sys:privateOrder:delete")
     public R delete(@RequestBody Map<String, Object> params) {
-        Long orderId = parseLong(params.get("orderId"));
-        String confirmOrderNo = params.get("confirmOrderNo") == null
-                ? null : params.get("confirmOrderNo").toString();
-        if (orderId == null || confirmOrderNo == null || confirmOrderNo.trim().isEmpty()) {
-            return R.error("缺少参数:orderId/confirmOrderNo");
+        return R.error("购买记录不允许删除，请使用隐藏功能");
+    }
+
+    /** 保存或清空备注，沿用后台建单的写入权限。 */
+    @RequestMapping(value = "/remark", method = org.springframework.web.bind.annotation.RequestMethod.POST)
+    @RequiresPermissions("sys:privateOrder:save")
+    public R updateRemark(@RequestBody Map<String, Object> params) {
+        if (!params.containsKey("remark")) {
+            return R.error("缺少参数:remark");
         }
-        sysPrivateOrderService.deleteCascade(orderId, confirmOrderNo, getUserId(),
+        Long orderId = parseLong(params.get("orderId"));
+        String remark = params.get("remark") == null ? null : params.get("remark").toString();
+        sysPrivateOrderService.updateRemark(orderId, remark, getUserId(),
                 ShiroUtils.getUserEntity().getStoreAddrIds());
         return R.ok();
     }

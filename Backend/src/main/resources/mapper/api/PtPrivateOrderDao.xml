@@ -16,7 +16,7 @@
         pay_method, pay_status, order_status, order_source,
         source_order_id, source_benefit_id, gift_request_no, remark,
         paid_at, settled_at, cancel_at, refund_at,
-        created_by, created_at, updated_by, updated_at, deleted
+        created_by, created_at, updated_by, updated_at, deleted, client_hidden
     </sql>
 
     <select id="queryObject" resultType="com.dlc.modules.api.entity.PtPrivateOrderEntity" parameterType="long">
@@ -281,7 +281,7 @@
     <select id="queryMyOrders" resultType="com.dlc.modules.api.entity.PtPrivateOrderEntity">
         SELECT <include refid="Base_Column_List"/>
         FROM pt_private_order
-        WHERE member_id = #{userId} AND deleted = 0
+        WHERE member_id = #{userId} AND deleted = 0 AND client_hidden = 0
         <if test="orderStatus != null and orderStatus != ''">
             AND order_status = #{orderStatus}
         </if>
@@ -294,7 +294,7 @@
     <select id="countMyOrders" resultType="int">
         SELECT COUNT(*)
         FROM pt_private_order
-        WHERE member_id = #{userId} AND deleted = 0
+        WHERE member_id = #{userId} AND deleted = 0 AND client_hidden = 0
         <if test="orderStatus != null and orderStatus != ''">
             AND order_status = #{orderStatus}
         </if>

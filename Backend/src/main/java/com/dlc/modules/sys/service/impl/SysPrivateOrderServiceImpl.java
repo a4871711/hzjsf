@@ -173,8 +173,12 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
             throw new RRException("确认订单号不一致，已取消删除");
         }
 
-        // 来源订单的赠课子单先锁定并删除。父订单同时删除时不把课时归还到即将删除的父权益。
+        // 先锁定并检查整棵赠课关系，再执行删除，任一订单有消费或结算就保留全部数据。
         List<PtPrivateOrderEntity> giftOrders = sysPrivateOrderDao.queryGiftOrdersForDelete(orderId);
+        assertDeletable(order);
+        for (PtPrivateOrderEntity giftOrder : giftOrders) {
+            assertDeletable(giftOrder);
+        }
         for (PtPrivateOrderEntity giftOrder : giftOrders) {
             deleteOneOrder(giftOrder, false);
         }
@@ -264,6 +268,49 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         order.setCreatedBy(operatorId);
         order.setUpdatedBy(operatorId);
         return order;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateRemark(Long orderId, String remark, Long operatorId, String storeIds) {
+        if (orderId == null || orderId <= 0) {
+            throw new RRException("缺少订单ID");
+        }
+        String value = remark == null ? "" : remark.trim();
+        if (value.length() > 255) {
+            throw new RRException("备注不能超过255个字符");
+        }
+        // 锁住订单后校验门店权限，避免并发变更门店或删除订单绕过范围校验。
+        if (sysPrivateOrderDao.queryOrderForDelete(orderId, storeIds) == null) {
+            throw new RRException("订单不存在或不在当前门店权限范围内");
+        }
+        sysPrivateOrderDao.updateRemark(orderId, value.isEmpty() ? null : value, operatorId, storeIds);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void setClientHidden(Long orderId, Integer clientHidden, Long operatorId, String storeIds) {
+        if (orderId == null || operatorId == null
+                || (!Integer.valueOf(0).equals(clientHidden) && !Integer.valueOf(1).equals(clientHidden))) {
+            throw new RRException("订单及显示状态参数不正确");
+        }
+        // 行锁内先做门店权限校验；设置目标值而非翻转，重复点击保持幂等。
+        if (sysPrivateOrderDao.queryOrderForDelete(orderId, storeIds) == null) {
+            throw new RRException("订单不存在或不在当前门店权限范围内");
+        }
+        sysPrivateOrderDao.setClientHidden(orderId, clientHidden, operatorId, storeIds);
+        log.info("修改私教订单客户端显示 orderId={},clientHidden={},operatorId={}",
+                orderId, clientHidden, operatorId);
+    }
+
+    private void assertDeletable(PtPrivateOrderEntity order) {
+        // 核销先更新预约再更新权益，按相同顺序取锁，确保校验看见已完成的消费。
+        sysPrivateOrderDao.lockAppointments(order.getId());
+        sysPrivateOrderDao.lockPrivateBenefits(order.getId());
+        sysPrivateOrderDao.lockGroupBenefits(order.getId());
+        if (sysPrivateOrderDao.countDeleteBlocked(order.getId()) > 0) {
+            throw new RRException("订单或其赠课订单已产生消费或结算，不支持删除，请使用隐藏功能");
+        }
     }
 
     private void deleteOneOrder(PtPrivateOrderEntity order, boolean restoreGiftLessons) {

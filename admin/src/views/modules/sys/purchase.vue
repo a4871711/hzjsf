@@ -2,7 +2,7 @@
   <div>
     <div class="page-head">
       <h2 class="page-title">购买记录</h2>
-      <p class="page-sub">私教商品购买订单查看、后台手工新增、退款登记与关联数据删除</p>
+      <p class="page-sub">私教商品购买记录查看、后台手工新增、备注编辑、退款登记和客户端隐藏；购买记录不允许删除</p>
     </div>
     <el-row :gutter="16" class="stat-row">
       <el-col :xs="12" :sm="6" v-for="(card, idx) in statCards" :key="idx">
@@ -23,6 +23,15 @@
       :tablePage="pagination"
       :loading="tableLoading"
       @refresh="page()" />
+
+    <el-dialog title="编辑订单备注" :visible.sync="remarkVisible" width="500px" :append-to-body="true" :close-on-click-modal="false" :close-on-press-escape="!remarkLoading" :show-close="!remarkLoading">
+      <p>订单编号：{{ remarkRow && remarkRow.orderNo }}</p>
+      <el-input v-model="remarkValue" type="textarea" :rows="4" maxlength="255" :disabled="remarkLoading" placeholder="请输入备注，留空可清除原备注" />
+      <span slot="footer">
+        <el-button :disabled="remarkLoading" @click="remarkVisible = false">取消</el-button>
+        <el-button type="primary" :loading="remarkLoading" @click="saveRemark">保存</el-button>
+      </span>
+    </el-dialog>
 
     <!-- 后台手工建单：直接生成已结清订单，不发起第三方支付。 -->
     <el-dialog title="新增购买记录" :visible.sync="createVisible" width="620px" :append-to-body="true">
@@ -134,7 +143,8 @@
           <el-col :span="12"><span class="lab">订单状态</span><span v-html="orderStatusTag(detail.orderStatus)"></span></el-col>
         </el-row>
         <el-row class="detail-row">
-          <el-col :span="12"><span class="lab">订单来源</span>{{ sourceText(detail.orderSource) }}</el-col>
+          <el-col :span="12"><span class="lab">订单来源</span>{{ detail.sourceName || '—' }}</el-col>
+          <el-col :span="12"><span class="lab">销售人</span>{{ detail.salesCoachName || '系统' }}</el-col>
           <el-col :span="12"><span class="lab">备注</span>{{ detail.remark || '—' }}</el-col>
         </el-row>
         <el-row class="detail-row">
@@ -282,10 +292,16 @@ export default {
         paidAmount: 0,
         refundAmount: 0
       },
+      visibilityUpdatingId: null,
+      remarkVisible: false,
+      remarkLoading: false,
+      remarkRow: null,
+      remarkValue: '',
       tableCols: [
         { label: "订单编号", prop: "orderNo", width: 180 },
-        { label: "订单来源", prop: "orderSource", width: 90, formatter: e => this.sourceText(e.orderSource) },
+        { label: "订单来源", prop: "orderSource", width: 90, formatter: e => e.sourceName || '—' },
         { label: "会员", prop: "memberName", formatter: e => (e.memberName || '') + ' ' + (e.memberMobile || '') },
+        { label: "销售人", prop: "salesCoachName", width: 110, formatter: e => e.salesCoachName || '系统' },
         { label: "购买商品", prop: "productName" },
         { label: "服务类型", prop: "serviceType", width: 90, formatter: e => this.serviceTypeText(e.serviceType) },
         { label: "购买门店", prop: "storeName" },
@@ -297,13 +313,15 @@ export default {
         { label: "课时(剩余/总)", prop: "remainingLessons", width: 110, formatter: e => this.showBenefitLedger(e) ? (e.remainingLessons + '/' + e.totalLessons) : '—' },
         { label: "到期时间", prop: "expireAt", width: 160, formatter: e => this.showBenefitLedger(e) ? (e.expireAt || '长期') : '—' },
         { label: "订单状态", prop: "orderStatus", width: 90, type: "html", html: e => this.orderStatusTag(e.orderStatus) },
+        { label: "客户端显示", prop: "clientHidden", width: 100, formatter: e => Number(e.clientHidden) === 1 ? "已隐藏" : "显示中" },
         { label: "购买时间", prop: "createdAt", width: 160, formatter: e => e.createdAt || '—' },
         {
           label: "操作",
           type: "button",
-          width: 220,
+          width: 380,
           fixed: "right",
           btnList: [
+            { label: "编辑备注", type: "primary", size: "mini", isShow: () => this.checkBtn('sys:privateOrder:save'), handle: row => this.openRemark(row) },
             { label: "详情", type: "primary", size: "mini", handle: (row) => this.openDetail(row) },
             {
               label: "退款登记",
@@ -319,8 +337,20 @@ export default {
               type: "danger",
               size: "mini",
               isShow: () => this.checkBtn('sys:privateOrder:delete'),
-              disabled: (row) => this.deletingId === row.id,
+              disabled: () => true,
               handle: (row) => this.deleteOrder(row)
+            },
+            {
+              label: "隐藏", type: "warning", size: "mini",
+              isShow: (row) => this.checkBtn('sys:privateOrder:delete') && Number(row.clientHidden) !== 1,
+              disabled: (row) => this.visibilityUpdatingId === row.id,
+              handle: (row) => this.setClientVisibility(row, 1)
+            },
+            {
+              label: "恢复显示", type: "primary", size: "mini",
+              isShow: (row) => this.checkBtn('sys:privateOrder:delete') && Number(row.clientHidden) === 1,
+              disabled: (row) => this.visibilityUpdatingId === row.id,
+              handle: (row) => this.setClientVisibility(row, 0)
             },
           ]
         },
@@ -397,9 +427,6 @@ export default {
     payMethodText(m) {
       var map = { 1: '微信', 2: '支付宝', 3: '储值', 4: '分期', 9: '其他' };
       return map[m] || '—';
-    },
-    sourceText(source) {
-      return Number(source) === 1 ? '赠送' : '正常购买';
     },
     // 待支付和已取消订单尚无有效课时权益，列表不展示课时与到期时间。
     showBenefitLedger(order) {
@@ -642,6 +669,27 @@ export default {
         });
       });
     },
+    openRemark(row) {
+      this.remarkRow = row;
+      this.remarkValue = row.remark || '';
+      this.remarkVisible = true;
+    },
+    async saveRemark() {
+      if (this.remarkLoading || !this.remarkRow) return;
+      this.remarkLoading = true;
+      try {
+        var res = await this.apis.privateOrder_remark({ orderId: this.remarkRow.id, remark: this.remarkValue });
+        if (res && res.code === 0) {
+          this.$message.success('备注已保存');
+          this.remarkVisible = false;
+          await this.getData();
+        }
+      } catch (error) {
+        // 接口错误由公共拦截器提示，保留输入以便重试。
+      } finally {
+        this.remarkLoading = false;
+      }
+    },
     async openDetail(row) {
       this.detail = null;
       this.detailVisible = true;
@@ -653,31 +701,31 @@ export default {
       this.refundForm = { refundAmount: '', remark: '' };
       this.refundVisible = true;
     },
-    deleteOrder(row) {
-      var externalTip = Number(row.payMethod) === 9
-        ? ''
-        : ' 注意：该操作只删除本系统数据，不会向微信、支付宝等支付渠道发起退款。';
-      var message = '将永久删除订单、权益、预约、优惠券占用、分期、流水、提成、赠课等可定位的本地关联数据。' +
-        externalTip + ' 请输入完整订单号确认：' + row.orderNo;
-      this.$prompt(message, '永久删除购买记录', {
-        confirmButtonText: '确认永久删除',
-        cancelButtonText: '取消',
-        inputPlaceholder: '请输入完整订单号',
-        inputValidator: (value) => value === row.orderNo || '订单号不一致'
-      }).then(({ value }) => {
-        this.deletingId = row.id;
-        return this.apis.privateOrder_delete({ orderId: row.id, confirmOrderNo: value });
-      }).then((res) => {
+    async setClientVisibility(row, clientHidden) {
+      try {
+        await this.$confirm(clientHidden === 1
+          ? '隐藏后，会员端订单列表和订单详情不再显示该订单；后台记录、权益和账务保留。'
+          : '恢复后，会员可再次查看该订单。', clientHidden === 1 ? '隐藏订单' : '恢复显示', {
+          confirmButtonText: '确认', cancelButtonText: '取消'
+        });
+      } catch (action) {
+        return;
+      }
+      this.visibilityUpdatingId = row.id;
+      try {
+        var res = await this.apis.privateOrder_clientVisibility({ orderId: row.id, clientHidden });
         if (res && res.code === 0) {
-          this.$message.success('购买记录及本地关联数据已删除');
-          if (this.tableData.length === 1 && this.pagination.offset > 1) {
-            this.pagination.offset -= 1;
-          }
-          this.getData();
+          this.$message.success(clientHidden === 1 ? '已在客户端隐藏' : '已恢复显示');
+          await this.getData();
         }
-      }).catch(() => { /* 用户取消或接口失败均不在此重复提示 */ }).then(() => {
-        this.deletingId = null;
-      });
+      } catch (error) {
+        // 接口错误由公共拦截器展示，按钮状态在 finally 恢复。
+      } finally {
+        this.visibilityUpdatingId = null;
+      }
+    },
+    deleteOrder() {
+      this.$message.warning('购买记录不允许删除，请使用隐藏功能');
     },
     submitRefund() {
       var amountText = String(this.refundForm.refundAmount || '').trim();

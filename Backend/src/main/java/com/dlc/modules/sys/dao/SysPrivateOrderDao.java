@@ -64,6 +64,9 @@ public interface SysPrivateOrderDao {
 
     int saveManualOrder(PtPrivateOrderEntity entity);
 
+    int updateRemark(@Param("id") Long id, @Param("remark") String remark,
+                     @Param("operatorId") Long operatorId, @Param("storeIds") String storeIds);
+
     /** 锁内读取退款登记目标；门店越权与不存在统一返回 null。 */
     PtPrivateOrderEntity queryOrderForRefund(@Param("id") Long id,
                                              @Param("storeIds") String storeIds);
@@ -114,6 +117,16 @@ public interface SysPrivateOrderDao {
     int decreaseGroupBuySoldCount(@Param("activityId") Long activityId);
 
     int decreaseFlashSaleSoldCount(@Param("activityId") Long activityId);
+
+    /** 锁定核销和权益账本，删除检查与实际清理之间不允许并发消费。 */
+    List<Long> lockAppointments(@Param("orderId") Long orderId);
+    List<Long> lockPrivateBenefits(@Param("orderId") Long orderId);
+    List<Long> lockGroupBenefits(@Param("orderId") Long orderId);
+
+    int countDeleteBlocked(@Param("orderId") Long orderId);
+
+    int setClientHidden(@Param("id") Long id, @Param("clientHidden") Integer clientHidden,
+                        @Param("operatorId") Long operatorId, @Param("storeIds") String storeIds);
 
     int deleteOrder(@Param("id") Long id);
 }

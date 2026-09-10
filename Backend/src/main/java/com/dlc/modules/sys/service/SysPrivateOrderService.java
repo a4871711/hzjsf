@@ -40,8 +40,14 @@ public interface SysPrivateOrderService {
      */
     String createManual(Map<String, Object> params, Long operatorId, String storeIds);
 
+    /** 保存或清空订单备注，保留销售归属、权益和账务数据。 */
+    void updateRemark(Long orderId, String remark, Long operatorId, String storeIds);
+
+    /** 隐藏或恢复会员端订单展示，后台数据与权益保持不变。 */
+    void setClientHidden(Long orderId, Integer clientHidden, Long operatorId, String storeIds);
+
     /**
-     * 永久删除订单及其可定位的本地关联数据；confirmOrderNo 必须与锁内订单号完全一致。
+     * 仅允许删除未消费、未结算的订单，确认订单号必须完全一致。
      * 第三方支付平台的真实资金不会因本操作自动退款。
      */
     void deleteCascade(Long orderId, String confirmOrderNo, Long operatorId, String storeIds);

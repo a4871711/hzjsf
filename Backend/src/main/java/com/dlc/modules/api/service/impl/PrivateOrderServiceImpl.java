@@ -380,7 +380,8 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
     public Map<String, Object> detail(Long userId, String orderNo) {
         PtPrivateOrderEntity order = ptPrivateOrderDao.selectByOrderNo(orderNo);
         // 越权(非本人)按不存在处理,不向外暴露他人订单号是否存在
-        if (order == null || !order.getMemberId().equals(userId)) {
+        if (order == null || !order.getMemberId().equals(userId)
+                || Integer.valueOf(1).equals(order.getClientHidden())) {
             throw new RRException(CodeAndMsg.ERROR_PT_ORDER_NOT_EXIST);
         }
         Map<String, Object> result = new HashMap<String, Object>();
