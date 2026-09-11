@@ -24,7 +24,7 @@ public interface PrivateOrderService {
      * couponDiscountAmount/activityDiscountAmount/discountAmount 等明细
      */
     Map<String, Object> quote(UserInfoVo user, Long productId, Long storeId,
-                              Long memberCouponId, Integer marketingType, Long marketingActivityId);
+                              Long memberCouponId, Long legacyCouponId, Integer marketingType, Long marketingActivityId);
 
     /**
      * 下单(单事务):校验上架/门店/可见人群/限购/库存 → 金额重算(口径与 quote 同一方法)
@@ -35,7 +35,7 @@ public interface PrivateOrderService {
      * @return {orderNo, payableAmount, payParams} payParams 为小程序调起支付参数
      */
     Map<String, Object> create(UserInfoVo user, Long productId, Long storeId, Long coachId, Integer payMethod,
-                               Long memberCouponId, Integer marketingType, Long marketingActivityId,
+                               Long memberCouponId, Long legacyCouponId, Integer marketingType, Long marketingActivityId,
                                HttpServletRequest request);
 
     /** 本人待支付微信/分期订单重新获取支付参数，不重复建单、不重复占券 */

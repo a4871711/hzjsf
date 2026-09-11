@@ -29,7 +29,7 @@ public class PrivateOrderController extends BaseController {
      * 返回 原价/应付/券抵扣/活动优惠 明细;活动单不叠加券。
      */
     @RequestMapping("/quote")
-    public R quote(Long productId, Long storeId, Integer quantity, Long memberCouponId,
+    public R quote(Long productId, Long storeId, Integer quantity, Long memberCouponId, Long legacyCouponId,
                    Integer marketingType, Long marketingActivityId, HttpServletRequest request) {
         R check = checkOrderParams(productId, storeId, quantity);
         if (check != null) {
@@ -38,7 +38,7 @@ public class PrivateOrderController extends BaseController {
         // 登录 + 封禁校验(试算按会员身份取价口径预留)
         UserInfoVo user = getUserVo(request);
         return R.reOk(privateOrderService.quote(user, productId, storeId,
-                memberCouponId, marketingType, marketingActivityId));
+                memberCouponId, legacyCouponId, marketingType, marketingActivityId));
     }
 
     /**
@@ -46,7 +46,7 @@ public class PrivateOrderController extends BaseController {
      */
     @RequestMapping("/create")
     public R create(Long productId, Long storeId, Long coachId, Integer quantity, Integer payMethod,
-                    Long memberCouponId, Integer marketingType, Long marketingActivityId,
+                    Long memberCouponId, Long legacyCouponId, Integer marketingType, Long marketingActivityId,
                     HttpServletRequest request) {
         R check = checkOrderParams(productId, storeId, quantity);
         if (check != null) {
@@ -60,7 +60,7 @@ public class PrivateOrderController extends BaseController {
         }
         UserInfoVo user = getUserVo(request);
         return R.reOk(privateOrderService.create(user, productId, storeId, coachId, selectedPayMethod,
-                memberCouponId, marketingType, marketingActivityId, request));
+                memberCouponId, legacyCouponId, marketingType, marketingActivityId, request));
     }
 
     /** 待支付订单继续支付：复用原订单号和金额快照，不重复建单/占券 */

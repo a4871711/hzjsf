@@ -15,6 +15,7 @@
         <result property="limitUser"    column="limitUser"    />
         <result property="limitAll"    column="limitAll"    />
         <result property="sendCount"    column="sendCount"    />
+        <result property="privateProductIds" column="private_product_ids" />
         <result property="fitCardIds"    column="fitCardIds"    />
         <result property="goodsId"    column="goodsId"    />
         <result property="douyinSkuId"    column="douyin_sku_id"    />
@@ -22,7 +23,7 @@
     </resultMap>
 
     <sql id="selectSysCouponVo">
-        select sysCouponId, couponStatus, validity, couponPrice, createdDate, limitPrice, couponType, storeAddrIds, couponTitle, limitUser, limitAll, sendCount, fitCardIds, goodsId, douyin_sku_id, couponNew from sys_coupon
+        select sysCouponId, couponStatus, validity, couponPrice, createdDate, limitPrice, couponType, storeAddrIds, couponTitle, limitUser, limitAll, sendCount, fitCardIds, private_product_ids, goodsId, douyin_sku_id, couponNew from sys_coupon
     </sql>
 
     <select id="selectSysCouponList" parameterType="com.dlc.modules.sys.entity.SysCouponEntity" resultMap="SysCouponResult">
@@ -102,6 +103,7 @@
             <if test="limitAll != null">limitAll,</if>
             <if test="sendCount != null">sendCount,</if>
             <if test="fitCardIds != null">fitCardIds,</if>
+            <if test="privateProductIds != null">private_product_ids,</if>
             <if test="goodsId != null">goodsId,</if>
             <if test="douyinSkuId != null">douyin_sku_id,</if>
          </trim>
@@ -119,6 +121,7 @@
             <if test="limitAll != null">#{limitAll},</if>
             <if test="sendCount != null">#{sendCount},</if>
             <if test="fitCardIds != null">#{fitCardIds},</if>
+            <if test="privateProductIds != null">#{privateProductIds},</if>
             <if test="goodsId != null">#{goodsId},</if>
             <if test="douyinSkuId != null">#{douyinSkuId},</if>
          </trim>
@@ -140,6 +143,7 @@
             <if test="limitAll != null">limitAll = #{limitAll},</if>
             <if test="sendCount != null">sendCount = #{sendCount},</if>
             <if test="fitCardIds != null">fitCardIds = #{fitCardIds},</if>
+            <if test="privateProductIds != null">private_product_ids = #{privateProductIds},</if>
             <if test="goodsId != null">goodsId = #{goodsId},</if>
             <if test="douyinSkuId != null">douyin_sku_id = #{douyinSkuId},</if>
         </trim>

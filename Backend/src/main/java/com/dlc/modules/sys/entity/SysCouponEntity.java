@@ -54,6 +54,10 @@ public class SysCouponEntity implements Serializable {
 
     /** 限制健身卡id */
     private String fitCardIds;
+    /** 发券时保存适用体验课快照，空值不扩大旧券使用范围。 */
+    private String privateProductIds;
+    public String getPrivateProductIds() { return privateProductIds; }
+    public void setPrivateProductIds(String value) { this.privateProductIds = value; }
 
     /** 优惠券类型：（0：普通  1新人） */
     private Long couponNew;

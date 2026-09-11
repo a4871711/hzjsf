@@ -64,6 +64,9 @@ public class PtPrivateOrderEntity implements Serializable {
     private String marketingActivityName;
     /** 使用优惠券ID(mk_coupon 主数据) */
     private Long couponId;
+    private Long legacyCouponId;
+    public Long getLegacyCouponId() { return legacyCouponId; }
+    public void setLegacyCouponId(Long value) { legacyCouponId = value; }
     /** 会员优惠券ID(mk_member_coupon 领取记录) */
     private Long memberCouponId;
     /** 使用优惠券名称快照 */

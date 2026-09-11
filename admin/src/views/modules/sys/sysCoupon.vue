@@ -1,5 +1,6 @@
 <template>
   <div>
+    <el-alert title="可指定会员卡和体验课；两项都不选时沿用原会员卡范围。修改仅影响后续发券，已领券保持原规则。" type="info" :closable="false" show-icon style="margin-bottom: 16px" />
     <r-search ref="search" :searchData="searchData" :searchForm="searchForm" :searchHandle="searchHandle" />
     <r-table
       :isSelection="false"
@@ -138,6 +139,8 @@ export default {
 		  resetData: {
 			sysCouponId:'',
 			couponTitle:'',
+            fitCardIds: [],
+            privateProductIds: [],
 			goodsId:'',
 			douyinSkuId:'',
 			couponPrice: '',
@@ -149,6 +152,8 @@ export default {
 		  formData: {
 			sysCouponId:'',
 			couponTitle:'',
+            fitCardIds: [],
+            privateProductIds: [],
 			goodsId:'',
 			douyinSkuId:'',
 			couponPrice: '',
@@ -160,7 +165,9 @@ export default {
 		  },
 		  formCols: [
 			{ type: "input", label: "券名称", width: 350, prop: "couponTitle" },
-			{ type: "input", label: "美团团购ID", width: 350, prop: "goodsId" },
+			{ type: "select", label: "指定会员卡", width: 350, prop: "fitCardIds", multiple: true, options: [] },
+            { type: "select", label: "指定体验课", width: 350, prop: "privateProductIds", multiple: true, options: [] },
+            { type: "input", label: "美团团购ID", width: 350, prop: "goodsId" },
 			{ type: "input", label: "抖音团购ID", width: 350, prop: "douyinSkuId" },
 			{ type: "input", label: "优惠金额", width: 350, prop: "couponPrice" },	
 			{ type: "input", label: "使用门槛", width: 350, prop: "limitPrice" },	
@@ -250,9 +257,24 @@ export default {
   mounted() {
     this.getData();
 	this.getStoreList()
+    this.getScopeProducts()
 	this.getUserList(1, 30);
   },
   methods: {
+    async getScopeProducts() {
+      try {
+        const results = await Promise.all([
+          this.apis.fitcard_list({ page: 1, limit: 999 }),
+          this.apis.ptProduct_list({ page: 1, limit: 999 })
+        ]);
+        const cards = ((results[0].pages || results[0].page || {}).list) || [];
+        const products = ((results[1].page || {}).list) || [];
+        const cols = this.addOrUpdateFormData.formCols;
+        cols[this.labIndex(cols, '指定会员卡')].options = cards.map(c => ({ value: c.fitCardId, label: c.cardName }));
+        cols[this.labIndex(cols, '指定体验课')].options = products.filter(p => ['体验服务', '体验课'].indexOf(p.typeName) >= 0)
+          .map(p => ({ value: p.id, label: p.productName }));
+      } catch (e) { this.$message.error('商品范围加载失败，请刷新后重试'); }
+    },
     del(row) {
       this.$confirm('确定要删除吗?', '提示', {
         confirmButtonText: '确定',
@@ -318,6 +340,8 @@ export default {
       }, this.searchData));
       var list = res.page.list || [];
 	  list.map(res => {
+        res.fitCardIds = res.fitCardIds ? res.fitCardIds.split(',').map(Number) : []
+        res.privateProductIds = res.privateProductIds ? res.privateProductIds.split(',').map(Number) : []
 	  	res.storeAddrIds = res.storeAddrIds ? res.storeAddrIds.split(',') : []
 		res.storeAddrIds = res.storeAddrIds.map(rres => {
 			return rres * 1
@@ -350,6 +374,8 @@ export default {
     async submit() {
 	  let formData = Object.assign({}, this.formData)
 	  formData.storeAddrIds = formData.storeAddrIds.join(',')
+      formData.fitCardIds = (formData.fitCardIds || []).join(',')
+      formData.privateProductIds = (formData.privateProductIds || []).join(',')
       if (!formData.sysCouponId) {
         var res = await this.apis.sysCoupon_save(formData);
       } else {

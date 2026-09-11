@@ -17,6 +17,8 @@ import java.util.Map;
 
 @Service
 public class SysCouponServiceImpl implements SysCouponService {
+    @Autowired
+    private com.dlc.modules.api.service.LegacyCouponScopeService legacyCouponScopeService;
 
 	@Autowired
     private SysCouponDao sysCouponMapper;
@@ -69,6 +71,7 @@ public class SysCouponServiceImpl implements SysCouponService {
     @Override
     public int insertSysCoupon(SysCouponEntity sysCoupon)
     {
+        legacyCouponScopeService.validateScope(sysCoupon.getFitCardIds(), sysCoupon.getPrivateProductIds());
         return sysCouponMapper.insertSysCoupon(sysCoupon);
     }
 
@@ -81,6 +84,7 @@ public class SysCouponServiceImpl implements SysCouponService {
     @Override
     public int updateSysCoupon(SysCouponEntity sysCoupon)
     {
+        legacyCouponScopeService.validateScope(sysCoupon.getFitCardIds(), sysCoupon.getPrivateProductIds());
         return sysCouponMapper.updateSysCoupon(sysCoupon);
     }
 

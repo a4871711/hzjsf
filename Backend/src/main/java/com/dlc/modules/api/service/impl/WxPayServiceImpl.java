@@ -103,6 +103,8 @@ public class WxPayServiceImpl implements WxPayService {
     @Autowired
     private MkMemberCouponApiDao mkMemberCouponApiDao;
     @Autowired
+    private com.dlc.modules.api.service.LegacyCouponScopeService legacyCouponScopeService;
+    @Autowired
     private DeviceMapper deviceMapper;
     @Autowired
     private CardOrderService cardOrderService;
@@ -462,6 +464,7 @@ public class WxPayServiceImpl implements WxPayService {
         if (cardOrder == null || cardOrderMapper.cancelPendingOrder(cardOrder.getCardOrderId()) <= 0) {
             return;
         }
+        if (cardOrder.getCouponId() != null) legacyCouponScopeService.release(cardOrder.getOrderNo());
         if (cardOrder.getMemberCouponId() != null) {
             int released = mkMemberCouponApiDao.releaseForCardOrder(
                     cardOrder.getMemberCouponId(), cardOrder.getCardOrderId());

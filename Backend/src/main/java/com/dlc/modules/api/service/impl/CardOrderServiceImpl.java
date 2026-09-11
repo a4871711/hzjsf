@@ -43,6 +43,9 @@ public class CardOrderServiceImpl implements CardOrderService {
     static final int AUTO_PAY_SETTLEMENT_IDEMPOTENT = 2;
 
     @Autowired
+    private com.dlc.modules.api.service.LegacyCouponScopeService legacyCouponScopeService;
+
+    @Autowired
     private CardOrderMapper cardOrderMapper;
     @Autowired
     private UserInfoMapper userInfoMapper;
@@ -191,7 +194,9 @@ public class CardOrderServiceImpl implements CardOrderService {
             cardOrder.setRealPayment(paySum.subtract(discount));
         } else if ( params.get("couponId") != null && StringUtils.isNotBlank(params.get("couponId").toString()) ){
             cardOrder.setCouponId(Long.valueOf(params.get("couponId").toString()));
-            Coupon coupon = couponMapper.selectByCouponId(Long.valueOf(String.valueOf(params.get("couponId"))));
+            Coupon coupon = legacyCouponScopeService.validate(cardOrder.getCouponId(), user.getUserId(),
+                    Long.valueOf(String.valueOf(params.get("fitCardId"))), 2,
+                    Long.valueOf(String.valueOf(params.get("storeAddressId"))), paySum);
             if (coupon != null) {
                 if (paySum.compareTo(coupon.getCouponPrice()) == -1) {
                     //cardOrder.setPaySum(BigDecimal.ZERO);
@@ -252,6 +257,7 @@ public class CardOrderServiceImpl implements CardOrderService {
         int result = cardOrderMapper.insertSelective(cardOrder);
         log.info("插入card_order订单信息是否成功:" + result);
         if(result > 0){
+            if (cardOrder.getCouponId() != null) legacyCouponScopeService.occupy(cardOrder.getCouponId(), user.getUserId(), orderNo);
             // 订单主键落库后再占用券；占用失败抛错，由当前事务同时回滚订单，防止空订单占券。
             if (cardOrder.getMemberCouponId() != null) {
                 Long cardOrderId = cardOrder.getCardOrderId();
@@ -418,8 +424,13 @@ public class CardOrderServiceImpl implements CardOrderService {
         //扣除优惠券
         if (cardOrder.getCouponId() != null){
             Coupon coupon = couponMapper.selectByCouponId(cardOrder.getCouponId());
-            coupon.setCouponStatus(1);
-            couponMapper.updateByPrimaryKeySelective(coupon);
+            if (Integer.valueOf(3).equals(coupon.getCouponStatus())) {
+                legacyCouponScopeService.use(orderNo);
+            } else {
+                // 历史未采用占用机制的会员卡订单保留原核销行为。
+                coupon.setCouponStatus(1);
+                couponMapper.updateByPrimaryKeySelective(coupon);
+            }
         }
         if (cardOrder.getMemberCouponId() != null) {
             int used = mkMemberCouponApiDao.useForCardOrder(

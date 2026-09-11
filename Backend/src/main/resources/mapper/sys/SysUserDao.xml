@@ -418,6 +418,7 @@
         <if test="sysCouponId != null">
         	,sysCouponId
         </if>
+        <if test="privateProductIds != null">,private_product_ids</if>
         <if test="fitCardIds != null">
         	,fitCardIds
         </if>
@@ -448,6 +449,7 @@
         <if test="sysCouponId != null">
         	,#{sysCouponId}
         </if>
+        <if test="privateProductIds != null">,#{privateProductIds}</if>
         <if test="fitCardIds != null">
         	,#{fitCardIds}
         </if>

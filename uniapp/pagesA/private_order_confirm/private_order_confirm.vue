@@ -60,6 +60,11 @@
 				</view>
 			</picker>
 			<view class="price-row" v-else><text>优惠金额</text><text class="discount">- ¥{{ priceText(displayDiscountAmount) }}</text></view>
+            <picker v-if="isNormalPurchase && legacyCouponOptions.length > 1" :range="legacyCouponOptions" range-key="label"
+                :value="legacyCouponIndex" :disabled="pricingBusy || submitting" @change="onLegacyCouponChange">
+                <view class="price-row clickable"><text>优惠券</text><text class="muted">{{ legacyCouponOptions[legacyCouponIndex].label }} ›</text></view>
+            </picker>
+            <view class="price-row" v-if="Number(quote.couponDiscountAmount) > 0"><text>优惠券抵扣</text><text class="discount">- ¥{{ priceText(quote.couponDiscountAmount) }}</text></view>
 			<view class="price-row total no-border"><text>应付金额</text><text>¥{{ priceText(payableAmount) }}</text></view>
 		</view>
 
@@ -120,6 +125,7 @@
 <script>
 	import {
 		getPrivateProductDetail,
+        getUsableLegacyPrivateCoupons,
 		getPrivateProductStores,
 		getProductSalespeople,
 		quotePrivateOrder,
@@ -131,6 +137,12 @@
 		data() {
 			return {
 				productId: '',
+                legacyCouponId: '',
+                legacyCouponOptions: [{ couponId: '', label: '不使用优惠券' }],
+                legacyCouponIndex: 0,
+                pricingBusy: false,
+                pricingFailed: false,
+                pricingVersion: 0,
 				preferredStoreId: '',
 				marketingType: 0,
 				marketingActivityId: '',
@@ -205,7 +217,7 @@
 					: this.payableAmount;
 			},
 			canSubmit() {
-				return !!this.selectedStore && this.contractAccepted;
+				return !!this.selectedStore && this.contractAccepted && !this.pricingBusy && !this.pricingFailed;
 			}
 		},
 		onLoad(options) {
@@ -219,7 +231,9 @@
 			if (!this.waitingForBenefitReturn) return;
 			this.waitingForBenefitReturn = false;
 			if (!this.loaded || !this.selectedStore) return;
-			// 权益购买成功回来后，重新让后端判定权益价。
+			// 权益购买成功回来后，重置券并重新按权益价筛选。
+            this.legacyCouponId = '';
+            this.legacyCouponIndex = 0;
 			uni.showLoading({ title: '更新权益价' });
 			this.refreshPricing().then(() => {
 				uni.hideLoading();
@@ -282,15 +296,48 @@
 					marketingType: this.marketingType
 				};
 				if (this.marketingActivityId) params.marketingActivityId = this.marketingActivityId;
+				if (this.legacyCouponId) params.legacyCouponId = this.legacyCouponId;
 				return params;
 			},
-			refreshPricing() {
-				return quotePrivateOrder(this.baseOrderParams()).then((res) => {
-					this.quote = res.data || {};
-					if (this.payMethod === 4 && !this.installmentAvailable) this.payMethod = 1;
-				});
-			},
+            async refreshPricing() {
+                const version = ++this.pricingVersion;
+                this.pricingBusy = true;
+                this.pricingFailed = false;
+                try {
+                    const res = await quotePrivateOrder(this.baseOrderParams());
+                    if (version !== this.pricingVersion) return;
+                    const quote = res.data || {};
+                    const coupons = this.isNormalPurchase ? await getUsableLegacyPrivateCoupons({
+                        productId: this.productId, storeId: this.selectedStore.storeId, amount: quote.originalAmount
+                    }) : { data: [] };
+                    if (version !== this.pricingVersion) return;
+                    this.legacyCouponOptions = [{ couponId: '', label: '不使用优惠券' }].concat((coupons.data || []).map(c => ({
+                        couponId: c.couponId, label: c.couponTitle + '（减 ¥' + this.priceText(c.discountAmount) + '）'
+                    })));
+                    this.legacyCouponIndex = Math.max(0, this.legacyCouponOptions.findIndex(c => String(c.couponId) === String(this.legacyCouponId)));
+                    this.quote = quote;
+                    if (this.payMethod === 4 && !this.installmentAvailable) this.payMethod = 1;
+                } catch (err) {
+                    if (version === this.pricingVersion) this.pricingFailed = true;
+                    throw err;
+                } finally {
+                    if (version === this.pricingVersion) this.pricingBusy = false;
+                }
+            },
+            onLegacyCouponChange(e) {
+                const oldId = this.legacyCouponId;
+                const oldIndex = this.legacyCouponIndex;
+                this.legacyCouponIndex = Number(e.detail.value || 0);
+                this.legacyCouponId = this.legacyCouponOptions[this.legacyCouponIndex].couponId;
+                this.refreshPricing().catch(err => {
+                    this.legacyCouponId = oldId; this.legacyCouponIndex = oldIndex;
+                    this.config.Toast((err && err.message) || '优惠券试算失败');
+                });
+            },
 			onStoreChange(e) {
+                if (this.submitting || this.pricingBusy) return;
+                this.legacyCouponId = '';
+                this.legacyCouponIndex = 0;
 				this.storeIndex = Number(e.detail.value || 0);
 				this.benefitOptionIndex = 0;
 				this.quote = {};
@@ -339,7 +386,8 @@
 				});
 			},
 			submitOrder() {
-				if (this.submitting) return;
+				if (this.submitting || this.pricingBusy) return;
+                if (this.pricingFailed) { this.config.Toast('金额加载失败，请重新进入页面'); return; }
 				if (!this.contractAccepted) {
 					this.config.Toast('请先阅读并同意私教课程购买合同');
 					return;

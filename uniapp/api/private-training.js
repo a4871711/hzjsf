@@ -228,3 +228,8 @@ export function bookPrivateForMember(params = {}) {
 export function confirmPrivateAppointment(params = {}) {
 	return post('/privateAppointment/confirmByCoach', params, true);
 }
+
+// 旧券明确指定的私教体验课使用入口。
+export function getUsableLegacyPrivateCoupons(params = {}) {
+	return post('/coupon/usableForPrivateOrder', params, true);
+}

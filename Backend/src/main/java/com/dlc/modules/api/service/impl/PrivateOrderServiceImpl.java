@@ -69,6 +69,9 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
     private Logger log = LoggerFactory.getLogger(getClass());
 
     @Autowired
+    private com.dlc.modules.api.service.LegacyCouponScopeService legacyCouponScopeService;
+
+    @Autowired
     private PtPrivateOrderDao ptPrivateOrderDao;
     @Autowired
     private PtOrderInstallmentPlanDao installmentPlanDao;
@@ -101,8 +104,8 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
 
     @Override
     public Map<String, Object> quote(UserInfoVo user, Long productId, Long storeId,
-                                     Long memberCouponId, Integer marketingType, Long marketingActivityId) {
-        PriceResult priced = checkAndPrice(user, productId, storeId, memberCouponId, marketingType, marketingActivityId);
+                                     Long memberCouponId, Long legacyCouponId, Integer marketingType, Long marketingActivityId) {
+        PriceResult priced = checkAndPrice(user, productId, storeId, memberCouponId, legacyCouponId, marketingType, marketingActivityId);
         Map<String, Object> result = priced.toMap();
         // 只有普通购买可以先购买 VIP 权益再享受权益价；活动价不与权益价叠加。
         result.put("benefitPriceOptions", priced.marketingType == MARKETING_NONE
@@ -114,14 +117,14 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
 
     @Override
     public Map<String, Object> create(UserInfoVo user, Long productId, Long storeId, Long coachId, Integer payMethod,
-                                      Long memberCouponId, Integer marketingType, Long marketingActivityId,
+                                      Long memberCouponId, Long legacyCouponId, Integer marketingType, Long marketingActivityId,
                                       HttpServletRequest request) {
         int selectedPayMethod = payMethod == null ? 1 : payMethod;
         if (selectedPayMethod != 1 && selectedPayMethod != 4) {
             throw new RRException("不支持的支付方式");
         }
         // 1. 校验 + 金额重算(与 quote 完全同一口径,不信前端金额)
-        PriceResult priced = checkAndPrice(user, productId, storeId, memberCouponId, marketingType, marketingActivityId);
+        PriceResult priced = checkAndPrice(user, productId, storeId, memberCouponId, legacyCouponId, marketingType, marketingActivityId);
         if (priced.payableAmount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new RRException("应付金额异常,无法发起支付");
         }
@@ -142,6 +145,9 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
             ptPrivateOrderDao.save(order);
         }
 
+        if (priced.legacyCouponId != null) {
+            legacyCouponScopeService.occupy(priced.legacyCouponId, user.getUserId(), order.getOrderNo());
+        }
         // 3. 用券:占用 CAS(0未使用→3使用中)防同券并发下两单,失败整单回滚;再写券明细(order_id 唯一键=一单一券)
         if (priced.memberCoupon != null) {
             int rows = ptPrivateOrderCouponRelDao.occupyMemberCoupon(memberCouponId, user.getUserId(), order.getId());
@@ -325,6 +331,7 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         if (ptPrivateOrderDao.cancelTimeoutOrder(order.getId()) == 0) {
             throw new RRException("订单状态已变更，请刷新后重试");
         }
+        if (order.getLegacyCouponId() != null) legacyCouponScopeService.release(order.getOrderNo());
         if (order.getMemberCouponId() != null) {
             // 券释放自带 used_order_id 条件，只会释放本单占用的券。
             ptPrivateOrderCouponRelDao.releaseMemberCoupon(order.getMemberCouponId(), order.getId());
@@ -473,6 +480,7 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
 
         // 券核销:占用态 3使用中→1已使用+used_time,条件 CAS 校验占用单=本单;
         // 命中0行=占用已被超时取消任务(第16步)释放等竞态,记日志不阻断收款主流程
+        if (order.getLegacyCouponId() != null) legacyCouponScopeService.use(order.getOrderNo());
         if (order.getMemberCouponId() != null) {
             int used = ptPrivateOrderCouponRelDao.useMemberCoupon(order.getMemberCouponId(), order.getId());
             if (used == 0) {
@@ -638,10 +646,11 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
      * 任一校验不过抛 RRException(交易域 CodeAndMsg),quote/create 行为一致。
      */
     private PriceResult checkAndPrice(UserInfoVo user, Long productId, Long storeId,
-                                      Long memberCouponId, Integer marketingType, Long marketingActivityId) {
+                                      Long memberCouponId, Long legacyCouponId, Integer marketingType, Long marketingActivityId) {
         if (user == null || productId == null || storeId == null) {
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
         }
+        if (memberCouponId != null && legacyCouponId != null) throw new RRException("同一订单只能使用一张优惠券");
         int mkType = marketingType == null ? MARKETING_NONE : marketingType;
         if (mkType != MARKETING_NONE && mkType != MARKETING_GROUP_BUY && mkType != MARKETING_FLASH_SALE) {
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
@@ -696,10 +705,17 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
 
         if (mkType != MARKETING_NONE) {
             // 活动单不叠加优惠券(需求7.2/详细文档§5.4),传券直接拒绝
-            if (memberCouponId != null) {
+            if (memberCouponId != null || legacyCouponId != null) {
                 throw new RRException(CodeAndMsg.ERROR_COUPON_INVALID);
             }
             payable = applyActivity(priced, user, productId, mkType, marketingActivityId);
+        } else if (legacyCouponId != null) {
+            com.dlc.modules.api.entity.Coupon legacy = legacyCouponScopeService.validate(
+                    legacyCouponId, user.getUserId(), productId, 1, storeId, priced.originalAmount);
+            priced.legacyCouponId = legacyCouponId;
+            priced.legacyCouponName = legacy.getCouponTitle();
+            priced.couponDiscountAmount = scale(legacy.getCouponPrice().min(payable));
+            payable = payable.subtract(priced.couponDiscountAmount);
         } else if (memberCouponId != null) {
             // 普通单用券:券属本人/未使用/未过期在 SQL 内收口(占用 CAS 在 create 再兜一道)
             Map<String, Object> coupon = ptPrivateOrderCouponRelDao.selectMemberCoupon(memberCouponId, user.getUserId());
@@ -845,6 +861,8 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
             order.setMemberCouponId(((Number) priced.memberCoupon.get("id")).longValue());
             order.setCouponName((String) priced.memberCoupon.get("couponName"));
         }
+        order.setLegacyCouponId(priced.legacyCouponId);
+        if (priced.legacyCouponId != null) order.setCouponName(priced.legacyCouponName);
         order.setCouponDiscountAmount(priced.couponDiscountAmount);
         order.setPayMethod(payMethod);
         order.setPayStatus(0);
@@ -991,6 +1009,8 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         BigDecimal benefitPrice;
         BigDecimal benefitDiscountAmount;
         BigDecimal payableAmount;
+        Long legacyCouponId;
+        String legacyCouponName;
         BigDecimal couponDiscountAmount;
         BigDecimal activityDiscountAmount;
         int marketingType;

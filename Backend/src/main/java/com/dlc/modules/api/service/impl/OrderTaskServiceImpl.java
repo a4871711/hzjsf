@@ -26,6 +26,9 @@ public class OrderTaskServiceImpl implements OrderTaskService{
     private Logger log =  LoggerFactory.getLogger(getClass());
 
     @Autowired
+    private com.dlc.modules.api.service.LegacyCouponScopeService legacyCouponScopeService;
+
+    @Autowired
     private CardOrderMapper cardOrderMapper;
     @Autowired
     private PrivateClassOrderMapper privateClassOrderMapper;
@@ -52,8 +55,9 @@ public class OrderTaskServiceImpl implements OrderTaskService{
         for (CardOrder co : cardOrderList){
             if (co.getCreatedDate().getTime() < updateTime){
                 // 条件取消与支付回调竞争：只有仍为待付款的订单才取消并释放其营销券。
-                if (cardOrderMapper.cancelPendingOrder(co.getCardOrderId()) > 0
-                        && co.getMemberCouponId() != null) {
+                if (cardOrderMapper.cancelPendingOrder(co.getCardOrderId()) > 0) {
+                    if (co.getCouponId() != null) legacyCouponScopeService.release(co.getOrderNo());
+                    if (co.getMemberCouponId() == null) continue;
                     int released = mkMemberCouponApiDao.releaseForCardOrder(
                             co.getMemberCouponId(), co.getCardOrderId());
                     if (released == 0) {
@@ -147,6 +151,7 @@ public class OrderTaskServiceImpl implements OrderTaskService{
                 // 0行=扫描后已被支付/取消,券占用归属已变,跳过
                 continue;
             }
+            if (order.getLegacyCouponId() != null) legacyCouponScopeService.release(order.getOrderNo());
             log.info("====私教订单超时取消,订单号:" + order.getOrderNo() + "=========");
             if (order.getMemberCouponId() != null) {
                 int released = ptPrivateOrderCouponRelDao.releaseMemberCoupon(

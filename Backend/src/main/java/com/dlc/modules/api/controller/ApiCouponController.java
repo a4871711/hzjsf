@@ -47,6 +47,9 @@ public class ApiCouponController extends BaseController {
     private static final String MEITUAN_API_BASE = "http://qsg.wuminginfo.com/api/meituan/";
 
     @Autowired
+    private com.dlc.modules.api.service.LegacyCouponScopeService legacyCouponScopeService;
+
+    @Autowired
     private CouponService couponService;
     @Autowired
     private SysCouponService sysCouponService;
@@ -60,6 +63,11 @@ public class ApiCouponController extends BaseController {
     private SysStoreAddressService sysStoreAddressService;
     @Autowired
     private SysIncomePayDetailService sysIncomePayDetailService;
+
+    @RequestMapping("/usableForPrivateOrder")
+    public R usableForPrivateOrder(Long productId, Long storeId, BigDecimal amount, HttpServletRequest request) {
+        return R.reOk(legacyCouponScopeService.usableForPrivate(getUserId(request), productId, storeId, amount));
+    }
 
     private static final String NEW_USER_COUPON_FAIL_MSG = "该客户非新人，发放失败";
     private static final String NEW_USER_COUPON_DUPLICATE_MSG = "非常抱歉，此团购券仅限新人使用，不支持核销，需平台直接购买！谢谢！";
@@ -277,6 +285,7 @@ public class ApiCouponController extends BaseController {
 	        	updateMap.put("goodsId", sysCoupon.getGoodsId());
 	        }
 	        updateMap.put("fitCardIds", sysCoupon.getFitCardIds());
+        updateMap.put("privateProductIds", sysCoupon.getPrivateProductIds());
 	        updateMap.put("operateStoreId", 0);
 	        updateMap.put("operateStore", null);
 	        updateMap.put("userId", userId);

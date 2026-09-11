@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.api.dao.LegacyCouponScopeDao">
+    <select id="find" resultType="com.dlc.modules.api.entity.Coupon">
+        SELECT *, private_product_ids AS privateProductIds FROM coupon WHERE couponId = #{id}
+    </select>
+    <select id="available" resultType="com.dlc.modules.api.entity.Coupon">
+        SELECT *, private_product_ids AS privateProductIds FROM coupon
+        WHERE userId = #{userId} AND couponStatus = 0 AND validityTime &gt; NOW()
+    </select>
+    <select id="countProduct" resultType="int">
+        <choose>
+            <when test="bizType == 1">
+                SELECT COUNT(*) FROM pt_product p JOIN pt_product_type t ON p.product_type_id=t.id
+                WHERE p.id=#{id} AND p.deleted=0 AND t.deleted=0 AND t.type_name IN ('体验服务','体验课')
+            </when>
+            <otherwise>SELECT COUNT(*) FROM fit_card WHERE fitCardId=#{id}</otherwise>
+        </choose>
+    </select>
+    <!-- 0未使用→3占用：会员卡和体验课共用同一张券的条件更新，订单事务失败会回滚。 -->
+    <update id="occupy">
+        UPDATE coupon SET couponStatus=3, reserved_order_no=#{orderNo}
+        WHERE couponId=#{id} AND userId=#{userId} AND couponStatus=0 AND validityTime &gt; NOW()
+    </update>
+    <update id="release">
+        UPDATE coupon SET couponStatus=0, reserved_order_no=NULL
+        WHERE reserved_order_no=#{orderNo} AND couponStatus=3
+    </update>
+    <update id="use">
+        UPDATE coupon SET couponStatus=1 WHERE reserved_order_no=#{orderNo} AND couponStatus=3
+    </update>
+</mapper>

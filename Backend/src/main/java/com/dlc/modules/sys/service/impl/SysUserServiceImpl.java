@@ -318,6 +318,7 @@ public class SysUserServiceImpl implements SysUserService {
         updateMap.put("storeAddrIds", sysCoupon.getStoreAddrIds());
         updateMap.put("sysCouponId", sysCouponId);
         updateMap.put("fitCardIds", sysCoupon.getFitCardIds());
+        updateMap.put("privateProductIds", sysCoupon.getPrivateProductIds());
         updateMap.put("couponNew", sysCoupon.getCouponNew());
         if(ShiroUtils.getUserEntity().getType().equals(1) ){
             Long storeId = ShiroUtils.getUserEntity().getStoreId();

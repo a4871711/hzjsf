@@ -206,7 +206,7 @@
                 AND (limitPrice = 0 or limitPrice <![CDATA[<=]]> #{paySum})
             </if>
             <if test="fitCardId!=null and fitCardId != ''">
-                AND (fitCardIds is null or fitCardIds = '' or find_in_set(#{fitCardId}, fitCardIds))
+                AND ((COALESCE(fitCardIds,'') = '' AND COALESCE(private_product_ids,'') = '') OR find_in_set(#{fitCardId}, fitCardIds))
             </if>
             <if test="couponTypeList != null and couponTypeList.size() > 0">
                 AND couponType in
