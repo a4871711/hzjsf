@@ -2,7 +2,7 @@
 	<view class="appointment-page">
 		<view class="top-link" @click="goComments">我的教练评价 ›</view>
 		<scroll-view class="tabs" scroll-x>
-			<view class="tab" :class="{ active: activeStatus === item.value }" v-for="item in tabs" :key="String(item.value)"
+			<view class="tab" :class="{ active: activeStatus === item.value }" v-for="item in tabs" :key="item.label"
 				@click="changeStatus(item.value)">{{ item.label }}</view>
 		</scroll-view>
 
@@ -12,13 +12,14 @@
 					<view class="name">{{ item.productName || '私教课程' }}</view>
 					<text class="status" :class="item.statusClassName">{{ item.statusLabel }}</text>
 				</view>
+				<view class="confirm-tip" v-if="Number(item.appointmentStatus) === 5">请联系教练确认，确保约课成功。开课前未确认将自动取消。</view>
 				<view class="datetime">{{ item.appointmentDate }} {{ item.startTime }}-{{ item.endTime }}</view>
 				<view class="row"><text>教练</text><text>{{ item.coachName || '--' }}</text></view>
 				<view class="row"><text>上课门店</text><text>{{ item.storeName || '--' }}</text></view>
 				<view class="row"><text>预约编号</text><text>{{ item.appointmentNo }}</text></view>
 				<view class="row" v-if="item.cancelReason"><text>取消原因</text><text>{{ item.cancelReason }}</text></view>
-				<view class="foot" v-if="Number(item.appointmentStatus) === 1 || Number(item.appointmentStatus) === 3">
-					<view class="btn ghost" v-if="Number(item.appointmentStatus) === 1" @click="confirmCancel(item)">取消预约</view>
+				<view class="foot" v-if="(Number(item.appointmentStatus) === 1 || Number(item.appointmentStatus) === 5) || Number(item.appointmentStatus) === 3">
+					<view class="btn ghost" v-if="(Number(item.appointmentStatus) === 1 || Number(item.appointmentStatus) === 5)" @click="confirmCancel(item)">取消预约</view>
 					<view class="btn primary" v-if="Number(item.appointmentStatus) === 3 && !isReviewed(item.id)" @click="goComment(item)">评价教练</view>
 					<view class="reviewed" v-if="Number(item.appointmentStatus) === 3 && isReviewed(item.id)">已评价</view>
 				</view>
@@ -45,6 +46,7 @@
 			return {
 				tabs: [
 					{ label: '全部', value: '' },
+					{ label: '待确认', value: 5 },
 					{ label: '已预约', value: 1 },
 					{ label: '已完成', value: 3 },
 					{ label: '已取消', value: 2 },
@@ -152,10 +154,10 @@
 				uni.navigateTo({ url: '/pagesA/private_benefit/private_benefit' });
 			},
 			statusText(status) {
-				return ({ 1: '已预约', 2: '已取消', 3: '已完成', 4: '已爽约' })[Number(status)] || '未知';
+				return ({ 5: '待教练确认', 1: '已预约', 2: '已取消', 3: '已完成', 4: '已爽约' })[Number(status)] || '未知';
 			},
 			statusClass(status) {
-				if (Number(status) === 1) return 'is-booked';
+				if (Number(status) === 1 || Number(status) === 5) return 'is-booked';
 				if (Number(status) === 3) return 'is-done';
 				return 'is-gray';
 			}
@@ -164,6 +166,7 @@
 </script>
 
 <style lang="scss" scoped>
+    .confirm-tip { margin-top: 18rpx; padding: 16rpx; background: #fff4e8; color: #c97415; border-radius: 12rpx; font-size: 24rpx; line-height: 1.6; }
 	page { background: #F4F4F4; }
 	.appointment-page { min-height: 100vh; padding-bottom: 30rpx; background: #F4F4F4; }
 	.top-link { padding: 22rpx 30rpx 0; color: #E15B00; background: #FFF; text-align: right; font-size: 23rpx; }

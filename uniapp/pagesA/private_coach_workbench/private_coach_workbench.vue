@@ -29,6 +29,17 @@
 			</view>
 		</view>
 
+        <view class="pending-section" v-if="isCoach && pendingAppointments.length">
+            <view class="section-head">待确认预约 · {{ pendingAppointments.length }}</view>
+            <view class="pending-card" v-for="item in pendingAppointments" :key="item.id">
+                <view class="pending-title">{{ item.memberName || '会员' }} · {{ item.productName || '私教课程' }}</view>
+                <view class="pending-meta">{{ item.appointmentDate }} {{ item.startTime }}—{{ item.endTime }}</view>
+                <view class="pending-meta">{{ item.storeName || '--' }}</view>
+                <view class="pending-action" @click="confirmAppointment(item)">{{ confirmingId === item.id ? '确认中…' : '确认预约' }}</view>
+            </view>
+            <view class="pending-tip">请在开课前确认；未确认将自动取消，已确认的在下课后自动销课。</view>
+        </view>
+
 		<view class="course-section" v-if="isCoach">
 			<view class="section-head">
 				<text>今日课程 · {{ todayLabel }}</text>
@@ -68,7 +79,7 @@
 
 <script>
 	import CoachTabbar from '@/components/coach-tabbar/coach-tabbar.vue'
-	import { getPrivateCoachWorkbench } from '@/api/private-training.js'
+	import { getPrivateCoachWorkbench, confirmPrivateAppointment } from '@/api/private-training.js'
 
 	export default {
 		components: { CoachTabbar },
@@ -83,7 +94,9 @@
 					pendingLessons: 0,
 					expectedLessonFee: 0
 				},
-				todayAppointments: []
+				todayAppointments: [],
+                pendingAppointments: [],
+                confirmingId: null
 			}
 		},
 		computed: {
@@ -117,6 +130,7 @@
 					const data = res.data || {};
 					this.isCoach = !!data.isCoach;
 					this.coach = data.coach || null;
+                    this.pendingAppointments = data.pendingAppointments || [];
 					this.stats = Object.assign({
 						monthFinishedLessons: 0,
 						pendingLessons: 0,
@@ -130,6 +144,7 @@
 					this.isCoach = false;
 					this.coach = null;
 					this.todayAppointments = [];
+                    this.pendingAppointments = [];
 					this.config.Toast((e && e.message) || '教练首页加载失败');
 				}).then(() => {
 					this.loaded = true;
@@ -137,11 +152,30 @@
 					done && done();
 				});
 			},
+            confirmAppointment(item) {
+                if (this.confirmingId) return;
+                uni.showModal({
+                    title: '确认预约',
+                    content: '确认能按时授课？确认后，课程结束将自动销课。',
+                    success: async (res) => {
+                        if (!res.confirm || this.confirmingId) return;
+                        this.confirmingId = item.id;
+                        try {
+                            await confirmPrivateAppointment({ appointmentId: item.id });
+                            this.config.Toast('预约已确认');
+                            this.loadWorkbench();
+                        } catch (e) {
+                            this.config.Toast((e && e.message) || '确认失败');
+                            this.loadWorkbench();
+                        } finally { this.confirmingId = null; }
+                    }
+                });
+            },
 			statusText(status) {
-				return ({ 1: '已预约', 2: '已取消', 3: '已完成', 4: '爽约' })[Number(status)] || '未知';
+				return ({ 5: '待确认', 1: '已预约', 2: '已取消', 3: '已完成', 4: '爽约' })[Number(status)] || '未知';
 			},
 			statusClass(status) {
-				if (Number(status) === 1) return 'is-booked';
+				if (Number(status) === 1 || Number(status) === 5) return 'is-booked';
 				if (Number(status) === 3) return 'is-done';
 				if (Number(status) === 4) return 'is-warning';
 				return 'is-gray';
@@ -161,6 +195,11 @@
 </script>
 
 <style lang="scss" scoped>
+    .pending-section { margin: 30rpx 28rpx; }
+    .pending-card { padding: 24rpx; margin-bottom: 16rpx; border-radius: 20rpx; background: #fff; }
+    .pending-title { font-weight: bold; font-size: 28rpx; color: #222; }
+    .pending-meta, .pending-tip { font-size: 23rpx; color: #888; margin-top: 12rpx; line-height: 1.6; }
+    .pending-action { margin: 18rpx 0 0 auto; padding: 14rpx; width: 170rpx; text-align: center; background: #ff571a; color: #fff; border-radius: 30rpx; font-size: 24rpx; }
 	page { background: #F4F4F4; }
 	.workbench-page { min-height: 100vh; padding-bottom: calc(120rpx + constant(safe-area-inset-bottom)); padding-bottom: calc(120rpx + env(safe-area-inset-bottom)); background: #F4F4F6; box-sizing: border-box; }
 	.coach-header { position: relative; display: flex; align-items: center; min-height: 155rpx; padding: 34rpx 34rpx 64rpx; color: #FFF; background: linear-gradient(120deg, #FF5617, #FF803D); }

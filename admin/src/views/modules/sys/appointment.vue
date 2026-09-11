@@ -2,7 +2,7 @@
   <div>
     <div class="page-head">
       <h2 class="page-title">预约记录</h2>
-      <p class="page-sub">私教预约查看、完成核销、取消与教练代约课</p>
+      <p class="page-sub">新预约由教练确认，下课后自动销课；未确认的到开课时间自动取消。旧预约保留人工核销。</p>
     </div>
 
     <!-- 顶部统计卡:取 list 返回的 stat -->
@@ -239,6 +239,7 @@ export default {
         { type: "input", placeholder: "教练姓名", prop: "coachName", width: 160 },
         { type: "select", placeholder: "上课门店", prop: "storeId", width: 180, options: [] },
         { type: "select", placeholder: "预约状态", prop: "appointmentStatus", width: 160, options: [
+          { value: 5, label: '待教练确认' },
           { value: 1, label: '已预约' },
           { value: 3, label: '已完成' },
           { value: 2, label: '已取消' },
@@ -286,7 +287,7 @@ export default {
               type: "success",
               size: "mini",
               isShow: () => this.checkBtn('sys:privateAppointment:finish'),
-              disabled: (row) => row.appointmentStatus != 1,
+              disabled: (row) => row.appointmentStatus != 1 || Number(row.autoProcess) === 1,
               handle: (row) => this.finish(row)
             },
             {
@@ -294,7 +295,7 @@ export default {
               type: "danger",
               size: "mini",
               isShow: () => this.checkBtn('sys:privateAppointment:cancel'),
-              disabled: (row) => row.appointmentStatus != 1,
+              disabled: (row) => ![1, 5].includes(Number(row.appointmentStatus)),
               handle: (row) => this.openCancel(row)
             },
           ]
@@ -333,6 +334,7 @@ export default {
     // 预约状态:1已预约蓝 / 3已完成绿 / 2已取消灰 / 4爽约红
     statusTag(status) {
       var map = {
+        5: ['待教练确认', '#fdf6ec', '#E6A23C', '#faecd8'],
         1: ['已预约', '#ecf5ff', '#409EFF', '#d9ecff'],
         3: ['已完成', '#f0f9eb', '#67C23A', '#e1f3d8'],
         2: ['已取消', '#f4f4f5', '#909399', '#e9e9eb'],

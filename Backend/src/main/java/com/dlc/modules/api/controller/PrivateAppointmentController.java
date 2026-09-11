@@ -78,6 +78,34 @@ public class PrivateAppointmentController extends BaseController {
                 date.trim(), startTime.trim(), endTime.trim()));
     }
 
+    /** 手机端代约入口均从登录账号识别服务教练。 */
+    @RequestMapping("/coachCoaches")
+    public R coachCoaches(Long benefitId, HttpServletRequest request) {
+        return R.reOk(privateAppointmentService.coachBookingCoaches(getUserVo(request).getUserId(), benefitId));
+    }
+
+    @RequestMapping("/coachStores")
+    public R coachStores(Long benefitId, Long coachId, HttpServletRequest request) {
+        return R.reOk(privateAppointmentService.coachBookingStores(getUserVo(request).getUserId(), benefitId, coachId));
+    }
+
+    @RequestMapping("/coachSlots")
+    public R coachSlots(Long benefitId, Long coachId, Long storeId, String date, HttpServletRequest request) {
+        if (storeId == null || isBlank(date)) return R.reError("缺少参数 storeId/date");
+        return R.reOk(privateAppointmentService.coachBookingSlots(
+                getUserVo(request).getUserId(), benefitId, coachId, storeId, date.trim()));
+    }
+
+    @RequestMapping("/bookForMember")
+    public R bookForMember(Long benefitId, Long coachId, Long storeId, String date,
+                           String startTime, String endTime, HttpServletRequest request) {
+        if (storeId == null || isBlank(date) || isBlank(startTime) || isBlank(endTime)) {
+            return R.reError("缺少参数 storeId/date/startTime/endTime");
+        }
+        return R.reOk(privateAppointmentService.bookForMember(getUserVo(request).getUserId(),
+                benefitId, coachId, storeId, date.trim(), startTime.trim(), endTime.trim()));
+    }
+
     /** 取消预约:仅本人、仅已预约状态;距开课不足无责取消窗口直接拒绝(ERROR_CANCEL_WINDOW) */
     @RequestMapping("/cancel")
     public R cancel(String appointmentNo, String cancelReason, HttpServletRequest request) {
@@ -105,6 +133,13 @@ public class PrivateAppointmentController extends BaseController {
     public R coachWorkbench(HttpServletRequest request) {
         Long userId = getUserId(request);
         return R.reOk(privateAppointmentService.coachWorkbench(userId));
+    }
+
+    /** 仅实际授课教练可确认，必须在开课前。 */
+    @RequestMapping("/confirmByCoach")
+    public R confirmByCoach(Long appointmentId, HttpServletRequest request) {
+        privateAppointmentService.confirmByCoach(getUserVo(request).getUserId(), appointmentId);
+        return R.reOk();
     }
 
     private boolean isBlank(String s) {

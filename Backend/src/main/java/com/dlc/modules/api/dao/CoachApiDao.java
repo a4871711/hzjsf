@@ -82,6 +82,19 @@ public interface CoachApiDao {
                           @Param("status") String status,
                           @Param("memberId") Long memberId);
 
+    /** 校验会员当前是否仍由该教练服务。 */
+    int countCoachMemberOwnership(@Param("coachId") Long coachId,
+                                  @Param("memberId") Long memberId);
+
+    /** 保存或覆盖当前教练对会员的专属称呼。 */
+    int saveCoachMemberAlias(@Param("coachId") Long coachId,
+                             @Param("memberId") Long memberId,
+                             @Param("aliasName") String aliasName);
+
+    /** 清除当前教练对会员的专属称呼。 */
+    int clearCoachMemberAlias(@Param("coachId") Long coachId,
+                              @Param("memberId") Long memberId);
+
     /** 批量查询本页会员在当前教练名下的全部权益，避免逐会员查询。 */
     List<Map<String, Object>> queryCoachMemberBenefits(@Param("coachId") Long coachId,
                                                         @Param("memberIds") List<Long> memberIds);

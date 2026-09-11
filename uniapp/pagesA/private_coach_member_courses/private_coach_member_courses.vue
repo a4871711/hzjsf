@@ -3,9 +3,18 @@
 		<view class="member-card" v-if="member">
 			<image :src="member.headImgUrl || '/static/image/my_img.png'" mode="aspectFill" />
 			<view class="member-main">
-				<view class="member-name">{{ member.memberName || '未命名会员' }}</view>
+				<view class="member-name-line">
+					<view class="member-name">{{ member.memberOriginalName || '未命名会员' }}</view>
+				</view>
 				<view class="member-meta">ID {{ member.memberId }}<text v-if="member.memberMobile"> · {{ member.memberMobile }}</text></view>
 			</view>
+			<view class="member-alias" @click.stop="editAlias">
+					<view class="alias-heading">
+						<text class="alias-label">备注名</text>
+						<text class="edit-alias">编辑</text>
+					</view>
+					<text class="alias-value">{{ member.memberAlias || '未设置' }}</text>
+				</view>
 		</view>
 
 		<view class="summary-card" v-if="member">
@@ -16,7 +25,7 @@
 		</view>
 
 		<view class="section-title" v-if="member">课程权益（{{ benefits.length }}）</view>
-		<view class="benefit-card" v-for="benefit in benefits" :key="benefit.benefitId">
+		<view class="benefit-card" v-for="benefit in benefits" :key="benefit.benefitId" @click="bookForMember(benefit)">
 			<view class="benefit-head">
 				<text class="product-name">{{ benefit.productName || '私教课程' }}</text>
 				<text class="benefit-status" :class="'status-' + benefitStatusClass(benefit)">
@@ -32,6 +41,7 @@
 				<view><text>{{ Number(benefit.usedLessons || 0) }}</text><text>已使用</text></view>
 			</view>
 			<view class="benefit-no">权益编号 {{ benefit.benefitNo || '-' }}</view>
+			<view class="booking-action" v-if="canBook(benefit)">帮会员约课 ›</view>
 		</view>
 
 		<view class="empty" v-if="loaded && !member">未找到该会员，或该会员已不属于当前教练</view>
@@ -41,7 +51,7 @@
 </template>
 
 <script>
-	import { getPrivateCoachMembers } from '@/api/private-training.js'
+	import { getPrivateCoachMembers, updatePrivateCoachMemberAlias } from '@/api/private-training.js'
 
 	export default {
 		data() {
@@ -50,7 +60,8 @@
 				member: null,
 				benefits: [],
 				loading: false,
-				loaded: false
+				loaded: false,
+				aliasSaving: false
 			}
 		},
 		onLoad(options) {
@@ -61,10 +72,30 @@
 			}
 			this.loadMemberCourses();
 		},
+		onShow() {
+			if (this.loaded) this.loadMemberCourses();
+		},
 		onPullDownRefresh() {
 			this.loadMemberCourses(() => uni.stopPullDownRefresh());
 		},
 		methods: {
+            canBook(benefit) {
+                return Number(benefit.status) === 1 && !this.isExpired(benefit.expireAt)
+                    && Number(benefit.remainingLessons) > 0;
+            },
+            bookForMember(benefit) {
+                if (!this.canBook(benefit)) {
+                    this.config.Toast('该权益当前不可预约');
+                    return;
+                }
+                const params = {
+                    coachBooking: '1', benefitId: benefit.benefitId, productId: benefit.productId,
+                    storeId: benefit.storeId || '', productName: benefit.productName || '私教课程',
+                    memberName: this.member.memberOriginalName || '会员'
+                };
+                const query = Object.keys(params).map(key => key + '=' + encodeURIComponent(params[key])).join('&');
+                uni.navigateTo({ url: '/pagesA/private_booking/private_booking?' + query });
+            },
 			loadMemberCourses(done) {
 				if (!this.memberId || this.loading) {
 					done && done();
@@ -84,6 +115,29 @@
 					this.loaded = true;
 					this.loading = false;
 					done && done();
+				});
+			},
+			editAlias() {
+				if (!this.member || this.aliasSaving) return;
+				uni.showModal({
+					title: '设置备注名',
+					editable: true,
+					content: this.member.memberAlias || '',
+					placeholderText: '留空可清除备注名',
+					confirmText: '保存',
+					cancelText: '取消',
+					success: (res) => {
+						if (!res.confirm) return;
+						const aliasName = String(res.content || '').trim();
+						this.aliasSaving = true;
+						updatePrivateCoachMemberAlias({ memberId: this.member.memberId, aliasName }).then(() => {
+							this.$set(this.member, 'memberAlias', aliasName);
+							this.$set(this.member, 'memberName', aliasName || this.member.memberOriginalName || '未命名会员');
+							uni.showToast({ title: aliasName ? '备注名已保存' : '已清除备注名', icon: 'none' });
+						}).catch(e => {
+							this.config.Toast((e && e.message) || '备注名保存失败');
+						}).then(() => { this.aliasSaving = false; });
+					}
 				});
 			},
 			benefitStatusText(item) {
@@ -114,13 +168,20 @@
 </script>
 
 <style lang="scss" scoped>
+ .booking-action { margin-top: 22rpx; padding-top: 20rpx; border-top: 1rpx solid #F0F0F0; color: #FF5B18; text-align: right; font-size: 26rpx; font-weight: 600; }
 	page { background: #F4F4F6; }
 	.courses-page { min-height: 100vh; padding: 24rpx; background: #F4F4F6; box-sizing: border-box; }
 	.member-card { display: flex; padding: 28rpx; align-items: center; background: #FFF; border-radius: 22rpx; }
 	.member-card image { width: 92rpx; height: 92rpx; flex: 0 0 auto; border-radius: 50%; }
 	.member-main { min-width: 0; margin-left: 22rpx; flex: 1; }
+	.member-name-line { display: flex; align-items: center; }
 	.member-name { color: #24252A; font-size: 31rpx; font-weight: 900; }
-	.member-meta { margin-top: 10rpx; color: #96979D; font-size: 22rpx; }
+	.member-alias { flex: 0 0 174rpx; min-width: 0; margin-left: 20rpx; padding: 14rpx 16rpx; box-sizing: border-box; background: #FFF6F0; border: 1rpx solid #FFE8D9; border-radius: 16rpx; }
+	.alias-heading { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; }
+	.alias-label { color: #AD8A76; font-size: 18rpx; }
+	.alias-value { display: block; margin-top: 8rpx; color: #583E30; font-size: 27rpx; font-weight: 700; line-height: 1.4; word-break: break-all; }
+	.edit-alias { color: #F36A2C; font-size: 18rpx; white-space: nowrap; }
+	.member-meta { overflow-wrap: anywhere; margin-top: 10rpx; color: #96979D; font-size: 22rpx; }
 	.summary-card { display: flex; margin-top: 20rpx; padding: 23rpx 8rpx; background: #FFF; border-radius: 20rpx; }
 	.summary-card view { display: flex; min-width: 0; flex: 1; flex-direction: column; align-items: center; }
 	.summary-card text:first-child { color: #24252A; font-size: 30rpx; font-weight: 900; }

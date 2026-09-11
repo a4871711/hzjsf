@@ -208,6 +208,7 @@
     <bean id="papAutoPayTask" class="com.dlc.modules.api.schedule.AutoPayTask"></bean>
     <bean id="vipTransferTimeoutTask" class="com.dlc.modules.api.schedule.VipTransferTimeoutTask"></bean>
     <bean id="ptBenefitExpireTask" class="com.dlc.modules.api.schedule.PtBenefitExpireTask"></bean>
+    <bean id="ptAppointmentAutomaticTask" class="com.dlc.modules.api.schedule.PtAppointmentAutomaticTask"/>
     <bean id="ptAppointmentNoShowTask" class="com.dlc.modules.api.schedule.PtAppointmentNoShowTask"></bean>
     <bean id="marketingCouponExpireTask" class="com.dlc.modules.api.schedule.MarketingCouponExpireTask"></bean>
     <bean id="installmentOverdueTask" class="com.dlc.modules.api.schedule.InstallmentOverdueTask"></bean>
@@ -245,6 +246,7 @@
 
     <task:scheduled-tasks>
         <!--每天1点20分执行一次私教预约爽约扫描(第16步:已预约且结束超24小时未核销置4爽约,按no_show_deduct扣课/退回);错峰避开0/1/2/8整点既有任务-->
+        <task:scheduled ref="ptAppointmentAutomaticTask" method="processDue" cron="0 * * * * ?"/>
         <task:scheduled ref="ptAppointmentNoShowTask" method="scanNoShow" cron="0 20 1 * * ?"/>
     </task:scheduled-tasks>
 

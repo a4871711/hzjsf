@@ -57,6 +57,9 @@ import java.util.Date;
 @Service("privateAppointmentService")
 public class PrivateAppointmentServiceImpl implements PrivateAppointmentService {
 
+    private static final int STATUS_PENDING_CONFIRM = 5;
+    private static final int AUTO_PROCESS_ENABLED = 1;
+
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -91,21 +94,28 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         if (benefit.getCoachId() == null) {
             return coaches;
         }
-        // 已分配服务人的权益只能预约该服务人；返回与提交两端都做约束。
-        List<PtCoachOption> bound = new ArrayList<PtCoachOption>();
+        // 所属服务人优先展示；其他候选仍按权益门店、商品范围及启用排班筛选。
+        List<PtCoachOption> options = new ArrayList<PtCoachOption>();
+        Map<String, Object> serviceCoach = coachApiDao.queryStoreCoachDetail(
+                benefit.getCoachId(), benefit.getStoreId());
+        if (serviceCoach != null) {
+            PtCoachOption preferred = new PtCoachOption();
+            preferred.setId(benefit.getCoachId());
+            preferred.setCoachName((String) serviceCoach.get("coachName"));
+            options.add(preferred);
+        }
         for (PtCoachOption coach : coaches) {
-            if (benefit.getCoachId().equals(coach.getId())) {
-                bound.add(coach);
-                break;
+            if (options.isEmpty() || !benefit.getCoachId().equals(coach.getId())) {
+                options.add(coach);
             }
         }
-        return bound;
+        return options;
     }
 
     @Override
     public List<Map<String, Object>> stores(Long memberId, Long benefitId, Long coachId) {
         PtMemberPrivateBenefitEntity benefit = checkOwnBenefit(memberId, benefitId);
-        validateBenefitCoach(benefit, coachId);
+        validateMemberTeachingCoach(benefit, coachId);
         // 门店候选不绑定具体日期，避免把“当天无排班”误判成“教练不支持该门店”。
         return coachApiDao.queryBookingStores(benefit.getProductId(), coachId);
     }
@@ -113,7 +123,12 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
     @Override
     public List<PtAvailableSlotVo> slots(Long memberId, Long benefitId, Long coachId, Long storeId, String date) {
         PtMemberPrivateBenefitEntity benefit = checkOwnBenefit(memberId, benefitId);
-        validateBenefitCoach(benefit, coachId);
+        validateMemberTeachingCoach(benefit, coachId);
+        return availableBenefitSlots(benefit, coachId, storeId, date);
+    }
+
+    private List<PtAvailableSlotVo> availableBenefitSlots(PtMemberPrivateBenefitEntity benefit,
+                                                         Long coachId, Long storeId, String date) {
         PtProduct product = loadProductRule(benefit.getProductId());
         LocalDate targetDate = parseDate(date);
         List<PtScheduleWindowVo> windows = ptPrivateAppointmentDao.querySchedules(
@@ -146,8 +161,80 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
     public Map<String, Object> book(Long memberId, Long benefitId, Long coachId, Long storeId,
                                     String date, String startTime, String endTime) {
         PtMemberPrivateBenefitEntity benefit = checkOwnBenefit(memberId, benefitId);
-        validateBenefitCoach(benefit, coachId);
-        return doBook(benefit, coachId, storeId, date, startTime, endTime, memberId);
+        validateMemberTeachingCoach(benefit, coachId);
+        return doBook(benefit, coachId, storeId, date, startTime, endTime, memberId, false);
+    }
+
+    @Override
+    public List<PtCoachOption> coachBookingCoaches(Long userId, Long benefitId) {
+        PtMemberPrivateBenefitEntity benefit = checkCoachBookingBenefit(userId, benefitId);
+        // 本人排在首位作为默认值，其他授课教练按商品可约范围提供。
+        Map<String, Object> coach = coachApiDao.queryBoundCoachByUserId(userId);
+        if (coach == null || !(coach.get("id") instanceof Number)
+                || !benefit.getCoachId().equals(((Number) coach.get("id")).longValue())) {
+            throw new RRException("教练身份已变更，请刷新后重试");
+        }
+        PtCoachOption option = new PtCoachOption();
+        option.setId(benefit.getCoachId());
+        option.setCoachName((String) coach.get("coachName"));
+        List<PtCoachOption> options = new ArrayList<PtCoachOption>();
+        options.add(option);
+        for (PtCoachOption candidate : coachApiService.listByProduct(benefit.getProductId(), null)) {
+            if (!option.getId().equals(candidate.getId())) options.add(candidate);
+        }
+        return options;
+    }
+
+    @Override
+    public List<Map<String, Object>> coachBookingStores(Long userId, Long benefitId, Long coachId) {
+        PtMemberPrivateBenefitEntity benefit = checkCoachBookingBenefit(userId, benefitId);
+        validateDelegateTeachingCoach(benefit, coachId);
+        return coachApiDao.queryBookingStores(benefit.getProductId(), coachId);
+    }
+
+    @Override
+    public List<PtAvailableSlotVo> coachBookingSlots(Long userId, Long benefitId, Long coachId, Long storeId, String date) {
+        PtMemberPrivateBenefitEntity benefit = checkCoachBookingBenefit(userId, benefitId);
+        validateDelegateTeachingCoach(benefit, coachId);
+        return availableBenefitSlots(benefit, coachId, storeId, date);
+    }
+
+    @Override
+    public Map<String, Object> bookForMember(Long userId, Long benefitId, Long coachId, Long storeId,
+                                             String date, String startTime, String endTime) {
+        PtMemberPrivateBenefitEntity benefit = checkCoachBookingBenefit(userId, benefitId);
+        // 公共服务入口受现有 REQUIRED 事务保护，直接生成已预约记录并冻结课时，无会员确认步骤。
+        validateDelegateTeachingCoach(benefit, coachId);
+        return doBook(benefit, coachId, storeId, date, startTime, endTime, userId, true);
+    }
+
+    /** 操作人仍须是权益服务人，切换的授课人必须属于商品可约范围。 */
+    private void validateDelegateTeachingCoach(PtMemberPrivateBenefitEntity benefit, Long coachId) {
+        if (coachId == null) throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
+        if (coachId.equals(benefit.getCoachId())) return;
+        for (PtCoachOption candidate : coachApiService.listByProduct(benefit.getProductId(), null)) {
+            if (coachId.equals(candidate.getId())) return;
+        }
+        throw new RRException("所选授课教练不在该商品可约范围内");
+    }
+
+    private PtMemberPrivateBenefitEntity checkCoachBookingBenefit(Long userId, Long benefitId) {
+        if (userId == null || benefitId == null || benefitId <= 0) {
+            throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
+        }
+        Map<String, Object> coach = coachApiDao.queryBoundCoachByUserId(userId);
+        if (coach == null || !(coach.get("id") instanceof Number)
+                || !(coach.get("coachType") instanceof Number)
+                || ((Number) coach.get("coachType")).intValue() != 1) {
+            throw new RRException("当前账号未绑定正常状态的私教");
+        }
+        Long coachId = ((Number) coach.get("id")).longValue();
+        PtMemberPrivateBenefitEntity benefit = ptMemberPrivateBenefitDao.queryObject(benefitId);
+        // 不接受客户端指定会员或教练；未分配服务人的权益也不能由任意教练代约。
+        if (benefit == null || !coachId.equals(benefit.getCoachId())) {
+            throw new RRException("只能为本人服务的会员权益约课");
+        }
+        return checkOwnBenefit(benefit.getMemberId(), benefitId);
     }
 
     @Override
@@ -163,7 +250,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         if (Integer.valueOf(2).equals(apt.getAppointmentStatus())) {
             return; // 已取消,幂等成功
         }
-        if (!Integer.valueOf(1).equals(apt.getAppointmentStatus())) {
+        if (!Integer.valueOf(1).equals(apt.getAppointmentStatus())
+                && !Integer.valueOf(STATUS_PENDING_CONFIRM).equals(apt.getAppointmentStatus())) {
             throw new RRException("该预约已完成或已处理，不可取消");
         }
         // 无责取消窗口:距开课 >= latest_free_cancel_hours;一期口径超窗直接拒绝(详细文档 4.3)
@@ -202,6 +290,7 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         result.put("isCoach", true);
         result.put("coach", coach);
         result.put("stats", coachApiDao.queryCoachHomeStats(coachId));
+        result.put("pendingAppointments", ptPrivateAppointmentDao.queryPendingByCoach(coachId));
         List<PtPrivateAppointmentEntity> todayAppointments = ptPrivateAppointmentDao.queryTodayByCoach(coachId);
         result.put("todayAppointments", todayAppointments);
         // 保留旧字段，避免已接入 coachWorkbench 的调用方因响应字段消失而报错。
@@ -220,6 +309,10 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         }
         if (Integer.valueOf(3).equals(apt.getAppointmentStatus())) {
             return; // 已完成,幂等成功不重复扣
+        }
+        if (Integer.valueOf(AUTO_PROCESS_ENABLED).equals(apt.getAutoProcess()) &&
+                LocalDateTime.now().isBefore(LocalDateTime.of(parseDate(apt.getAppointmentDate()), parseTime(apt.getEndTime())))) {
+            throw new RRException("课程尚未结束，结束后自动销课");
         }
         // 条件 UPDATE 1→3 幂等闸:0行=已被并发处理或状态不允许
         if (ptPrivateAppointmentDao.finishAppointment(appointmentId, operatorId) == 0) {
@@ -306,7 +399,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         if (Integer.valueOf(2).equals(apt.getAppointmentStatus())) {
             return; // 已取消,幂等成功
         }
-        if (!Integer.valueOf(1).equals(apt.getAppointmentStatus())) {
+        if (!Integer.valueOf(1).equals(apt.getAppointmentStatus())
+                && !Integer.valueOf(STATUS_PENDING_CONFIRM).equals(apt.getAppointmentStatus())) {
             throw new RRException("该预约已完成或已处理，不可取消");
         }
         // 后台取消不受无责窗口限制(窗口只约束会员自助取消)
@@ -338,7 +432,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
             throw new RRException(CodeAndMsg.ERROR_LESSON_NOT_ENOUGH);
         }
         // 上课门店=会员当前门店,复用会员自约主流程;created_by=管理员ID 标记代约来源
-        return doBook(benefit, coachId, memberStoreId, date, startTime, endTime, operatorId);
+        validateBenefitCoach(benefit, coachId);
+        return doBook(benefit, coachId, memberStoreId, date, startTime, endTime, operatorId, true);
     }
 
     @Override
@@ -348,7 +443,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         }
         PtPrivateAppointmentEntity apt = ptPrivateAppointmentDao.queryObject(appointmentId);
         // 不存在或已非"已预约"(被人工核销/取消/上轮已置爽约):幂等静默返回,不动账本
-        if (apt == null || !Integer.valueOf(1).equals(apt.getAppointmentStatus())) {
+        if (apt == null || Integer.valueOf(AUTO_PROCESS_ENABLED).equals(apt.getAutoProcess())
+                || !Integer.valueOf(1).equals(apt.getAppointmentStatus())) {
             return;
         }
         // no_show_deduct 快照取商品规则行(与预约/取消规则同源);null 按 DDL 默认 1 扣课
@@ -367,6 +463,42 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         }
     }
 
+    @Override
+    public void confirmByCoach(Long userId, Long appointmentId) {
+        if (appointmentId == null) throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
+        Map<String, Object> coach = coachApiDao.queryBoundCoachByUserId(userId);
+        PtPrivateAppointmentEntity apt = ptPrivateAppointmentDao.queryObject(appointmentId);
+        Long coachId = coach == null ? null : ((Number) coach.get("id")).longValue();
+        if (apt == null || coachId == null || !coachId.equals(apt.getCoachId())) {
+            throw new RRException("只能确认本人授课的预约");
+        }
+        if (!Integer.valueOf(AUTO_PROCESS_ENABLED).equals(apt.getAutoProcess())) throw new RRException("旧预约无需确认");
+        if (Integer.valueOf(1).equals(apt.getAppointmentStatus())) return;
+        // 时间条件也在 SQL 内检查，防止确认与到时取消竞争时出现过期确认。
+        if (ptPrivateAppointmentDao.confirmByCoach(appointmentId, coachId, userId) == 0) {
+            PtPrivateAppointmentEntity latest = ptPrivateAppointmentDao.queryObject(appointmentId);
+            if (latest != null && Integer.valueOf(1).equals(latest.getAppointmentStatus())) return;
+            throw new RRException("预约已处理或已到开课时间，不能确认");
+        }
+    }
+
+    @Override
+    public void processAutomaticAppointment(Long appointmentId) {
+        // 由定时任务经 Spring 代理进入 REQUIRED 事务；同条预约的状态与账本一起提交。
+        PtPrivateAppointmentEntity apt = ptPrivateAppointmentDao.selectForUpdate(appointmentId);
+        if (apt == null || !Integer.valueOf(AUTO_PROCESS_ENABLED).equals(apt.getAutoProcess())) return;
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate date = parseDate(apt.getAppointmentDate());
+        if (Integer.valueOf(STATUS_PENDING_CONFIRM).equals(apt.getAppointmentStatus()) &&
+                !now.isBefore(LocalDateTime.of(date, parseTime(apt.getStartTime())))) {
+            doCancel(apt, "开课前教练未确认，系统自动取消");
+        } else if (Integer.valueOf(1).equals(apt.getAppointmentStatus()) &&
+                !now.isBefore(LocalDateTime.of(date, parseTime(apt.getEndTime())))) {
+            // 同类调用仍处于外层事务；复用核销、首次生效和授课分成，避免重复账务逻辑。
+            finishAppointment(appointmentId, null);
+        }
+    }
+
     /* ==================== 私有主流程 ==================== */
 
     /**
@@ -374,11 +506,11 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
      * → 同一口径 COUNT 判余量 → INSERT 占位(路线B) → freeze。
      */
     private Map<String, Object> doBook(PtMemberPrivateBenefitEntity benefit, Long coachId, Long storeId,
-                                       String date, String startTime, String endTime, Long createdBy) {
+                                       String date, String startTime, String endTime, Long createdBy, boolean coachBooking) {
         if (coachId == null || storeId == null) {
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
         }
-        validateBenefitCoach(benefit, coachId);
+        // 权益操作权限由各入口校验；此处使用实际授课教练校验排班，服务人不随代约切换。
         // 剩余课时前置校验(freeze 锁内还会复核,这里给出更早更准的错误码)
         if (benefit.getRemainingLessons() == null || benefit.getRemainingLessons() < 1) {
             throw new RRException(CodeAndMsg.ERROR_LESSON_NOT_ENOUGH);
@@ -453,7 +585,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         apt.setStartTime(normStart);
         apt.setEndTime(normEnd);
         apt.setLessonCount(lessonCount);
-        apt.setAppointmentStatus(1);
+        apt.setAppointmentStatus(coachBooking ? 1 : STATUS_PENDING_CONFIRM);
+        apt.setAutoProcess(AUTO_PROCESS_ENABLED);
         apt.setCreatedBy(createdBy);
         apt.setUpdatedBy(createdBy);
         // 路线B(加固,仅一对一):slot_key=coachId:date:startTime,uk_pt_appt_slot 兜底;一对多置 NULL
@@ -478,12 +611,13 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         Map<String, Object> result = new HashMap<>();
         result.put("appointmentId", apt.getId());
         result.put("appointmentNo", apt.getAppointmentNo());
+        result.put("appointmentStatus", apt.getAppointmentStatus());
         return result;
     }
 
     /** 取消落库 + 解冻(会员/后台共用;窗口校验由调用方前置) */
     private void doCancel(PtPrivateAppointmentEntity apt, String cancelReason) {
-        // 条件 UPDATE 1→2 幂等闸 + 清 slot_key 释放一对一占位
+        // 条件 UPDATE 已预约/待确认→已取消，清 slot_key 释放占位；更新成功才解冻课时。
         if (ptPrivateAppointmentDao.cancelAppointment(apt.getId(), cancelReason) == 0) {
             PtPrivateAppointmentEntity again = ptPrivateAppointmentDao.queryObject(apt.getId());
             if (again != null && Integer.valueOf(2).equals(again.getAppointmentStatus())) {
@@ -512,6 +646,19 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
             throw new RRException(CodeAndMsg.ERROR_BENEFIT_EXPIRED);
         }
         return benefit;
+    }
+
+    /** 会员可切换授课人，但不能越过本人权益、门店和商品的预约范围。 */
+    private void validateMemberTeachingCoach(PtMemberPrivateBenefitEntity benefit, Long coachId) {
+        if (coachId == null) throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
+        if (coachId.equals(benefit.getCoachId())
+                && coachApiDao.queryStoreCoachDetail(coachId, benefit.getStoreId()) != null) {
+            // 默认服务人没有排班时也可展示，由时段查询和最终预约校验给出不可约结果。
+            return;
+        }
+        if (coachApiDao.countBookableCoach(benefit.getProductId(), benefit.getStoreId(), coachId) == 0) {
+            throw new RRException("所选教练不在该权益门店的可约范围内");
+        }
     }
 
     private void validateBenefitCoach(PtMemberPrivateBenefitEntity benefit, Long coachId) {

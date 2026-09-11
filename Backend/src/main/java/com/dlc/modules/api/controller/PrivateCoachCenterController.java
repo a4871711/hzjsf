@@ -31,6 +31,13 @@ public class PrivateCoachCenterController extends BaseController {
                 getUserId(request), page, limit, keyword, status, memberId));
     }
 
+    /** 设置或清除当前教练负责会员的专属称呼。 */
+    @RequestMapping("/memberAlias")
+    public R updateMemberAlias(Long memberId, String aliasName, HttpServletRequest request) {
+        privateCoachCenterService.updateMemberAlias(getUserId(request), memberId, aliasName);
+        return R.reOk();
+    }
+
     /** 修改本人可自助维护的基础资料，不开放等级、门店、状态和绑定关系。 */
     @RequestMapping("/updateProfile")
     public R updateProfile(String coachName, String mobile, Integer gender,

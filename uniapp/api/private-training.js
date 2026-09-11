@@ -130,6 +130,11 @@ export function getPrivateCoachMembers(params = {}) {
 	return post('/privateCoachCenter/members', params, true);
 }
 
+// 教练专属会员称呼：只作用于当前教练负责的会员，留空可恢复真实昵称
+export function updatePrivateCoachMemberAlias(params = {}) {
+	return post('/privateCoachCenter/memberAlias', params, true);
+}
+
 // 教练固定周排班：与后台 /sys/schedule 共用 pt_coach_schedule 和业务校验
 export function getPrivateCoachSchedules(params = {}) {
 	return post('/privateCoachSchedule/list', params, true);
@@ -201,4 +206,25 @@ export function getPrivateComments(params = {}) {
 // 购买时的销售人选项，独立于预约授课人。
 export function getProductSalespeople(params = {}) {
 	return post('/coach/salesByProduct', params, false);
+}
+
+export function getCoachBookingCoaches(params = {}) {
+  return post('/privateAppointment/coachCoaches', params, true);
+}
+
+export function getCoachBookingStores(params = {}) {
+  return post('/privateAppointment/coachStores', params, true);
+}
+
+export function getCoachBookingSlots(params = {}) {
+  return post('/privateAppointment/coachSlots', params, true);
+}
+
+export function bookPrivateForMember(params = {}) {
+  return post('/privateAppointment/bookForMember', params, true);
+}
+
+// 仅实际授课教练可在开课前确认会员自约。
+export function confirmPrivateAppointment(params = {}) {
+	return post('/privateAppointment/confirmByCoach', params, true);
 }

@@ -1,5 +1,6 @@
 <template>
 	<view class="gift-page">
+        <view class="appointment-entry" @click="goAppointments">预约确认 <text>查看会员预约 ›</text></view>
 		<view class="notice" v-if="unavailableMessage">{{ unavailableMessage }}</view>
 
 		<view v-else>
@@ -102,6 +103,9 @@
 			this.loadPage(() => uni.stopPullDownRefresh());
 		},
 		methods: {
+            goAppointments() {
+                uni.navigateTo({ url: '/pagesA/private_coach_workbench/private_coach_workbench' });
+            },
 			loadPage(done) {
 				this.unavailableMessage = '';
 				Promise.all([
@@ -200,6 +204,7 @@
 </script>
 
 <style lang="scss" scoped>
+    .appointment-entry { display: flex; justify-content: space-between; margin-bottom: 24rpx; padding: 26rpx; border-radius: 18rpx; background: #fff; color: #ff571a; font-size: 28rpx; }
 	page { background: #F4F4F6; }
 	.gift-page { min-height: 100vh; padding: 24rpx 24rpx calc(130rpx + env(safe-area-inset-bottom)); background: #F4F4F6; box-sizing: border-box; }
 	.notice, .card, .history-card { margin-bottom: 20rpx; padding: 28rpx; background: #FFF; border-radius: 20rpx; }

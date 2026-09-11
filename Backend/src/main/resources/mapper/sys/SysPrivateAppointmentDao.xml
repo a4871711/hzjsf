@@ -63,6 +63,7 @@
         DATE_FORMAT(a.end_time, '%H:%i')            AS endTime,
         a.lesson_count        AS lessonCount,
         a.appointment_status  AS appointmentStatus,
+        a.auto_process AS autoProcess,
         a.cancel_reason       AS cancelReason,
         a.remark              AS remark,
         a.created_by          AS createdBy,
@@ -103,7 +104,7 @@
     <!-- 顶部统计卡:待上课(1)/已完成(3)/已取消(2)/爽约(4),一条聚合 SQL 出全部指标 -->
     <select id="queryStat" resultType="java.util.LinkedHashMap" parameterType="map">
         SELECT
-            COUNT(CASE WHEN a.appointment_status = 1 THEN 1 END) AS bookedCount,
+            COUNT(CASE WHEN a.appointment_status IN (1, 5) THEN 1 END) AS bookedCount,
             COUNT(CASE WHEN a.appointment_status = 3 THEN 1 END) AS finishedCount,
             COUNT(CASE WHEN a.appointment_status = 2 THEN 1 END) AS cancelledCount,
             COUNT(CASE WHEN a.appointment_status = 4 THEN 1 END) AS noShowCount

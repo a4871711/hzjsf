@@ -10,6 +10,7 @@ import com.dlc.modules.sys.service.SysPtCoachService;
 import org.apache.commons.lang.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
 import java.math.BigDecimal;
@@ -96,6 +97,27 @@ public class PrivateCoachCenterServiceImpl implements PrivateCoachCenterService 
         result.put("limit", pageSize);
         result.put("hasMore", offset + list.size() < total);
         return result;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateMemberAlias(Long userId, Long memberId, String aliasName) {
+        Long coachId = boundPrivateCoachId(userId);
+        if (memberId == null || memberId <= 0) {
+            throw new RRException("会员ID不合法");
+        }
+        String normalizedAlias = aliasName == null ? "" : aliasName.trim();
+        if (normalizedAlias.length() > 30) {
+            throw new RRException("会员称呼不能超过30个字符");
+        }
+        if (coachApiDao.countCoachMemberOwnership(coachId, memberId) <= 0) {
+            throw new RRException("该会员不属于当前教练");
+        }
+        if (normalizedAlias.isEmpty()) {
+            coachApiDao.clearCoachMemberAlias(coachId, memberId);
+        } else {
+            coachApiDao.saveCoachMemberAlias(coachId, memberId, normalizedAlias);
+        }
     }
 
     @Override

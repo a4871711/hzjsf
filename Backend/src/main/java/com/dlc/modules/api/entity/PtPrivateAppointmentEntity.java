@@ -5,7 +5,7 @@ import java.util.Date;
 
 /**
  * 私教预约记录(对应表 pt_private_appointment),第14步预约全链路核心实体。
- * 状态机:1已预约 → 2已取消 / 3已完成(核销) / 4爽约;已取消(2)不占容量。
+ * 状态机:5待教练确认 → 1已预约 → 2已取消 / 3已完成(核销) / 4爽约;已取消(2)不占容量。
  * slot_key 为路线B加固列(仅 service_type=1 一对一写入 coachId:date:startTime,
  * 靠 uk_pt_appt_slot 唯一键兜底防双约;一对多为 NULL 不参与唯一约束)。
  *
@@ -36,8 +36,12 @@ public class PtPrivateAppointmentEntity implements Serializable {
     private String slotKey;
     /** 本次消耗课时,一期固定1 */
     private Integer lessonCount;
-    /** 预约状态:1已预约 2已取消 3已完成 4爽约 */
+    /** 预约状态:1已预约 2已取消 3已完成 4爽约 5待教练确认 */
     private Integer appointmentStatus;
+    /** 新预约启用到时自动处理；旧记录为0，不追溯销课。 */
+    private Integer autoProcess;
+    public Integer getAutoProcess() { return autoProcess; }
+    public void setAutoProcess(Integer autoProcess) { this.autoProcess = autoProcess; }
     private String cancelReason;
     private Date cancelAt;
     /** 完成时间,完成即视为核销 */

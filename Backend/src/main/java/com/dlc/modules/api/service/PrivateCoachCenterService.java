@@ -11,6 +11,8 @@ public interface PrivateCoachCenterService {
     Map<String, Object> members(Long userId, Integer page, Integer limit, String keyword,
                                 String status, Long memberId);
 
+    void updateMemberAlias(Long userId, Long memberId, String aliasName);
+
     void updateProfile(Long userId, String coachName, String mobile, Integer gender,
                        String avatarUrl, String intro);
 

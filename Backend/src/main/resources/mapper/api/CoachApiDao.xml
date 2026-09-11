@@ -217,7 +217,9 @@
     -->
     <select id="queryCoachMembers" resultType="java.util.LinkedHashMap">
         SELECT u.userId AS memberId,
-               u.nickname AS memberName,
+               u.nickname AS memberOriginalName,
+               NULLIF(TRIM(cma.alias_name), '') AS memberAlias,
+               COALESCE(NULLIF(TRIM(cma.alias_name), ''), u.nickname) AS memberName,
                u.phone AS memberMobile,
                u.headImgUrl AS headImgUrl,
                COUNT(b.id) AS benefitCount,
@@ -241,6 +243,8 @@
                MAX(COALESCE(b.updated_at, b.created_at)) AS lastBenefitAt
         FROM pt_member_private_benefit b
         INNER JOIN user_info u ON u.userId = b.member_id AND u.isDel = 0
+        LEFT JOIN pt_coach_member_alias cma
+               ON cma.coach_id = #{coachId} AND cma.member_id = b.member_id
         LEFT JOIN pt_product p ON p.id = b.product_id
         LEFT JOIN store_address sa ON sa.storeAddrId = b.store_id
         LEFT JOIN store s ON s.storeId = sa.storeId
@@ -249,7 +253,8 @@
             AND b.member_id = #{memberId}
         </if>
         <if test="keyword != null and keyword != ''">
-            AND (u.nickname LIKE concat('%', #{keyword}, '%')
+            AND (cma.alias_name LIKE concat('%', #{keyword}, '%')
+                 OR u.nickname LIKE concat('%', #{keyword}, '%')
                  OR u.phone LIKE concat('%', #{keyword}, '%')
                  OR CAST(u.userId AS CHAR) LIKE concat('%', #{keyword}, '%'))
         </if>
@@ -275,7 +280,7 @@
                            AND (active_b.expire_at IS NULL OR active_b.expire_at &gt; NOW())))
             )
         </if>
-        GROUP BY u.userId, u.nickname, u.phone, u.headImgUrl
+        GROUP BY u.userId, u.nickname, cma.alias_name, u.phone, u.headImgUrl
         ORDER BY activeBenefitCount DESC, lastBenefitAt DESC, memberId DESC
         LIMIT #{offset}, #{limit}
     </select>
@@ -284,12 +289,15 @@
         SELECT COUNT(DISTINCT b.member_id)
         FROM pt_member_private_benefit b
         INNER JOIN user_info u ON u.userId = b.member_id AND u.isDel = 0
+        LEFT JOIN pt_coach_member_alias cma
+               ON cma.coach_id = #{coachId} AND cma.member_id = b.member_id
         WHERE b.coach_id = #{coachId}
         <if test="memberId != null">
             AND b.member_id = #{memberId}
         </if>
         <if test="keyword != null and keyword != ''">
-            AND (u.nickname LIKE concat('%', #{keyword}, '%')
+            AND (cma.alias_name LIKE concat('%', #{keyword}, '%')
+                 OR u.nickname LIKE concat('%', #{keyword}, '%')
                  OR u.phone LIKE concat('%', #{keyword}, '%')
                  OR CAST(u.userId AS CHAR) LIKE concat('%', #{keyword}, '%'))
         </if>
@@ -316,6 +324,24 @@
             )
         </if>
     </select>
+
+    <select id="countCoachMemberOwnership" resultType="int">
+        SELECT COUNT(1)
+        FROM pt_member_private_benefit b
+        WHERE b.coach_id = #{coachId}
+          AND b.member_id = #{memberId}
+    </select>
+
+    <insert id="saveCoachMemberAlias">
+        INSERT INTO pt_coach_member_alias (coach_id, member_id, alias_name)
+        VALUES (#{coachId}, #{memberId}, #{aliasName})
+        ON DUPLICATE KEY UPDATE alias_name = VALUES(alias_name), updated_at = NOW()
+    </insert>
+
+    <delete id="clearCoachMemberAlias">
+        DELETE FROM pt_coach_member_alias
+        WHERE coach_id = #{coachId} AND member_id = #{memberId}
+    </delete>
 
     <!-- 本页会员的权益明细一次查完；同一课程的不同权益不合并，保留各自课时和有效期。 -->
     <select id="queryCoachMemberBenefits" resultType="java.util.LinkedHashMap">

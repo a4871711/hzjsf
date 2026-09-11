@@ -25,6 +25,12 @@ import java.util.List;
 @Repository
 public interface PtPrivateAppointmentDao {
 
+    /** 行锁后复核新预约状态，自动处理与确认/取消互斥。 */
+    PtPrivateAppointmentEntity selectForUpdate(@Param("id") Long id);
+    List<Long> queryAutomaticDue();
+    List<PtPrivateAppointmentEntity> queryPendingByCoach(@Param("coachId") Long coachId);
+    int confirmByCoach(@Param("id") Long id, @Param("coachId") Long coachId, @Param("userId") Long userId);
+
     PtPrivateAppointmentEntity queryObject(Long id);
 
     /** 按预约编号查(cancel 入口用,本人校验在 service 层做) */

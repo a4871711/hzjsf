@@ -2,14 +2,16 @@
 	<view class="booking-page">
 		<view class="course-card">
 			<view class="course-name">{{ productName }}</view>
-			<view class="course-tip">每次预约消耗1节课，本商品每人每日最多可上 {{ dailyLessonLimit }} 节。
+			<view class="course-tip" v-if="coachBooking">为 {{ memberName }} 约课，提交后直接预约成功，无需会员确认，下课后自动销课。</view>
+            <view class="course-tip" v-else>提交后请联系教练确认，确保约课成功；开课前未确认将自动取消。</view>
+			<view class="course-tip" v-else>每次预约消耗1节课，本商品每人每日最多可上 {{ dailyLessonLimit }} 节。
 			</view>
 		</view>
 
 		<view class="section">
 			<view class="section-title">选择上课信息</view>
 			<picker :range="coaches" range-key="coachName" :value="coachIndex" @change="onCoachChange">
-				<view class="picker-row"><text>教练</text><view>{{ selectedCoach ? selectedCoach.coachName : '暂无可约教练' }} ›</view></view>
+				<view class="picker-row"><text>教练</text><view>{{ selectedCoach ? selectedCoach.coachName : '暂无可约教练' }}{{ coachBooking && coachIndex === 0 ? '（本人）' : '' }} ›</view></view>
 			</picker>
 			<picker :range="stores" range-key="storeName" :value="storeIndex"
 				:disabled="loadingStores || !selectedCoach || !stores.length" @change="onStoreChange">
@@ -60,13 +62,15 @@
 		getPrivateCoaches,
 		getPrivateAppointmentStores,
 		getPrivateSlots,
-		bookPrivateAppointment
+		bookPrivateAppointment, getCoachBookingCoaches, getCoachBookingStores, getCoachBookingSlots, bookPrivateForMember
 	} from '@/api/private-training.js'
 
 	export default {
 		data() {
 			return {
 				benefitId: '',
+                coachBooking: false,
+                memberName: '',
 				productId: '',
 				preferredStoreId: '',
 				productName: '私教课程',
@@ -133,7 +137,9 @@
 			}
 		},
 		onLoad(options) {
-			this.benefitId = options.benefitId || '';
+			this.coachBooking = options.coachBooking === '1';
+            this.memberName = this.decodeProductName(options.memberName || '会员');
+            this.benefitId = options.benefitId || '';
 			this.productId = options.productId || '';
 			this.preferredStoreId = options.storeId || '';
 			this.productName = this.decodeProductName(options.productName);
@@ -166,7 +172,7 @@
 					return;
 				}
 				uni.showLoading({ title: '加载中' });
-				getPrivateCoaches({ benefitId: this.benefitId }).then((res) => {
+				(this.coachBooking ? getCoachBookingCoaches : getPrivateCoaches)({ benefitId: this.benefitId }).then((res) => {
 					this.coaches = res.data || [];
 					this.coachIndex = 0;
 					uni.hideLoading();
@@ -221,7 +227,7 @@
 				}
 				const requestSeq = ++this.storeRequestSeq;
 				this.loadingStores = true;
-				getPrivateAppointmentStores({
+				(this.coachBooking ? getCoachBookingStores : getPrivateAppointmentStores)({
 					benefitId: this.benefitId,
 					coachId: coach.id
 				}).then((res) => {
@@ -251,7 +257,7 @@
 				}
 				const requestSeq = ++this.slotRequestSeq;
 				this.loadingSlots = true;
-				getPrivateSlots({
+				(this.coachBooking ? getCoachBookingSlots : getPrivateSlots)({
 					benefitId: this.benefitId,
 					coachId: this.selectedCoach.id,
 					storeId: this.selectedStore.storeId,
@@ -285,7 +291,7 @@
 				const slot = this.selectedSlot;
 				uni.showModal({
 					title: '确认预约',
-					content: this.date + ' ' + slot.startTime + '-' + slot.endTime + '\n' + this.selectedCoach.coachName + ' · ' + this.selectedStore.storeName,
+					content: this.date + ' ' + slot.startTime + '-' + slot.endTime + '\n' + this.selectedCoach.coachName + ' · ' + this.selectedStore.storeName + (this.coachBooking ? '\n下课后自动销课。' : '\n请联系教练确认，确保约课成功。开课前未确认将自动取消。'),
 					confirmText: '确认预约',
 					success: (res) => {
 						if (res.confirm) this.submitBook();
@@ -293,9 +299,10 @@
 				});
 			},
 			submitBook() {
-				const slot = this.selectedSlot;
+				if (this.submitting || !this.selectedSlot || !this.selectedCoach) return;
+                const slot = this.selectedSlot;
 				this.submitting = true;
-				bookPrivateAppointment({
+				(this.coachBooking ? bookPrivateForMember : bookPrivateAppointment)({
 					benefitId: this.benefitId,
 					coachId: this.selectedCoach.id,
 					storeId: slot.storeId,
@@ -304,8 +311,11 @@
 					endTime: slot.endTime
 				}).then(() => {
 					this.submitting = false;
-					this.config.Toast('预约成功');
-					setTimeout(() => uni.redirectTo({ url: '/pagesA/private_appointment/private_appointment' }), 800);
+					this.config.Toast(this.coachBooking ? '预约成功' : '已提交，请联系教练确认');
+					setTimeout(() => {
+                        if (this.coachBooking) uni.navigateBack();
+                        else uni.redirectTo({ url: '/pagesA/private_appointment/private_appointment' });
+                    }, 800);
 				}).catch((e) => {
 					this.submitting = false;
 					this.config.Toast((e && e.message) || '预约失败');

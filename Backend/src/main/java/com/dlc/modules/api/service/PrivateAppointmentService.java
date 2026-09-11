@@ -18,6 +18,9 @@ import java.util.Map;
  */
 public interface PrivateAppointmentService {
 
+    void confirmByCoach(Long userId, Long appointmentId);
+    void processAutomaticAppointment(Long appointmentId);
+
     /** 本人某权益可约教练:校验权益属本人且生效中,按权益商品走 8.3 交集(复用第10步 listByProduct) */
     List<PtCoachOption> coaches(Long memberId, Long benefitId);
 
@@ -40,6 +43,13 @@ public interface PrivateAppointmentService {
      */
     Map<String, Object> book(Long memberId, Long benefitId, Long coachId, Long storeId,
                              String date, String startTime, String endTime);
+
+    /** 手机端服务教练代约：身份及权益归属由服务端确认。 */
+    List<PtCoachOption> coachBookingCoaches(Long userId, Long benefitId);
+    List<Map<String, Object>> coachBookingStores(Long userId, Long benefitId, Long coachId);
+    List<PtAvailableSlotVo> coachBookingSlots(Long userId, Long benefitId, Long coachId, Long storeId, String date);
+    Map<String, Object> bookForMember(Long userId, Long benefitId, Long coachId, Long storeId,
+                                      String date, String startTime, String endTime);
 
     /**
      * 会员取消:仅本人、仅 status=1;距开课不足 latest_free_cancel_hours 抛 ERROR_CANCEL_WINDOW
