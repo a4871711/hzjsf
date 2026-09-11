@@ -37,7 +37,7 @@
                 <view class="pending-meta">{{ item.storeName || '--' }}</view>
                 <view class="pending-action" @click="confirmAppointment(item)">{{ confirmingId === item.id ? '确认中…' : '确认预约' }}</view>
             </view>
-            <view class="pending-tip">请在开课前确认；未确认将自动取消，已确认的在下课后自动销课。</view>
+            <view class="pending-tip">请在开课前确认；未确认将自动取消，已确认后由会员扫码签课，未扫码需后台人工签课。</view>
         </view>
 
 		<view class="course-section" v-if="isCoach">
@@ -156,7 +156,7 @@
                 if (this.confirmingId) return;
                 uni.showModal({
                     title: '确认预约',
-                    content: '确认能按时授课？确认后，课程结束将自动销课。',
+                    content: '确认能按时授课？确认后请会员到店扫描门店上课码完成签课。',
                     success: async (res) => {
                         if (!res.confirm || this.confirmingId) return;
                         this.confirmingId = item.id;
@@ -172,7 +172,7 @@
                 });
             },
 			statusText(status) {
-				return ({ 5: '待确认', 1: '已预约', 2: '已取消', 3: '已完成', 4: '爽约' })[Number(status)] || '未知';
+				return ({ 5: '待确认', 1: '已预约', 2: '已取消', 3: '已签课', 4: '爽约' })[Number(status)] || '未知';
 			},
 			statusClass(status) {
 				if (Number(status) === 1 || Number(status) === 5) return 'is-booked';

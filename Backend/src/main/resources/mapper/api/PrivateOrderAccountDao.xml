@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.api.dao.PrivateOrderAccountDao">
+    <select id="canUse" resultType="int">
+        SELECT COUNT(*) FROM pt_private_order_account r
+        INNER JOIN user_info u ON u.userId = r.member_id
+        INNER JOIN pt_private_order o ON o.id = r.order_id AND o.deleted = 0 AND o.order_status IN (1, 2)
+        WHERE r.order_id = #{orderId} AND r.member_id = #{memberId}
+          AND COALESCE(u.auditStatus, 0) != 2
+          AND NOT EXISTS (SELECT 1 FROM member_blacklist bl WHERE bl.user_id = u.userId AND bl.status = 1)
+    </select>
+    <select id="list" resultType="java.util.HashMap">
+        SELECT r.member_id AS memberId, u.nickname, u.phone, r.created_at AS createdAt
+        FROM pt_private_order_account r INNER JOIN user_info u ON u.userId = r.member_id
+        INNER JOIN pt_private_order o ON o.id = r.order_id AND o.deleted = 0 AND o.order_status IN (1, 2)
+        WHERE r.order_id = #{orderId} ORDER BY r.id
+    </select>
+    <select id="findRegistered" resultType="long">
+        SELECT userId FROM user_info WHERE phone = #{account} OR CAST(userId AS CHAR) = #{account}
+        ORDER BY userId LIMIT 2
+    </select>
+    <insert id="add">
+        INSERT INTO pt_private_order_account(order_id, member_id, created_by)
+        VALUES(#{orderId}, #{memberId}, #{operatorId})
+        ON DUPLICATE KEY UPDATE member_id = VALUES(member_id)
+    </insert>
+</mapper>

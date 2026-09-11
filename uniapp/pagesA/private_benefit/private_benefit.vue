@@ -1,7 +1,7 @@
 <template>
 	<view class="benefit-page">
 		<view class="tabs">
-			<view class="tab" :class="{ active: activeStatus === item.value }" v-for="item in tabs" :key="String(item.value)"
+			<view class="tab" :class="{ active: activeStatus === item.value }" v-for="item in tabs" :key="item.label"
 				:data-status="item.value" @click="changeStatus">{{ item.label }}</view>
 		</view>
 
@@ -12,6 +12,7 @@
 					<text class="source" v-if="Number(item.orderSource) === 1">赠送</text>
 					<text class="status" :class="item.statusClassName">{{ item.statusLabel }}</text>
 				</view>
+				<view class="store" v-if="item.sharedAccount">共享课程 · 与购买人共用课时</view>
 				<view class="store">{{ item.storeName || '适用门店' }} · {{ Number(item.serviceType) === 2 ? '一对多' : '一对一' }}</view>
 				<view class="gift-coach" v-if="Number(item.orderSource) === 1">仅可预约赠送教练：{{ item.coachName || '--' }}</view>
 				<view class="lesson-box" v-if="item.isMonthlyFlag">
@@ -27,7 +28,7 @@
 					<view><text>{{ item.totalLessons || 0 }}</text><text>总课时</text></view>
 				</view>
 				<view class="row"><text>权益编号</text><text>{{ item.benefitNo || '--' }}</text></view>
-				<view class="row"><text>购买时间</text><text>{{ item.purchasedAtText }}</text></view>
+				<view class="row" v-if="!item.sharedAccount"><text>购买时间</text><text>{{ item.purchasedAtText }}</text></view>
                 <view class="row"><text>{{ item.activationPending ? '预计生效' : '生效时间' }}</text><text>{{ item.effectiveAtText }}</text></view>
                 <view class="row" v-if="item.activationPending"><text>生效规则</text><text>7天内首次完成上课即提前生效</text></view>
                 <view class="row"><text>有效期至</text><text>{{ item.expireAtText }}</text></view>

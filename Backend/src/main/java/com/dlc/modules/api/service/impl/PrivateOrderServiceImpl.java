@@ -66,6 +66,12 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
     /** 微信 V2 规定统一下单后至少等待5分钟才能关单。 */
     private static final long WECHAT_CLOSE_MIN_INTERVAL_MILLIS = 5L * 60L * 1000L;
 
+    @Autowired
+    private com.dlc.modules.api.dao.UserInfoMapper userInfoMapper;
+
+    @Autowired
+    private com.dlc.modules.api.dao.VipBenefitTransferMapper vipBenefitTransferMapper;
+
     private Logger log = LoggerFactory.getLogger(getClass());
 
     @Autowired
@@ -119,6 +125,9 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
     public Map<String, Object> create(UserInfoVo user, Long productId, Long storeId, Long coachId, Integer payMethod,
                                       Long memberCouponId, Long legacyCouponId, Integer marketingType, Long marketingActivityId,
                                       HttpServletRequest request) {
+        // 同会员的购买请求先串行化，再建立查询快照，防止并发绕过累计/月限购。
+        if (user == null) throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
+        userInfoMapper.lockUser(user.getUserId());
         int selectedPayMethod = payMethod == null ? 1 : payMethod;
         if (selectedPayMethod != 1 && selectedPayMethod != 4) {
             throw new RRException("不支持的支付方式");
@@ -679,6 +688,10 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
             throw new RRException(CodeAndMsg.ERROR_PURCHASE_LIMIT);
         }
 
+        if (product.getMonthlyPurchaseLimit() != null && ptPrivateOrderDao.countMemberMonthlyProductOrders(
+                user.getUserId(), productId) >= product.getMonthlyPurchaseLimit()) {
+            throw new RRException("已达到本课程每月最多购买次数");
+        }
         PriceResult priced = new PriceResult();
         priced.product = product;
         // 活动价不叠加权益价；普通购买按会员有效 VIP 权益匹配，命中多张时 SQL 取最低权益价。
@@ -689,6 +702,9 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
             Map<String, Object> benefitPrice = ptPrivateOrderDao.selectBestBenefitPrice(user.getUserId(), productId);
             if (benefitPrice != null) {
                 priced.benefitVipCardId = ((Number) benefitPrice.get("vipCardId")).longValue();
+                if (vipBenefitTransferMapper.countPendingForCard(user.getUserId(), priced.benefitVipCardId) > 0) {
+                    throw new RRException("该权益正在转让中，请先结束转让流程再购买权益价课程");
+                }
                 priced.benefitPrice = scale((BigDecimal) benefitPrice.get("benefitPrice"));
                 priced.originalAmount = priced.benefitPrice;
                 // 单独保留商品原价与权益优惠，避免零元权益价被前端回退成商品原价。

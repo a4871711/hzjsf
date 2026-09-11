@@ -20,6 +20,7 @@
 				<view class="row" v-if="item.cancelReason"><text>取消原因</text><text>{{ item.cancelReason }}</text></view>
 				<view class="foot" v-if="(Number(item.appointmentStatus) === 1 || Number(item.appointmentStatus) === 5) || Number(item.appointmentStatus) === 3">
 					<view class="btn ghost" v-if="(Number(item.appointmentStatus) === 1 || Number(item.appointmentStatus) === 5)" @click="confirmCancel(item)">取消预约</view>
+					<view class="btn primary" v-if="Number(item.appointmentStatus) === 1" @click="scanSign(item)">{{ signing ? '签课中…' : '扫码签课' }}</view>
 					<view class="btn primary" v-if="Number(item.appointmentStatus) === 3 && !isReviewed(item.id)" @click="goComment(item)">评价教练</view>
 					<view class="reviewed" v-if="Number(item.appointmentStatus) === 3 && isReviewed(item.id)">已评价</view>
 				</view>
@@ -38,6 +39,7 @@
 	import {
 		getPrivateAppointments,
 		cancelPrivateAppointment,
+		signPrivateAppointment,
 		getPrivateComments
 	} from '@/api/private-training.js'
 
@@ -48,7 +50,7 @@
 					{ label: '全部', value: '' },
 					{ label: '待确认', value: 5 },
 					{ label: '已预约', value: 1 },
-					{ label: '已完成', value: 3 },
+					{ label: '已签课', value: 3 },
 					{ label: '已取消', value: 2 },
 					{ label: '已爽约', value: 4 }
 				],
@@ -59,6 +61,7 @@
 				limit: 10,
 				total: 0,
 				loaded: false,
+				signing: false,
 				loading: false,
 				noMore: false
 			}
@@ -73,6 +76,20 @@
 			if (!this.noMore) this.loadList(false);
 		},
 		methods: {
+            scanSign(item) {
+                if (this.signing) return;
+                this.signing = true;
+                uni.scanCode({
+                    onlyFromCamera: true,
+                    scanType: ['qrCode'],
+                    success: (scan) => {
+                        signPrivateAppointment({ appointmentId: item.id, code: scan.result }).then(() => {
+                            this.config.Toast('签课完成'); this.loadList(true);
+                        }).catch(e => this.config.Toast((e && e.message) || '签课失败')).finally(() => { this.signing = false; });
+                    },
+                    fail: (e) => { this.signing = false; if (!/cancel/.test((e && e.errMsg) || '')) this.config.Toast('扫码失败，请重试'); }
+                });
+            },
 			changeStatus(status) {
 				if (this.activeStatus === status) return;
 				this.activeStatus = status;
@@ -154,7 +171,7 @@
 				uni.navigateTo({ url: '/pagesA/private_benefit/private_benefit' });
 			},
 			statusText(status) {
-				return ({ 5: '待教练确认', 1: '已预约', 2: '已取消', 3: '已完成', 4: '已爽约' })[Number(status)] || '未知';
+				return ({ 5: '待教练确认', 1: '已预约', 2: '已取消', 3: '已签课', 4: '已爽约' })[Number(status)] || '未知';
 			},
 			statusClass(status) {
 				if (Number(status) === 1 || Number(status) === 5) return 'is-booked';
@@ -187,7 +204,7 @@
 	.foot { display: flex; margin-top: 20rpx; padding-top: 20rpx; justify-content: flex-end; align-items: center; border-top: 1rpx solid #EEE; }
 	.btn { display: flex; height: 62rpx; padding: 0 28rpx; align-items: center; justify-content: center; border-radius: 32rpx; font-size: 24rpx; }
 	.btn.ghost { color: #777; border: 1rpx solid #CCC; }
-	.btn.primary { color: #FFF; background: #E15B00; }
+	.btn.primary { margin-left: 14rpx; color: #FFF; background: #E15B00; }
 	.reviewed { color: #999; font-size: 23rpx; }
 	.empty { min-height: 560rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; color: #999; font-size: 26rpx; }
 	.empty-btn { margin-top: 25rpx; padding: 15rpx 40rpx; color: #FFF; background: #E15B00; border-radius: 38rpx; }

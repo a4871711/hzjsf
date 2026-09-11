@@ -18,6 +18,8 @@ import java.util.Map;
  */
 public interface PrivateAppointmentService {
 
+    void signByMember(Long memberId, Long appointmentId, String code);
+
     void confirmByCoach(Long userId, Long appointmentId);
     void processAutomaticAppointment(Long appointmentId);
 

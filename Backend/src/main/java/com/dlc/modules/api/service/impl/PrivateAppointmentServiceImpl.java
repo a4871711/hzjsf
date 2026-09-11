@@ -57,6 +57,12 @@ import java.util.Date;
 @Service("privateAppointmentService")
 public class PrivateAppointmentServiceImpl implements PrivateAppointmentService {
 
+    @Autowired
+    private com.dlc.modules.api.service.PrivateSignCodeService privateSignCodeService;
+
+    @Autowired
+    private com.dlc.modules.api.dao.PrivateOrderAccountDao privateOrderAccountDao;
+
     private static final int STATUS_PENDING_CONFIRM = 5;
     private static final int AUTO_PROCESS_ENABLED = 1;
 
@@ -303,16 +309,15 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         if (appointmentId == null) {
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
         }
-        PtPrivateAppointmentEntity apt = ptPrivateAppointmentDao.queryObject(appointmentId);
+        PtPrivateAppointmentEntity apt = ptPrivateAppointmentDao.selectForUpdate(appointmentId);
         if (apt == null) {
             throw new RRException("预约不存在");
         }
         if (Integer.valueOf(3).equals(apt.getAppointmentStatus())) {
             return; // 已完成,幂等成功不重复扣
         }
-        if (Integer.valueOf(AUTO_PROCESS_ENABLED).equals(apt.getAutoProcess()) &&
-                LocalDateTime.now().isBefore(LocalDateTime.of(parseDate(apt.getAppointmentDate()), parseTime(apt.getEndTime())))) {
-            throw new RRException("课程尚未结束，结束后自动销课");
+        if (LocalDateTime.now().isBefore(LocalDateTime.of(parseDate(apt.getAppointmentDate()), parseTime(apt.getStartTime())))) {
+            throw new RRException("尚未到上课时间，不能签课");
         }
         // 条件 UPDATE 1→3 幂等闸:0行=已被并发处理或状态不允许
         if (ptPrivateAppointmentDao.finishAppointment(appointmentId, operatorId) == 0) {
@@ -392,7 +397,7 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         if (appointmentId == null) {
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
         }
-        PtPrivateAppointmentEntity apt = ptPrivateAppointmentDao.queryObject(appointmentId);
+        PtPrivateAppointmentEntity apt = ptPrivateAppointmentDao.selectForUpdate(appointmentId);
         if (apt == null) {
             throw new RRException("预约不存在");
         }
@@ -492,11 +497,28 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         if (Integer.valueOf(STATUS_PENDING_CONFIRM).equals(apt.getAppointmentStatus()) &&
                 !now.isBefore(LocalDateTime.of(date, parseTime(apt.getStartTime())))) {
             doCancel(apt, "开课前教练未确认，系统自动取消");
-        } else if (Integer.valueOf(1).equals(apt.getAppointmentStatus()) &&
-                !now.isBefore(LocalDateTime.of(date, parseTime(apt.getEndTime())))) {
-            // 同类调用仍处于外层事务；复用核销、首次生效和授课分成，避免重复账务逻辑。
-            finishAppointment(appointmentId, null);
         }
+    }
+
+    @Override
+    public void signByMember(Long memberId, Long appointmentId, String code) {
+        if (memberId == null || appointmentId == null) throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
+        Long storeId = privateSignCodeService.validate(code);
+        PtPrivateAppointmentEntity apt = ptPrivateAppointmentDao.selectForUpdate(appointmentId);
+        if (apt == null || !memberId.equals(apt.getMemberId())) {
+            throw new RRException("预约不存在或不属于当前会员");
+        }
+        if (!storeId.equals(apt.getStoreId())) throw new RRException("请扫描本次上课门店的签课码");
+        if (Integer.valueOf(3).equals(apt.getAppointmentStatus())) return;
+        if (!Integer.valueOf(1).equals(apt.getAppointmentStatus())) throw new RRException("仅教练已确认的预约可以签课");
+        LocalDateTime now = LocalDateTime.now();
+        LocalDate date = parseDate(apt.getAppointmentDate());
+        if (now.isBefore(LocalDateTime.of(date, parseTime(apt.getStartTime()))) ||
+                !now.isBefore(LocalDateTime.of(date, parseTime(apt.getEndTime())))) {
+            throw new RRException("请在预约上课时间内扫码，错过时间请联系管理员人工签课");
+        }
+        // 与扫码入口处于同一个 REQUIRED 事务，行锁和状态更新保证扫码/人工签课不重复扣课。
+        finishAppointment(appointmentId, memberId);
     }
 
     /* ==================== 私有主流程 ==================== */
@@ -538,7 +560,15 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         int lessonCount = 1;
 
         // 先锁会员行，串行化同会员跨教练/门店/权益的并发预约，防止同时突破周期上限。
-        userInfoMapper.lockUser(benefit.getMemberId());
+        Long attendingMemberId = coachBooking ? benefit.getMemberId() : createdBy;
+        // 共享人是实际上课者，原购买人和课时账本不变；按ID顺序锁双方，避免交叉共享时死锁。
+        userInfoMapper.lockUser(Math.min(benefit.getMemberId(), attendingMemberId));
+        if (!benefit.getMemberId().equals(attendingMemberId)) {
+            userInfoMapper.lockUser(Math.max(benefit.getMemberId(), attendingMemberId));
+            if (privateOrderAccountDao.canUse(benefit.getOrderId(), attendingMemberId) == 0) {
+                throw new RRException("账号无法使用该课程，请联系管理员");
+            }
+        }
         int periodDays = lessonLimitPeriodDaysOf(product);
         // 等待期也可预约；尚未生效时以购买后权益创建日计算预约周期。
         Date periodAnchor = benefit.getEffectiveAt();
@@ -569,7 +599,7 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
             throw new RRException(CodeAndMsg.ERROR_SLOT_TAKEN);
         }
         // 同会员同时段(跨教练)拦重复约
-        if (ptPrivateAppointmentDao.countMemberOverlap(benefit.getMemberId(), date, normStart, normEnd) > 0) {
+        if (ptPrivateAppointmentDao.countMemberOverlap(attendingMemberId, date, normStart, normEnd) > 0) {
             throw new RRException("该时段已有您的预约，请勿重复预约");
         }
 
@@ -577,7 +607,7 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         apt.setAppointmentNo(genAppointmentNo());
         apt.setOrderId(benefit.getOrderId());
         apt.setBenefitId(benefit.getId());
-        apt.setMemberId(benefit.getMemberId());
+        apt.setMemberId(attendingMemberId);
         apt.setProductId(benefit.getProductId());
         apt.setCoachId(coachId);
         apt.setStoreId(storeId);
@@ -635,7 +665,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
         }
         PtMemberPrivateBenefitEntity benefit = ptMemberPrivateBenefitDao.queryObject(benefitId);
-        if (benefit == null || !memberId.equals(benefit.getMemberId())) {
+        if (benefit == null || (!memberId.equals(benefit.getMemberId()) &&
+                privateOrderAccountDao.canUse(benefit.getOrderId(), memberId) == 0)) {
             // 越权按不存在返回
             throw new RRException(CodeAndMsg.ERROR_BENEFIT_NOT_EXIST);
         }

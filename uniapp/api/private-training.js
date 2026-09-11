@@ -224,6 +224,10 @@ export function bookPrivateForMember(params = {}) {
   return post('/privateAppointment/bookForMember', params, true);
 }
 
+export function signPrivateAppointment(params = {}) {
+  return post('/privateAppointment/sign', params, true);
+}
+
 // 仅实际授课教练可在开课前确认会员自约。
 export function confirmPrivateAppointment(params = {}) {
 	return post('/privateAppointment/confirmByCoach', params, true);

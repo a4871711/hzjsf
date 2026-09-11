@@ -91,6 +91,14 @@
     </insert>
 
     <!-- 限购口径:已支付+待支付(0待支付/1首付已付/2已结清),已取消/已退款不占限购额度 -->
+    <!-- 自然月口径与总限购一致，已取消/退款不占额度；范围比较可使用created_at索引。 -->
+    <select id="countMemberMonthlyProductOrders" resultType="int">
+        SELECT COUNT(*) FROM pt_private_order
+        WHERE member_id = #{memberId} AND product_id = #{productId}
+          AND order_status IN (0, 1, 2) AND deleted = 0
+          AND created_at &gt;= DATE_FORMAT(NOW(), '%Y-%m-01')
+          AND created_at &lt; DATE_ADD(DATE_FORMAT(NOW(), '%Y-%m-01'), INTERVAL 1 MONTH)
+    </select>
     <select id="countMemberProductOrders" resultType="int">
         SELECT COUNT(*)
         FROM pt_private_order
@@ -99,8 +107,7 @@
     </select>
 
     <!--
-        权益价需同时满足：持有有效 VIP 权益、至少有一笔已完成的场地卡订单。
-        场地卡只校验成功购卡记录，不校验 validityDate；多张有效 VIP 权益仍取最低权益价。
+        持有有效对应 VIP 权益即可匹配权益价；不要求额外购场地卡，多张命中取最低价。
     -->
     <sql id="benefitPriceEligibility">
           AND EXISTS (
@@ -111,12 +118,7 @@
                 AND b.status = 0
                 AND (b.expire_time IS NULL OR b.expire_time &gt; NOW())
           )
-          AND EXISTS (
-              SELECT 1
-              FROM card_order co
-              WHERE co.userId = #{memberId}
-                AND co.status = 4
-          )
+
     </sql>
 
     <select id="selectBestBenefitPrice" resultType="java.util.HashMap">
@@ -164,7 +166,7 @@
                (SELECT type_name FROM pt_product_type WHERE id = p.product_type_id) AS typeName,
                p.service_type, p.original_price, p.sale_price, p.member_price, p.new_user_price,
                p.lesson_count, p.duration_minutes, p.validity_days,
-               p.purchase_limit, p.sale_stock, p.sold_count
+               p.purchase_limit, p.monthly_purchase_limit, p.sale_stock, p.sold_count
         FROM pt_product p
         WHERE p.id = #{productId} AND p.deleted = 0 AND p.listing_status = 1
           AND (p.listing_at IS NULL OR p.listing_at &lt;= NOW())

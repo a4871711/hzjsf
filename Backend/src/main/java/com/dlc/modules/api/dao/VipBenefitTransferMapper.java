@@ -13,6 +13,9 @@ import java.util.Map;
  * 第11步:按主键查/行锁查、过户单事务推进状态机(40→70)。
  */
 public interface VipBenefitTransferMapper {
+    Long findUnfinishedPrivateOrder(@Param("userId") Long userId, @Param("vipCardId") Long vipCardId);
+    int countPendingForCard(@Param("userId") Long userId, @Param("vipCardId") Long vipCardId);
+
 
     /** 发起转让:建转让单(费用>0→status=10待付费;=0→20待审核) */
     int insertSelective(VipBenefitTransfer transfer);

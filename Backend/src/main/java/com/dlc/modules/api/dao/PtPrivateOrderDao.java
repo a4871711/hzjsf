@@ -20,6 +20,7 @@ import java.util.Map;
 @Mapper
 @Repository
 public interface PtPrivateOrderDao {
+    int countMemberMonthlyProductOrders(@Param("memberId") Long memberId, @Param("productId") Long productId);
 
     PtPrivateOrderEntity queryObject(Long id);
 

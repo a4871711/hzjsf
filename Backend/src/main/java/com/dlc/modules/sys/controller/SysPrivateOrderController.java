@@ -39,6 +39,17 @@ public class SysPrivateOrderController extends AbstractController {
     @Autowired
     private SysPrivateOrderService sysPrivateOrderService;
 
+    @RequestMapping("/sharedAccount")
+    @RequiresPermissions("sys:privateOrder:save")
+    public R sharedAccount(@RequestBody Map<String, Object> params) {
+        Object id = params.get("orderId");
+        if (id == null) return R.error("缺少订单ID");
+        sysPrivateOrderService.addSharedAccount(Long.valueOf(id.toString()),
+                params.get("account") == null ? null : params.get("account").toString().trim(),
+                getUserId(), ShiroUtils.getUserEntity().getStoreAddrIds());
+        return R.ok();
+    }
+
     @RequestMapping("/list")
     @RequiresPermissions("sys:privateOrder:list")
     public R list(@RequestParam Map<String, Object> params) {

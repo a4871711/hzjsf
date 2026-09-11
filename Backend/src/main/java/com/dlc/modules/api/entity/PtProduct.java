@@ -44,6 +44,9 @@ public class PtProduct implements Serializable {
     /** 退款方式：1支持 2不支持 3人工审核 */
     private Integer refundType;
     private String refundRule;
+    private Integer monthlyPurchaseLimit;
+    public Integer getMonthlyPurchaseLimit() { return monthlyPurchaseLimit; }
+    public void setMonthlyPurchaseLimit(Integer value) { monthlyPurchaseLimit = value; }
     private Integer purchaseLimit;
     private Integer saleStock;
     private Integer soldCount;

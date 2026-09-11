@@ -146,6 +146,10 @@ public class VipTransferServiceImpl implements VipTransferService {
         if (vipBenefitMapper.countValidByUser(toUser.getUserId()) > 0) {
             throw new RRException(CodeAndMsg.ERROR_VIP_TO_USER_HAS_BENEFIT);
         }
+        userInfoMapper.lockUser(fromUser.getUserId());
+        if (vipBenefitTransferMapper.findUnfinishedPrivateOrder(fromUser.getUserId(), benefit.getVipCardId()) != null) {
+            throw new RRException("该权益关联的私教课程尚未结束，暂不能发起转让");
+        }
         // 18. 转让人名下无生效中的权益类型会员卡(cardNature=1):该类会员卡以持有权益为购买前提(-38,
         //     2026-07-10 方向翻转),权益转走会让生效中的会员卡失去前提,且转让人可借此绕开一人一份重新购权益
         if (vipBenefitTransferMapper.countValidNatureCardByUser(fromUser.getUserId()) > 0) {
@@ -440,6 +444,10 @@ public class VipTransferServiceImpl implements VipTransferService {
             log.error("VIP过户失败:转让人名下有生效中的权益类型会员卡,transferId={}, fromUserId={}",
                     transferId, t.getFromUserId());
             throw new RRException(CodeAndMsg.ERROR_VIP_TRANSFER_HAS_NATURE_CARD);
+        }
+        userInfoMapper.lockUser(t.getFromUserId());
+        if (vipBenefitTransferMapper.findUnfinishedPrivateOrder(t.getFromUserId(), vb.getVipCardId()) != null) {
+            throw new RRException("该权益关联的私教课程尚未结束，暂不能完成转让");
         }
         // 复核受让人未持有效权益(与 checkTransferable 第17条同款):审核通过到确认之间最长 N 天,
         // 受让人可能已自购权益或接收了别的转让;一人一份口径下不可再过户给他。处置同过期分支:

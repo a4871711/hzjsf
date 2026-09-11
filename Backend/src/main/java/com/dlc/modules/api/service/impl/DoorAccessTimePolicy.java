@@ -2,11 +2,11 @@ package com.dlc.modules.api.service.impl;
 
 import java.time.LocalDateTime;
 
-/** 预约开门时间规则：开始前30分钟开放，开始后120分钟失效，结束边界不包含。 */
+/** 预约开门时间规则：开始前30分钟开放，开始后90分钟失效（开放窗口共120分钟），结束边界不包含。 */
 public final class DoorAccessTimePolicy {
 
     public static final int ADVANCE_MINUTES = 30;
-    public static final int AFTER_START_MINUTES = 120;
+    public static final int AFTER_START_MINUTES = 90;
 
     private DoorAccessTimePolicy() {
     }

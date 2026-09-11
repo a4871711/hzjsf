@@ -1508,6 +1508,9 @@ export default {
 		});
 	},
 	// 私教购买记录-保存或清空备注
+    privateOrder_sharedAccount(data) {
+        return $http({ url: $http.adornUrl('/sys/privateOrder/sharedAccount'), method: 'post', contentType: 'json', data: $http.adornData(data, false, 'json') });
+    },
 	privateOrder_remark(data) {
 		return $http({
 			url: $http.adornUrl('/sys/privateOrder/remark'),
@@ -1664,6 +1667,9 @@ export default {
 		});
 	},
 	// 私教预约记录-完成核销({appointmentId})
+	privateAppointment_signCode(data) {
+        return $http({ url: $http.adornUrl('/sys/privateAppointment/signCode'), method: 'get', params: $http.adornParams(data) });
+    },
 	privateAppointment_finish(data) {
 		return $http({
 			url: $http.adornUrl('/sys/privateAppointment/finish'),

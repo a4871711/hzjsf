@@ -40,18 +40,19 @@
     <select id="queryMyBenefits" resultType="java.util.HashMap">
         SELECT b.id AS benefitId,
                b.benefit_no AS benefitNo,
-               b.order_id AS orderId,
-               o.order_no AS orderNo,
-               ip.id AS installmentPlanId,
-               ip.installment_count AS installmentCount,
-               ip.current_period AS installmentCurrentPeriod,
-               ip.status AS installmentStatus,
+               CASE WHEN b.member_id = #{userId} THEN b.order_id ELSE NULL END AS orderId,
+               CASE WHEN b.member_id = #{userId} THEN o.order_no ELSE NULL END AS orderNo,
+               CASE WHEN b.member_id = #{userId} THEN ip.id ELSE NULL END AS installmentPlanId,
+               CASE WHEN b.member_id = #{userId} THEN ip.installment_count ELSE NULL END AS installmentCount,
+               CASE WHEN b.member_id = #{userId} THEN ip.current_period ELSE NULL END AS installmentCurrentPeriod,
+               CASE WHEN b.member_id = #{userId} THEN ip.status ELSE NULL END AS installmentStatus,
                b.product_id AS productId,
                b.store_id AS storeId,
                b.coach_id AS coachId,
                c.coach_name AS coachName,
-               o.order_source AS orderSource,
-               o.remark,
+               CASE WHEN b.member_id = #{userId} THEN o.order_source ELSE NULL END AS orderSource,
+               CASE WHEN b.member_id = #{userId} THEN o.remark ELSE NULL END AS remark,
+               (b.member_id != #{userId}) AS sharedAccount,
                COALESCE(p.product_name, o.product_name) AS productName,
                p.cover_url AS coverUrl,
                COALESCE(o.product_type_id, p.product_type_id) AS productTypeId,
@@ -74,7 +75,7 @@
                b.used_lessons AS usedLessons,
                b.frozen_lessons AS frozenLessons,
                b.remaining_lessons AS remainingLessons,
-               COALESCE(o.paid_at, b.created_at) AS purchasedAt,
+               CASE WHEN b.member_id = #{userId} THEN COALESCE(o.paid_at, b.created_at) ELSE NULL END AS purchasedAt,
                (b.status = 1 AND b.effective_at &gt; NOW()) AS activationPending,
                b.effective_at AS effectiveAt,
                b.expire_at AS expireAt,
@@ -88,7 +89,14 @@
         LEFT JOIN store_address sa ON sa.storeAddrId = b.store_id
         LEFT JOIN store s ON s.storeId = sa.storeId
         LEFT JOIN pt_coach c ON c.id = b.coach_id
-        WHERE b.member_id = #{userId}
+        WHERE (b.member_id = #{userId} OR EXISTS (
+            SELECT 1 FROM pt_private_order_account shared
+            INNER JOIN user_info su ON su.userId = shared.member_id
+            INNER JOIN pt_private_order so ON so.id = shared.order_id AND so.deleted = 0 AND so.order_status IN (1, 2)
+            WHERE shared.order_id = b.order_id AND shared.member_id = #{userId}
+              AND COALESCE(su.auditStatus, 0) != 2
+              AND NOT EXISTS (SELECT 1 FROM member_blacklist bl WHERE bl.user_id = su.userId AND bl.status = 1)
+        ))
         <if test="status != null and status != ''">
             AND CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 6 ELSE b.status END = #{status}
         </if>
@@ -102,7 +110,14 @@
     <select id="countMyBenefits" resultType="int">
         SELECT COUNT(*)
         FROM pt_member_private_benefit b
-        WHERE b.member_id = #{userId}
+        WHERE (b.member_id = #{userId} OR EXISTS (
+            SELECT 1 FROM pt_private_order_account shared
+            INNER JOIN user_info su ON su.userId = shared.member_id
+            INNER JOIN pt_private_order so ON so.id = shared.order_id AND so.deleted = 0 AND so.order_status IN (1, 2)
+            WHERE shared.order_id = b.order_id AND shared.member_id = #{userId}
+              AND COALESCE(su.auditStatus, 0) != 2
+              AND NOT EXISTS (SELECT 1 FROM member_blacklist bl WHERE bl.user_id = su.userId AND bl.status = 1)
+        ))
         <if test="status != null and status != ''">
             AND CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 6 ELSE b.status END = #{status}
         </if>

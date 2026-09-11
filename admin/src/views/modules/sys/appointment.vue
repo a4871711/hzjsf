@@ -2,7 +2,7 @@
   <div>
     <div class="page-head">
       <h2 class="page-title">预约记录</h2>
-      <p class="page-sub">新预约由教练确认，下课后自动销课；未确认的到开课时间自动取消。旧预约保留人工核销。</p>
+      <p class="page-sub">教练确认后，会员到店扫描动态上课码签课；未扫码由管理员人工签课，不再到时间自动完课。</p>
     </div>
 
     <!-- 顶部统计卡:取 list 返回的 stat -->
@@ -16,7 +16,7 @@
       <el-col :span="6">
         <el-card shadow="hover" class="stat-card">
           <div class="stat-num" style="color:#67C23A">{{ stat.finishedCount || 0 }}</div>
-          <div class="stat-label">已完成</div>
+          <div class="stat-label">已签课</div>
         </el-card>
       </el-col>
       <el-col :span="6">
@@ -45,6 +45,18 @@
       :tableHandles="tableHandles"
       @refresh="page()" />
 
+    <el-dialog title="门店动态上课码" :visible.sync="signVisible" width="420px" @close="stopSignCode">
+      <el-select v-model="signStoreId" placeholder="选择上课门店" @change="refreshSignCode" style="width:100%">
+        <el-option v-for="item in searchForm[2].options" :key="item.value" :value="item.value" :label="item.label" />
+      </el-select>
+      <div style="text-align:center;min-height:300px" v-loading="signLoading">
+        <vue-qr v-if="signCode" :text="signCode" :size="280" :margin="10" />
+        <p v-else>{{ signError || '请选择上课门店' }}</p>
+        <p>请会员在“我的预约”中点击“扫码签课”。</p>
+        <p style="color:#909399">二维码每45秒刷新，请使用当前显示的二维码。</p>
+        <el-button @click="refreshSignCode" :disabled="signLoading">刷新上课码</el-button>
+      </div>
+    </el-dialog>
     <!-- 预约详情抽屉 -->
     <el-drawer title="预约详情" :visible.sync="detailVisible" size="560px" :append-to-body="true">
       <div class="detail-wrap" v-if="detail">
@@ -221,10 +233,12 @@
 </template>
 
 <script>
+import VueQr from "vue-qr";
 export default {
-  components: {},
+  components: { VueQr },
   data() {
     return {
+      signVisible: false, signStoreId: null, signCode: "", signError: "", signLoading: false, signTimer: null, signSeq: 0,
       tableLoading: false,
       stat: {},
       searchData: {
@@ -241,7 +255,7 @@ export default {
         { type: "select", placeholder: "预约状态", prop: "appointmentStatus", width: 160, options: [
           { value: 5, label: '待教练确认' },
           { value: 1, label: '已预约' },
-          { value: 3, label: '已完成' },
+          { value: 3, label: '已签课' },
           { value: 2, label: '已取消' },
           { value: 4, label: '爽约' }
         ] },
@@ -251,6 +265,7 @@ export default {
         { label: "搜索", type: "primary", handle: e => { this.pagination.offset = 1; this.getData(); } },
       ],
       tableHandles: [
+        { label: "门店上课码", type: "success", isShow: () => this.checkBtn('sys:privateAppointment:finish'), handle: () => { this.signVisible = true; this.signStoreId = this.searchData.storeId || null; this.refreshSignCode(); } },
         { label: "教练代约课", type: "primary", icon: "el-icon-plus", isShow: () => this.checkBtn('sys:privateAppointment:coachBook'), handle: e => this.openBook() },
       ],
       tableData: [],
@@ -283,11 +298,11 @@ export default {
               handle: (row) => this.openRemark(row)
             },
             {
-              label: "完成",
+              label: "人工签课",
               type: "success",
               size: "mini",
               isShow: () => this.checkBtn('sys:privateAppointment:finish'),
-              disabled: (row) => row.appointmentStatus != 1 || Number(row.autoProcess) === 1,
+              disabled: (row) => row.appointmentStatus != 1,
               handle: (row) => this.finish(row)
             },
             {
@@ -330,13 +345,31 @@ export default {
     this.getData();
     this.getStoreList();
   },
+  beforeDestroy() { this.stopSignCode(); },
+  deactivated() { this.signVisible = false; this.stopSignCode(); },
   methods: {
+    stopSignCode() { clearTimeout(this.signTimer); this.signTimer = null; this.signSeq++; this.signCode = ''; this.signLoading = false; },
+    async refreshSignCode() {
+      this.stopSignCode();
+      if (!this.signVisible || !this.signStoreId) return;
+      const seq = this.signSeq;
+      this.signLoading = true; this.signError = '';
+      try {
+        const res = await this.apis.privateAppointment_signCode({ storeId: this.signStoreId });
+        if (seq !== this.signSeq || !this.signVisible) return;
+        if (!res || res.code !== 0 || !res.data || !res.data.code) throw new Error((res && res.msg) || '上课码加载失败');
+        this.signCode = res.data.code;
+        this.signTimer = setTimeout(() => this.refreshSignCode(), 45000);
+      } catch (e) {
+        if (seq === this.signSeq) { this.signCode = ''; this.signError = (e && e.message) || '上课码加载失败，请刷新'; }
+      } finally { if (seq === this.signSeq) this.signLoading = false; }
+    },
     // 预约状态:1已预约蓝 / 3已完成绿 / 2已取消灰 / 4爽约红
     statusTag(status) {
       var map = {
         5: ['待教练确认', '#fdf6ec', '#E6A23C', '#faecd8'],
         1: ['已预约', '#ecf5ff', '#409EFF', '#d9ecff'],
-        3: ['已完成', '#f0f9eb', '#67C23A', '#e1f3d8'],
+        3: ['已签课', '#f0f9eb', '#67C23A', '#e1f3d8'],
         2: ['已取消', '#f4f4f5', '#909399', '#e9e9eb'],
         4: ['爽约', '#fef0f0', '#F56C6C', '#fde2e2']
       };
@@ -384,7 +417,7 @@ export default {
     },
     // 完成核销
     finish(row) {
-      this.$confirm('确认将该预约标记为已完成（核销课时）？', '提示', {
+      this.$confirm('确认会员已经上课，人工完成签课并扣除对应课时？', '提示', {
         confirmButtonText: '确定',
         cancelButtonText: '取消',
         type: 'warning'
@@ -392,7 +425,7 @@ export default {
         return this.apis.privateAppointment_finish({ appointmentId: row.id });
       }).then((res) => {
         if (res && res.code === 0) {
-          this.$message.success('核销成功');
+          this.$message.success('签课完成');
           this.getData();
         }
       }).catch(() => { /* 取消或失败(拦截器已弹错) */ });

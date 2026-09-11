@@ -38,6 +38,37 @@ import org.slf4j.LoggerFactory;
 @Service("sysPrivateOrderService")
 public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
 
+    @Autowired
+    private com.dlc.modules.api.dao.PrivateOrderAccountDao privateOrderAccountDao;
+    @Autowired
+    private com.dlc.modules.api.dao.UserInfoMapper sharedUserInfoMapper;
+    @Autowired
+    private com.dlc.modules.api.dao.MemberBlacklistMapper memberBlacklistMapper;
+
+    @Override
+    public void addSharedAccount(Long orderId, String account, Long operatorId, String storeIds) {
+        if (orderId == null || account == null || !account.matches("[0-9]{1,20}")) {
+            throw new RRException("请输入注册手机号或会员ID");
+        }
+        if (!existsInScope(orderId, storeIds)) throw new RRException("订单不存在");
+        PtPrivateOrderEntity order = ptPrivateOrderDao.queryObject(orderId);
+        if (order == null || (!Integer.valueOf(1).equals(order.getOrderStatus()) && !Integer.valueOf(2).equals(order.getOrderStatus()))) {
+            throw new RRException("仅已付款且未取消、未退款的课程可关联账号");
+        }
+        List<Long> members = privateOrderAccountDao.findRegistered(account);
+        if (members.isEmpty()) throw new RRException("该账号未注册，请联系注册后再关联");
+        if (members.size() > 1) throw new RRException("匹配到多个账号，请使用会员ID关联");
+        Long memberId = members.get(0);
+        sharedUserInfoMapper.lockUser(memberId);
+        com.dlc.modules.api.entity.UserInfo member = sharedUserInfoMapper.selectByPrimaryKey(memberId);
+        if (member == null) throw new RRException("该账号未注册，请联系注册后再关联");
+        if (Integer.valueOf(2).equals(member.getAuditStatus()) || memberBlacklistMapper.countActiveByUserId(memberId) > 0) {
+            throw new RRException("该账号已被拉黑，无法关联");
+        }
+        if (memberId.equals(order.getMemberId())) throw new RRException("购买人已默认关联，无需重复添加");
+        privateOrderAccountDao.add(orderId, memberId, operatorId);
+    }
+
     private static final Logger log = LoggerFactory.getLogger(SysPrivateOrderServiceImpl.class);
     private static final BigDecimal MAX_MANUAL_AMOUNT = new BigDecimal("99999999.99");
 
@@ -78,6 +109,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         Map<String, Object> detail = sysPrivateOrderDao.queryDetail(id, storeIds);
         if (detail != null) {
             detail.put("couponRel", sysPrivateOrderDao.queryCouponRel(id));
+            detail.put("sharedAccounts", privateOrderAccountDao.list(id));
             // 订单门店权限校验通过后，再读取该订单的分期账单。
             PtOrderInstallmentPlanEntity plan = installmentPlanDao.selectByOrderId(id);
             detail.put("installmentPlan", plan);
@@ -124,6 +156,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         BigDecimal paidAmount = requiredAmount(params.get("paidAmount"));
         String remark = buildManualRemark(params.get("remark"));
 
+        sharedUserInfoMapper.lockUser(memberId);
         Map<String, Object> member = sysPrivateOrderDao.queryMemberSnapshot(memberId, storeIds);
         if (member == null) {
             throw new RRException("会员不存在或不在当前门店权限范围内");
@@ -131,6 +164,12 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         PtProduct product = sysPrivateOrderDao.queryProductSnapshot(productId, storeId, storeIds);
         if (product == null) {
             throw new RRException("商品不存在、未上架或不适用于所选门店");
+        }
+        if (product.getPurchaseLimit() != null && ptPrivateOrderDao.countMemberProductOrders(memberId, productId) >= product.getPurchaseLimit()) {
+            throw new RRException("已达到本课程每人最多购买次数");
+        }
+        if (product.getMonthlyPurchaseLimit() != null && ptPrivateOrderDao.countMemberMonthlyProductOrders(memberId, productId) >= product.getMonthlyPurchaseLimit()) {
+            throw new RRException("已达到本课程每月最多购买次数");
         }
         if (product.getServiceType() == null || product.getLessonCount() == null
                 || product.getLessonCount() <= 0 || product.getDurationMinutes() == null

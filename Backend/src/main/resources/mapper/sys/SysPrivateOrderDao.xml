@@ -304,6 +304,8 @@
                p.lesson_count AS lessonCount,
                p.duration_minutes AS durationMinutes,
                p.validity_days AS validityDays,
+               p.purchase_limit AS purchaseLimit,
+               p.monthly_purchase_limit AS monthlyPurchaseLimit,
                p.sale_stock AS saleStock,
                p.sold_count AS soldCount
         FROM pt_product p

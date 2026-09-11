@@ -2,9 +2,9 @@
 	<view class="booking-page">
 		<view class="course-card">
 			<view class="course-name">{{ productName }}</view>
-			<view class="course-tip" v-if="coachBooking">为 {{ memberName }} 约课，提交后直接预约成功，无需会员确认，下课后自动销课。</view>
+			<view class="course-tip" v-if="coachBooking">为 {{ memberName }} 约课，提交后直接预约成功，无需会员确认，到店后请会员扫描门店上课码签课。</view>
             <view class="course-tip" v-else>提交后请联系教练确认，确保约课成功；开课前未确认将自动取消。</view>
-			<view class="course-tip" v-else>每次预约消耗1节课，本商品每人每日最多可上 {{ dailyLessonLimit }} 节。
+			<view class="course-tip">每次预约消耗1节课，本商品每人每日最多可上 {{ dailyLessonLimit }} 节。
 			</view>
 		</view>
 
@@ -291,7 +291,7 @@
 				const slot = this.selectedSlot;
 				uni.showModal({
 					title: '确认预约',
-					content: this.date + ' ' + slot.startTime + '-' + slot.endTime + '\n' + this.selectedCoach.coachName + ' · ' + this.selectedStore.storeName + (this.coachBooking ? '\n下课后自动销课。' : '\n请联系教练确认，确保约课成功。开课前未确认将自动取消。'),
+					content: this.date + ' ' + slot.startTime + '-' + slot.endTime + '\n' + this.selectedCoach.coachName + ' · ' + this.selectedStore.storeName + (this.coachBooking ? '\n到店后请会员扫描门店上课码签课。' : '\n请联系教练确认，确保约课成功。开课前未确认将自动取消。'),
 					confirmText: '确认预约',
 					success: (res) => {
 						if (res.confirm) this.submitBook();

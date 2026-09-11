@@ -149,6 +149,17 @@
             <el-col :span="24"><span class="lab">支付时间</span>{{ paymentDetail.recordPaidAt || '—' }}</el-col>
           </el-row>
         </div>
+        <div class="detail-section-title">关联使用账号</div>
+        <p>购买人 {{ detail.memberName }} 默认关联；其他账号共用课时，仅购买人可见订单及分期账单。</p>
+        <el-table :data="detail.sharedAccounts || []" size="small" border>
+          <el-table-column label="会员ID" prop="memberId" width="100" />
+          <el-table-column label="昵称" prop="nickname" />
+          <el-table-column label="手机号" prop="phone" />
+        </el-table>
+        <div v-if="checkBtn('sys:privateOrder:save')" style="display:flex;gap:10px;margin-top:12px">
+          <el-input v-model="sharedAccountInput" maxlength="20" placeholder="输入已注册手机号或会员ID" />
+          <el-button type="primary" :loading="sharedAccountLoading" @click="addSharedAccount">添加关联</el-button>
+        </div>
         <div class="detail-section-title">整单信息</div>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">订单编号</span>{{ detail.orderNo || '—' }}</el-col>
@@ -380,6 +391,7 @@ export default {
         },
       ],
       pagination: { limit: 10, offset: 1, total: 1 },
+      sharedAccountInput: "", sharedAccountLoading: false,
       detailVisible: false,
       paymentDetail: null,
       detail: null,
@@ -728,7 +740,23 @@ export default {
         this.remarkLoading = false;
       }
     },
+    async addSharedAccount() {
+      const account = this.sharedAccountInput.trim();
+      if (!this.detail || this.sharedAccountLoading) return;
+      if (!/^[0-9]{1,20}$/.test(account)) { this.$message.warning('请输入注册手机号或会员ID'); return; }
+      const orderId = this.detail.id;
+      this.sharedAccountLoading = true;
+      try {
+        const res = await this.apis.privateOrder_sharedAccount({ orderId, account });
+        if (!res || res.code !== 0) return;
+        this.$message.success('关联成功，课时由双方共同使用');
+        const info = await this.apis.privateOrder_info({ id: orderId });
+        if (this.detail && this.detail.id === orderId) { this.detail = info.entity; this.sharedAccountInput = ''; }
+      } catch (e) { this.$message.error((e && e.message) || '关联失败'); }
+      finally { this.sharedAccountLoading = false; }
+    },
     async openDetail(row) {
+      this.sharedAccountInput = '';
       this.paymentDetail = row;
       this.detail = null;
       this.detailVisible = true;

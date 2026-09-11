@@ -200,4 +200,21 @@
             </if>
         </where>
     </select>
+    <!-- 锁定当前订单，不能用事务内旧快照漏掉刚刚建立的权益价私教订单。 -->
+    <select id="findUnfinishedPrivateOrder" resultType="long">
+        SELECT o.id FROM pt_private_order o
+        LEFT JOIN pt_member_private_benefit b ON b.order_id = o.id
+        WHERE o.member_id = #{userId} AND o.benefit_vip_card_id = #{vipCardId}
+          AND o.deleted = 0 AND o.order_status IN (0, 1, 2)
+          AND (o.order_status = 0 OR b.frozen_lessons &gt; 0 OR
+              (b.status IN (1, 5) AND b.remaining_lessons &gt; 0 AND
+               (b.status = 5 OR b.expire_at IS NULL OR b.expire_at &gt; NOW())))
+        ORDER BY o.id LIMIT 1 FOR UPDATE
+    </select>
+    <select id="countPendingForCard" resultType="int">
+        SELECT COUNT(*) FROM vip_benefit_transfer t
+        INNER JOIN vip_benefit b ON b.vip_benefit_id = t.vip_benefit_id
+        WHERE t.from_user_id = #{userId} AND b.vip_card_id = #{vipCardId}
+          AND (t.status IN (20, 40) OR (t.status = 10 AND t.created_date &gt; DATE_SUB(NOW(), INTERVAL 30 MINUTE)))
+    </select>
 </mapper>

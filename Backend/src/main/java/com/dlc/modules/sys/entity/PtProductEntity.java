@@ -46,6 +46,13 @@ public class PtProductEntity implements Serializable {
     private String refundRule;
     /** 可见人群 JSON 字符串，例如 ["member","new_user","student"] */
     private String visibleGroups;
+    /** 表单显式开关；null表示旧调用未提交，保留原配置。 */
+    private Integer purchaseLimitEnabled;
+    public Integer getPurchaseLimitEnabled() { return purchaseLimitEnabled; }
+    public void setPurchaseLimitEnabled(Integer value) { purchaseLimitEnabled = value; }
+    private Integer monthlyPurchaseLimit;
+    public Integer getMonthlyPurchaseLimit() { return monthlyPurchaseLimit; }
+    public void setMonthlyPurchaseLimit(Integer value) { monthlyPurchaseLimit = value; }
     private Integer purchaseLimit;
     /** 可售库存，NULL=不限量 */
     private Integer saleStock;

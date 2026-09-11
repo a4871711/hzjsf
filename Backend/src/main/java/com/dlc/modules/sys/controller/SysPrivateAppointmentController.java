@@ -31,6 +31,28 @@ public class SysPrivateAppointmentController extends AbstractController {
     @Autowired
     private SysPrivateAppointmentService sysPrivateAppointmentService;
 
+    @Autowired
+    private com.dlc.modules.api.service.PrivateSignCodeService privateSignCodeService;
+    @Autowired
+    private com.dlc.modules.sys.service.SysStoreAddressService storeAddressService;
+
+    /** 动态签课码仅限有签课权限且管辖该门店的管理员生成。 */
+    @RequestMapping("/signCode")
+    @RequiresPermissions("sys:privateAppointment:finish")
+    public R signCode(Long storeId) {
+        String scope = ShiroUtils.getUserEntity().getStoreAddrIds();
+        boolean allowed = scope == null || scope.trim().isEmpty();
+        if (!allowed && storeId != null) {
+            for (String id : scope.split(",")) {
+                if (String.valueOf(storeId).equals(id.trim())) allowed = true;
+            }
+        }
+        if (!allowed || storeId == null || storeAddressService.queryObject(storeId) == null) {
+            return R.error("门店不存在或无权操作");
+        }
+        return R.ok().put("data", privateSignCodeService.issue(storeId));
+    }
+
     /** 列表 + 顶部统计卡(待上课/已完成/已取消/爽约,统计不吃 appointmentStatus 筛选) */
     @RequestMapping("/list")
     @RequiresPermissions("sys:privateAppointment:list")

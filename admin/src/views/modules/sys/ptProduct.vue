@@ -155,9 +155,13 @@
               </el-form-item>
             </el-col>
             <el-col :span="12">
-              <el-form-item label="每人限购" prop="purchaseLimit">
-                <el-input v-model="form.purchaseLimit" placeholder="留空=不限购" />
+              <el-form-item label="是否限购">
+                <el-radio-group v-model="form.purchaseLimitEnabled"><el-radio :label="0">否</el-radio><el-radio :label="1">是</el-radio></el-radio-group>
               </el-form-item>
+              <template v-if="form.purchaseLimitEnabled === 1">
+                <el-form-item label="每人最多购买次数"><el-input v-model="form.purchaseLimit" placeholder="正整数；留空不限制累计次数" /></el-form-item>
+                <el-form-item label="每月最多购买次数"><el-input v-model="form.monthlyPurchaseLimit" placeholder="正整数；按自然月计算" /></el-form-item>
+              </template>
             </el-col>
             <el-col :span="12">
               <el-form-item label="可售库存" prop="saleStock">
@@ -624,6 +628,8 @@ export default {
         refundType: 2,
         refundRule: '',
         visibleGroupsArr: [], // 前端辅助：提交时 join 成 visibleGroups 字符串
+        purchaseLimitEnabled: 0,
+        monthlyPurchaseLimit: '',
         purchaseLimit: '',
         saleStock: '',
         bookingGapMinutes: 0,
@@ -923,6 +929,8 @@ export default {
     buildPayload () {
       var f = this.form
       var data = Object.assign({}, f)
+      data.purchaseLimit = f.purchaseLimitEnabled === 1 && f.purchaseLimit !== '' ? Number(f.purchaseLimit) : null
+      data.monthlyPurchaseLimit = f.purchaseLimitEnabled === 1 && f.monthlyPurchaseLimit !== '' ? Number(f.monthlyPurchaseLimit) : null
       // 移除前端辅助字段
       delete data.validityLong
       delete data.visibleGroupsArr
@@ -961,6 +969,13 @@ export default {
         if (!valid) {
           this.$message.warning('请完善必填项')
           return
+        }
+        if (this.form.purchaseLimitEnabled === 1) {
+          const limits = [this.form.purchaseLimit, this.form.monthlyPurchaseLimit].filter(x => x !== '' && x != null)
+          if (!limits.length || limits.some(x => !Number.isInteger(Number(x)) || Number(x) < 1 || Number(x) > 2147483647)) {
+            this.$message.warning('请至少填写一种限购次数，且必须是正整数')
+            return
+          }
         }
         // 前端补充校验：分期/附赠开启时的必填与范围
         var f = this.form

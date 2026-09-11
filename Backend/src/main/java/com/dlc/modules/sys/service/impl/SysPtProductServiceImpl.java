@@ -73,6 +73,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         if (p == null) {
             return null;
         }
+        p.setPurchaseLimitEnabled(p.getPurchaseLimit() != null || p.getMonthlyPurchaseLimit() != null ? 1 : 0);
         fillSubConfigs(p);
         return p;
     }
@@ -147,6 +148,10 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         // 兼容旧后台或其他调用方未提交新开关：保留商品当前配置，不能把已隐藏状态重置为显示。
         if (entity.getLessonCountVisible() == null) {
             entity.setLessonCountVisible(old.getLessonCountVisible());
+        }
+        if (entity.getPurchaseLimitEnabled() == null) {
+            if (entity.getPurchaseLimit() == null) entity.setPurchaseLimit(old.getPurchaseLimit());
+            if (entity.getMonthlyPurchaseLimit() == null) entity.setMonthlyPurchaseLimit(old.getMonthlyPurchaseLimit());
         }
         normalizeVisibleGroups(entity, true);
         validateBase(entity);
@@ -268,6 +273,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         copy.setRefundRule(src.getRefundRule());
         copy.setVisibleGroups(src.getVisibleGroups());
         copy.setPurchaseLimit(src.getPurchaseLimit());
+        copy.setMonthlyPurchaseLimit(src.getMonthlyPurchaseLimit());
         copy.setSaleStock(src.getSaleStock());
         copy.setSoldCount(0);
         copy.setBookingGapMinutes(src.getBookingGapMinutes());
@@ -377,6 +383,19 @@ public class SysPtProductServiceImpl implements SysPtProductService {
     }
 
     private void validateBase(PtProductEntity e) {
+        if (e.getPurchaseLimitEnabled() != null && e.getPurchaseLimitEnabled() != 0 && e.getPurchaseLimitEnabled() != 1) {
+            throw new RRException("限购开关只能为是或否");
+        }
+        if (Integer.valueOf(0).equals(e.getPurchaseLimitEnabled())) {
+            e.setPurchaseLimit(null); e.setMonthlyPurchaseLimit(null);
+        }
+        if ((e.getPurchaseLimit() != null && e.getPurchaseLimit() <= 0) ||
+                (e.getMonthlyPurchaseLimit() != null && e.getMonthlyPurchaseLimit() <= 0)) {
+            throw new RRException("限购次数必须为正整数");
+        }
+        if (Integer.valueOf(1).equals(e.getPurchaseLimitEnabled()) && e.getPurchaseLimit() == null && e.getMonthlyPurchaseLimit() == null) {
+            throw new RRException("开启限购后，请至少填写一种购买次数限制");
+        }
         if (StringUtils.isBlank(e.getProductName())) {
             throw new RRException("商品名称不能为空");
         }

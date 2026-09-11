@@ -142,6 +142,14 @@ public class PrivateAppointmentController extends BaseController {
         return R.reOk();
     }
 
+    /** 会员扫描后台展示的门店动态码，只能签本人已确认的预约。 */
+    @RequestMapping("/sign")
+    public R sign(Long appointmentId, String code, HttpServletRequest request) {
+        if (appointmentId == null || isBlank(code)) return R.reError("请扫描门店上课码");
+        privateAppointmentService.signByMember(getUserVo(request).getUserId(), appointmentId, code);
+        return R.reOk();
+    }
+
     private boolean isBlank(String s) {
         return s == null || s.trim().isEmpty();
     }

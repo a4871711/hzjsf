@@ -38,7 +38,7 @@ public class PtPrivateAppointmentEntity implements Serializable {
     private Integer lessonCount;
     /** 预约状态:1已预约 2已取消 3已完成 4爽约 5待教练确认 */
     private Integer appointmentStatus;
-    /** 新预约启用到时自动处理；旧记录为0，不追溯销课。 */
+    /** 新预约启用未确认超时取消；不用于自动完课，旧记录为0。 */
     private Integer autoProcess;
     public Integer getAutoProcess() { return autoProcess; }
     public void setAutoProcess(Integer autoProcess) { this.autoProcess = autoProcess; }

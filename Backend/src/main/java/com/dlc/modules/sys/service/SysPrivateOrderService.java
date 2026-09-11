@@ -10,6 +10,8 @@ import java.util.Map;
  * @author claude
  */
 public interface SysPrivateOrderService {
+    void addSharedAccount(Long orderId, String account, Long operatorId, String storeIds);
+
 
     List<Map<String, Object>> queryList(Map<String, Object> params);
 
