@@ -37,7 +37,7 @@
             t.user_id           AS userId,
             u.nickname          AS nickname,
             u.phone             AS phone,
-            sa.storeName        AS memberStoreName,
+            COALESCE(NULLIF(TRIM(sa.storeName), ''), order_sa.storeName) AS memberStoreName,
             t.card_order_id     AS cardOrderId,
             fc.cardName         AS cardName,
             t.pause_type        AS pauseType,
@@ -53,9 +53,10 @@
             DATE_FORMAT(t.created_date, '%Y-%m-%d %H:%i:%s') AS createdDate
         FROM card_pause_record t
         LEFT JOIN user_info u ON t.user_id = u.userId
-        <!-- user_info.nowStoreId 保存 store_address 主键，展示会员当前所属门店。 -->
+        <!-- 当前门店优先；未设置或门店名称缺失时，展示本次停卡对应订单的购卡门店，不回写会员归属。 -->
         LEFT JOIN store_address sa ON u.nowStoreId = sa.storeAddrId
         LEFT JOIN card_order co ON t.card_order_id = co.cardOrderId
+        LEFT JOIN store_address order_sa ON co.storeAddressId = order_sa.storeAddrId
         LEFT JOIN fit_card fc ON co.cardId = fc.fitCardId
         <include refid="Filter"/>
         ORDER BY t.created_date DESC
