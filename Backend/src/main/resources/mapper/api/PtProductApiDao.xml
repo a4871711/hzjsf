@@ -2,17 +2,20 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.dlc.modules.api.dao.PtProductApiDao">
 
-    <sql id="listCols">
-        p.id, p.product_no, p.product_name, p.product_subtitle, p.product_type_id,
-        (select type_name from pt_product_type where id = p.product_type_id) as typeName,
-        p.service_type, p.category_id, p.category_name, p.cover_url, p.product_intro, p.target_desc,
-        p.original_price, p.sale_price,
+    <sql id="configuredBenefitPrice">
         (select r.benefit_price
            from pt_product_benefit_price r
            inner join vip_benefit_card c on c.vip_card_id = r.vip_card_id and c.status = 1
           where r.product_id = p.id
           order by r.id asc
-          limit 1) as benefitPrice,
+          limit 1)
+    </sql>
+
+    <sql id="listCols">
+        p.id, p.product_no, p.product_name, p.product_subtitle, p.product_type_id,
+        (select type_name from pt_product_type where id = p.product_type_id) as typeName,
+        p.service_type, p.category_id, p.category_name, p.cover_url, p.product_intro, p.target_desc,
+        p.original_price, p.sale_price,
         p.member_price, p.new_user_price,
         p.lesson_count, p.lesson_count_visible, p.duration_minutes, p.validity_days,
         p.refund_type, p.refund_rule, p.purchase_limit, p.sale_stock, p.sold_count,
@@ -43,7 +46,7 @@
             <when test="courseKind == 'private'">
                 AND p.product_type_id NOT IN (
                     SELECT id FROM pt_product_type
-                    WHERE deleted = 0 AND type_name IN ('体验服务', '团课', '小班课')
+                    WHERE deleted = 0 AND type_name IN ('体验服务', '体验课', '团课', '小班课', '伴练服务', '伴练')
                 )
             </when>
             <when test="courseKind == 'group'">
@@ -52,10 +55,16 @@
                     WHERE deleted = 0 AND type_name IN ('团课', '小班课')
                 )
             </when>
+            <when test="courseKind == 'companion'">
+                AND p.product_type_id IN (
+                    SELECT id FROM pt_product_type
+                    WHERE deleted = 0 AND type_name IN ('伴练服务', '伴练')
+                )
+            </when>
             <when test="courseKind == 'experience'">
                 AND p.product_type_id IN (
                     SELECT id FROM pt_product_type
-                    WHERE deleted = 0 AND type_name = '体验服务'
+                    WHERE deleted = 0 AND type_name IN ('体验服务', '体验课')
                 )
             </when>
         </choose>
@@ -80,14 +89,23 @@
     </sql>
 
     <select id="queryObject" resultType="com.dlc.modules.api.entity.PtProduct">
-        select <include refid="listCols"/>, p.product_detail
+        select <include refid="listCols"/>, <include refid="configuredBenefitPrice"/> as benefitPrice, p.product_detail
         from pt_product p
         where p.id = #{value} and p.deleted = 0 and p.listing_status = 1
           and (p.unlisting_at is null or p.unlisting_at &gt; now())
     </select>
 
     <select id="queryList" resultType="com.dlc.modules.api.entity.PtProduct">
-        select <include refid="listCols"/>
+        <bind name="memberId" value="priceMemberId"/>
+        select <include refid="listCols"/>,
+        <!-- 登录会员复用下单的权益资格条件；未命中时保留商品配置展示价。 -->
+        COALESCE(
+            (select r.benefit_price from pt_product_benefit_price r
+             where r.product_id = p.id
+             <include refid="com.dlc.modules.api.dao.PtPrivateOrderDao.benefitPriceEligibility"/>
+             order by r.benefit_price asc, r.id asc limit 1),
+            <include refid="configuredBenefitPrice"/>
+        ) as benefitPrice
         from pt_product p
         where <include refid="listWhere"/>
         <choose>

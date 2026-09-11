@@ -120,7 +120,7 @@
 					{
 						id: 9,
 						url: '/pagesA/private_benefit/private_benefit',
-						title: '我的私教课程',
+						title: '去约课',
 						icon_img: '/static/image/my_icon02.png'
 					},
 					{

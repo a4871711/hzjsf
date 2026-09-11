@@ -220,7 +220,7 @@
 				{
 					"path": "private_benefit/private_benefit",
 					"style": {
-						"navigationBarTitleText": "我的私教课程",
+						"navigationBarTitleText": "去约课",
 						"enablePullDownRefresh": true
 					}
 				},

@@ -44,14 +44,12 @@
 			<view class="clear-search" v-if="keyword" @click="clearSearch">清除</view>
 		</view>
 
+        <view class="category-row">
+            <view v-for="item in courseCategories" :key="item.value"
+                class="category-pill" :class="{ selected: courseKind === item.value }"
+                @click="selectCategory(item.value)">{{ item.label }}</view>
+        </view>
 		<view class="filter-row">
-			<picker class="filter-picker" :range="productTypeOptions" range-key="label" :value="productTypeIndex"
-				@change="onProductTypeChange">
-				<view class="filter-pill">
-					<text class="filter-label">{{ productTypeOptions[productTypeIndex].label }}</text>
-					<u-icon class="filter-arrow" name="arrow-down" color="#A2A3AB" size="12"></u-icon>
-				</view>
-			</picker>
 			<picker class="filter-picker" :range="serviceOptions" range-key="label" :value="serviceIndex"
 				@change="onServiceChange">
 				<view class="filter-pill">
@@ -71,17 +69,11 @@
 		<view class="course-list" v-if="list.length">
 			<view class="course-card" v-for="item in list" :key="item.id" @click="openDetail(item)">
 				<image class="course-cover" :src="item.coverUrl || fallbackCover" mode="aspectFill"></image>
-				<view class="benefit-price-box" v-if="hasBenefitPrice(item)">
-					<text class="benefit-price-label">权益价</text>
-					<text class="benefit-price-currency">¥</text>
-					<text class="benefit-price-value">{{ priceText(item.benefitPrice) }}</text>
-				</view>
 				<view class="course-content">
 					<view class="course-name ellipsis">{{ item.productName }}</view>
 					<view class="tag-row">
 						<text class="tag primary">{{ courseKindText(item) }}</text>
 						<text class="tag">{{ serviceTypeText(item.serviceType) }}</text>
-						<text class="tag" v-if="item.categoryName">{{ item.categoryName }}</text>
 					</view>
 					<view class="course-meta">
 						<text v-if="Number(item.lessonCountVisible) !== 0">{{ item.lessonCount || 0 }} 课时 · </text>单次 {{ item.durationMinutes || 0 }} 分钟 · {{ validityText(item.validityDays) }}
@@ -92,6 +84,7 @@
 						<text class="currency">¥</text>
 						<text class="price">{{ priceText(item.salePrice) }}</text>
 						<text class="origin-price" v-if="showOrigin(item)">¥{{ priceText(item.originalPrice) }}</text>
+                        <text class="benefit-price-inline" v-if="hasBenefitPrice(item)">权益价 ¥{{ priceText(item.benefitPrice) }}</text>
 						<view class="buy-btn" :class="{ disabled: !canBuy(item) }" @click.stop="buyOrView(item)">
 							{{ buyButtonText(item) }}
 						</view>
@@ -113,7 +106,7 @@
 </template>
 
 <script>
-	import { getPrivateProductList, getPrivateProductTypes, getStorePrivateCoaches } from '@/api/private-training.js'
+	import { getPrivateProductList, getStorePrivateCoaches } from '@/api/private-training.js'
 	import { getMyStore } from '@/api/index.js'
 
 	export default {
@@ -129,8 +122,14 @@
 				coachRequestSequence: 0,
 				storeRequestSequence: 0,
 				keyword: '',
-				productTypeOptions: [{ label: '商品类型', value: '' }],
-				productTypeIndex: 0,
+				courseKind: '',
+                courseCategories: [
+                    { label: '全部', value: '' },
+                    { label: '体验课', value: 'experience' },
+                    { label: '伴练', value: 'companion' },
+                    { label: '小班课', value: 'group' },
+                    { label: '私教', value: 'private' }
+                ],
 				serviceOptions: [
 					{ label: '服务类型', value: '' },
 					{ label: '一对一', value: 1 },
@@ -138,7 +137,7 @@
 				],
 				serviceIndex: 0,
 				sortOptions: [
-					{ label: '排序', value: '' },
+					{ label: '默认排序', value: '' },
 					{ label: '价格升序', value: 'priceAsc' },
 					{ label: '价格降序', value: 'priceDesc' },
 					{ label: '最新上架', value: 'newest' }
@@ -159,14 +158,11 @@
 		},
 		computed: {
 			emptyText() {
-				return '当前门店暂无可购买课程';
+				return this.hasFilter ? '当前筛选下暂无课程' : '当前门店暂无可购买课程';
 			},
 			hasFilter() {
-				return !!(this.keyword || this.productTypeIndex || this.serviceIndex || this.sortIndex);
+				return !!(this.keyword || this.courseKind || this.serviceIndex || this.sortIndex);
 			}
-		},
-		onLoad() {
-			this.loadProductTypes();
 		},
 		onShow() {
 			// tabBar 页面会被缓存，每次切回时都重新拉取，避免首次请求失败后一直保留空列表。
@@ -247,18 +243,6 @@
 				if (this.activeTab === 'coach') this.loadCoaches(false, done);
 				else this.loadList(true, done);
 			},
-			loadProductTypes() {
-				getPrivateProductTypes().then((res) => {
-					const rows = res.data || [];
-					this.productTypeOptions = [{ label: '商品类型', value: '' }].concat(rows.map((item) => ({
-						label: item.typeName,
-						value: item.id
-					})));
-				}).catch(() => {
-					this.productTypeOptions = [{ label: '商品类型', value: '' }];
-					this.productTypeIndex = 0;
-				});
-			},
 			loadCurrentStore(force, done) {
 				const sequence = ++this.storeRequestSequence;
 				const location = this.$store.state.latilongi || {};
@@ -290,13 +274,12 @@
 				});
 			},
 			buildParams() {
-				const productType = this.productTypeOptions[this.productTypeIndex] || this.productTypeOptions[0];
 				const service = this.serviceOptions[this.serviceIndex];
 				const sort = this.sortOptions[this.sortIndex];
 				const params = { page: this.page, limit: this.limit };
 				if (this.currentStore.storeAddrId) params.storeId = this.currentStore.storeAddrId;
 				if (this.keyword.trim()) params.keyword = this.keyword.trim();
-				if (productType && productType.value) params.productTypeId = productType.value;
+				if (this.courseKind) params.courseKind = this.courseKind;
 				if (service && service.value) params.serviceType = service.value;
 				if (sort && sort.value) params.sort = sort.value;
 				return params;
@@ -308,6 +291,8 @@
 				}
 				if (reset) {
 					this.page = 1;
+                    this.list = [];
+                    this.loaded = false;
 					this.noMore = false;
 				}
 				const sequence = ++this.requestSequence;
@@ -341,8 +326,9 @@
 				this.keyword = '';
 				this.loadList(true);
 			},
-			onProductTypeChange(e) {
-				this.productTypeIndex = Number(e.detail.value || 0);
+			selectCategory(value) {
+                if (this.courseKind === value) return;
+                this.courseKind = value;
 				this.loadList(true);
 			},
 			onServiceChange(e) {
@@ -355,7 +341,7 @@
 			},
 			resetFilters() {
 				this.keyword = '';
-				this.productTypeIndex = 0;
+				this.courseKind = '';
 				this.serviceIndex = 0;
 				this.sortIndex = 0;
 				this.loadList(true);
@@ -378,8 +364,9 @@
 			},
 			courseKindText(item) {
 				if (item.typeName === '团课' || item.typeName === '小班课') return '小班课';
-				if (item.typeName === '体验服务') return '体验课';
-				return '私教课程';
+				if (item.typeName === '体验服务' || item.typeName === '体验课') return '体验课';
+                if (item.typeName === '伴练服务' || item.typeName === '伴练') return '伴练';
+				return '私教';
 			},
 			serviceTypeText(value) {
 				return Number(value) === 2 ? '一对多' : '一对一';
@@ -444,37 +431,37 @@
 	.retry-text { color: #FF541A; }
 	.store-row { display: flex; height: 86rpx; padding: 0 30rpx; align-items: center; background: #FFF; }
 	.store-name { max-width: 520rpx; margin: 0 12rpx; color: #22232A; font-size: 29rpx; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-	.search-box { display: flex; height: 78rpx; margin: 4rpx 30rpx 20rpx; padding: 0 26rpx; align-items: center; border-radius: 39rpx; background: #F1F1F3; box-sizing: border-box; }
+	.search-box { display: flex; height: 78rpx; margin: 24rpx 30rpx; padding: 0 26rpx; align-items: center; border-radius: 39rpx; background: #F1F1F3; box-sizing: border-box; }
 	.search-box input { flex: 1; height: 78rpx; margin-left: 18rpx; color: #33343A; font-size: 27rpx; }
 	.search-placeholder { color: #A8A9B2; }
 	.clear-search { padding-left: 18rpx; color: #FF541A; font-size: 23rpx; }
-	.filter-row { display: flex; width: 100%; padding: 20rpx 24rpx; background: #FFF; border-bottom: 1rpx solid #E9E9EC; box-sizing: border-box; }
+	.filter-row { display: flex; width: 100%; padding: 0 24rpx 4rpx; box-sizing: border-box; }
 	.filter-picker { width: 0; min-width: 0; flex: 1; margin-right: 12rpx; overflow: hidden; }
 	.filter-picker:last-child { margin-right: 0; }
-	.filter-pill { position: relative; display: flex; width: 100%; height: 62rpx; padding: 0 32rpx; align-items: center; justify-content: center; border-radius: 31rpx; background: #F2F2F4; color: #777984; font-size: 23rpx; white-space: nowrap; box-sizing: border-box; overflow: hidden; }
+	.filter-pill { position: relative; display: flex; width: 100%; height: 62rpx; padding: 0 32rpx; align-items: center; justify-content: center; border-radius: 31rpx; background: #FFF; color: #777984; font-size: 23rpx; white-space: nowrap; box-sizing: border-box; overflow: hidden; }
 	.filter-label { display: block; width: 100%; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 	.filter-arrow { position: absolute; top: 50%; right: 15rpx; transform: translateY(-50%); }
 	.course-list { padding: 22rpx 22rpx 0; }
 	.course-card { position: relative; display: flex; min-height: 250rpx; margin-bottom: 20rpx; padding: 22rpx; border-radius: 24rpx; background: #FFF; box-shadow: 0 8rpx 28rpx rgba(35, 36, 42, .05); box-sizing: border-box; }
-	.course-cover { width: 210rpx; height: 210rpx; flex-shrink: 0; border-radius: 20rpx; background: #F0F0F0; }
+	.course-cover { width: 196rpx; height: 224rpx; flex-shrink: 0; border-radius: 20rpx; background: #F0F0F0; }
 	.course-content { flex: 1; min-width: 0; margin-left: 22rpx; }
 	.ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-	.course-name { padding-right: 180rpx; color: #22232A; font-size: 30rpx; line-height: 42rpx; font-weight: 800; }
-	.benefit-price-box { position: absolute; top: 22rpx; right: 22rpx; display: flex; align-items: center; }
-	.benefit-price-label { margin-right: 8rpx; padding: 4rpx 8rpx; border-radius: 7rpx; background: #FF541A; color: #FFF; font-size: 18rpx; }
-	.benefit-price-currency { margin-right: 4rpx; color: #F54718; font-size: 22rpx; font-weight: 800; }
-	.benefit-price-value { color: #F54718; font-size: 38rpx; font-weight: 900; }
+	.course-name { color: #22232A; font-size: 30rpx; line-height: 42rpx; font-weight: 800; }
+    .category-row { display: flex; gap: 10rpx; padding: 4rpx 24rpx 24rpx; }
+    .category-pill { flex: 1; min-width: 0; padding: 16rpx 0; text-align: center; border-radius: 40rpx; background: #ECEEF2; color: #656975; font-size: 25rpx; white-space: nowrap; }
+    .category-pill.selected { color: #FFF; background: #FF541A; font-weight: 700; }
+    .benefit-price-inline { flex-basis: 100%; margin-top: 5rpx; color: #858994; font-size: 20rpx; }
 	.tag-row { display: flex; margin-top: 12rpx; overflow: hidden; }
 	.tag { flex-shrink: 0; margin-right: 8rpx; padding: 5rpx 12rpx; border-radius: 8rpx; background: #F2F2F4; color: #777984; font-size: 20rpx; line-height: 26rpx; }
 	.tag.primary { background: #FFF0E7; color: #FF541A; }
-	.course-meta { margin-top: 12rpx; color: #84858E; font-size: 22rpx; line-height: 32rpx; white-space: nowrap; }
+	.course-meta { margin-top: 12rpx; color: #84858E; font-size: 22rpx; line-height: 32rpx; }
 	.store-text { margin-top: 5rpx; color: #A0A1A9; font-size: 21rpx; line-height: 30rpx; }
-	.price-row { display: flex; height: 58rpx; margin-top: 7rpx; align-items: center; }
+	.price-row { position: relative; display: flex; flex-wrap: wrap; min-height: 64rpx; margin-top: 12rpx; padding-right: 126rpx; align-items: center; }
 	.price-label { margin-right: 8rpx; padding: 4rpx 8rpx; border-radius: 7rpx; background: #FF541A; color: #FFF; font-size: 18rpx; }
 	.currency { margin-right: 4rpx; color: #F54718; font-size: 22rpx; font-weight: 800; }
 	.price { color: #F54718; font-size: 38rpx; font-weight: 900; }
 	.origin-price { margin-left: 8rpx; color: #B1B2B9; font-size: 20rpx; text-decoration: line-through; }
-	.buy-btn { display: flex; min-width: 118rpx; height: 58rpx; margin-left: auto; padding: 0 20rpx; align-items: center; justify-content: center; border-radius: 29rpx; background: #FF541A; color: #FFF; font-size: 23rpx; font-weight: 700; box-sizing: border-box; }
+	.buy-btn { position: absolute; right: 0; bottom: 0; display: flex; min-width: 118rpx; height: 58rpx; margin-left: auto; padding: 0 16rpx; align-items: center; justify-content: center; border-radius: 29rpx; background: #FF541A; color: #FFF; font-size: 23rpx; font-weight: 700; box-sizing: border-box; }
 	.buy-btn.disabled { background: #C9CAD0; }
 	.empty { display: flex; min-height: 560rpx; flex-direction: column; align-items: center; justify-content: center; color: #999AA2; font-size: 26rpx; }
 	.empty > text { margin-top: 24rpx; }

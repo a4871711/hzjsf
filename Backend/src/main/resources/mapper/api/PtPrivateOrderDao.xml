@@ -102,10 +102,7 @@
         权益价需同时满足：持有有效 VIP 权益、至少有一笔已完成的场地卡订单。
         场地卡只校验成功购卡记录，不校验 validityDate；多张有效 VIP 权益仍取最低权益价。
     -->
-    <select id="selectBestBenefitPrice" resultType="java.util.HashMap">
-        SELECT r.vip_card_id AS vipCardId, r.benefit_price AS benefitPrice
-        FROM pt_product_benefit_price r
-        WHERE r.product_id = #{productId}
+    <sql id="benefitPriceEligibility">
           AND EXISTS (
               SELECT 1
               FROM vip_benefit b
@@ -120,6 +117,13 @@
               WHERE co.userId = #{memberId}
                 AND co.status = 4
           )
+    </sql>
+
+    <select id="selectBestBenefitPrice" resultType="java.util.HashMap">
+        SELECT r.vip_card_id AS vipCardId, r.benefit_price AS benefitPrice
+        FROM pt_product_benefit_price r
+        WHERE r.product_id = #{productId}
+        <include refid="benefitPriceEligibility"/>
         ORDER BY r.benefit_price ASC, r.id ASC
         LIMIT 1
     </select>

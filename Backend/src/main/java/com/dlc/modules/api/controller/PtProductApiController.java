@@ -11,6 +11,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import javax.servlet.http.HttpServletRequest;
+import com.dlc.modules.api.vo.UserInfoVo;
+
 import java.util.List;
 import java.util.Map;
 
@@ -30,10 +33,13 @@ public class PtProductApiController extends BaseController {
      * 商品列表。仅返回已上架、未删除、未到下架时间的商品；可按商品类型/服务类型/门店过滤。
      */
     @RequestMapping("/list")
-    public R list(@RequestParam Map<String, Object> params) {
+    public R list(@RequestParam Map<String, Object> params, HttpServletRequest request) {
         if (StringUtils.isEmpty(params.get("page")) || StringUtils.isEmpty(params.get("limit"))) {
             return R.reError("分页信息不能为空");
         }
+        // 展示权益价只使用服务端识别的登录会员，覆盖客户端可能传入的会员编号。
+        UserInfoVo user = getUserVoIgnore(request);
+        params.put("priceMemberId", user == null ? null : user.getUserId());
         Query query = new Query(params);
         List<PtProduct> list = ptProductApiService.queryList(query);
         int total = ptProductApiService.queryTotal(query);

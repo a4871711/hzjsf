@@ -90,7 +90,7 @@ public class BaseController {
         	return null;
         }
     	String userId = redisUtils.get(ConfigConstant.USER + token);
-        if(token == null || token.isEmpty()){
+        if(userId == null || userId.isEmpty()){
         	return null;
         }
         UserInfoVo userInfoVo = userInfoService.selectByUserId(userId);

@@ -13,6 +13,9 @@ import com.dlc.modules.api.dao.PtMemberPrivateBenefitDao;
 import com.dlc.modules.api.dao.PtInstallmentRuleApiDao;
 import com.dlc.modules.api.dao.PtPrivateOrderCouponRelDao;
 import com.dlc.modules.api.dao.PtPrivateOrderDao;
+import com.dlc.modules.api.dao.PtOrderInstallmentPlanDao;
+import com.dlc.modules.api.dao.PtOrderInstallmentBillDao;
+import com.dlc.modules.api.entity.PtOrderInstallmentPlanEntity;
 import com.dlc.modules.api.entity.PtInstallmentRuleEntity;
 import com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity;
 import com.dlc.modules.api.entity.PtPrivateOrderCouponRelEntity;
@@ -67,6 +70,10 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
 
     @Autowired
     private PtPrivateOrderDao ptPrivateOrderDao;
+    @Autowired
+    private PtOrderInstallmentPlanDao installmentPlanDao;
+    @Autowired
+    private PtOrderInstallmentBillDao installmentBillDao;
     @Autowired
     private CoachApiDao coachApiDao;
     @Autowired
@@ -387,6 +394,12 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         Map<String, Object> result = new HashMap<String, Object>();
         result.put("order", order);
         result.put("couponRel", ptPrivateOrderCouponRelDao.selectByOrderId(order.getId()));
+        PtOrderInstallmentPlanEntity plan = installmentPlanDao.selectByOrderId(order.getId());
+        result.put("installmentPlan", plan);
+        result.put("installmentBills", plan == null ? java.util.Collections.emptyList()
+                : installmentBillDao.selectByPlanId(plan.getId()));
+        PtMemberPrivateBenefitEntity benefit = ptMemberPrivateBenefitDao.selectByOrderId(order.getId());
+        result.put("benefitStatus", benefit == null ? null : benefit.getStatus());
         return result;
     }
 

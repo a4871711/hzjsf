@@ -4,6 +4,9 @@ import com.dlc.common.exception.RRException;
 import com.dlc.common.utils.ConfigConstant;
 import com.dlc.common.utils.OrderNoGenerator;
 import com.dlc.modules.api.dao.PtPrivateOrderDao;
+import com.dlc.modules.api.dao.PtOrderInstallmentPlanDao;
+import com.dlc.modules.api.dao.PtOrderInstallmentBillDao;
+import com.dlc.modules.api.entity.PtOrderInstallmentPlanEntity;
 import com.dlc.modules.api.entity.PtPrivateOrderEntity;
 import com.dlc.modules.api.entity.PtProduct;
 import com.dlc.modules.api.service.IncomePayDetailService;
@@ -43,6 +46,10 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
     @Autowired
     private PtPrivateOrderDao ptPrivateOrderDao;
     @Autowired
+    private PtOrderInstallmentPlanDao installmentPlanDao;
+    @Autowired
+    private PtOrderInstallmentBillDao installmentBillDao;
+    @Autowired
     private MemberPrivateBenefitService memberPrivateBenefitService;
     @Autowired
     private IncomePayDetailService incomePayDetailService;
@@ -71,6 +78,11 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         Map<String, Object> detail = sysPrivateOrderDao.queryDetail(id, storeIds);
         if (detail != null) {
             detail.put("couponRel", sysPrivateOrderDao.queryCouponRel(id));
+            // 订单门店权限校验通过后，再读取该订单的分期账单。
+            PtOrderInstallmentPlanEntity plan = installmentPlanDao.selectByOrderId(id);
+            detail.put("installmentPlan", plan);
+            detail.put("installmentBills", plan == null ? java.util.Collections.emptyList()
+                    : installmentBillDao.selectByPlanId(plan.getId()));
         }
         return detail;
     }

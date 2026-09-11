@@ -410,7 +410,7 @@
 				if (product.refundRule) return product.refundRule;
 				if (Number(product.refundType) === 1) return '未开始的课时支持按课程退款规则申请退款，已预约或已核销课时按剩余课时计算。';
 				if (Number(product.refundType) === 3) return '退款需提交申请并由门店工作人员审核，实际退款金额以剩余权益为准。';
-				return '本课程不支持退款，购买前请确认课程、教练和适用门店。';
+				return '购买前请确认课程和适用门店。';
 			},
 			priceText(value) {
 				const n = Number(value);

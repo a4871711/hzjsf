@@ -194,6 +194,17 @@
           <el-col :span="12"><span class="lab">营销活动</span>{{ marketingText(detail.marketingType) }}<span v-if="detail.marketingActivityName">（{{ detail.marketingActivityName }}）</span></el-col>
         </el-row>
 
+        <template v-if="detail.installmentPlan">
+          <div class="detail-section-title">分期账单</div>
+          <el-table :data="detail.installmentBills || []" border size="small">
+            <el-table-column label="期数" width="65"><template slot-scope="scope">第{{ scope.row.periodNo }}期</template></el-table-column>
+            <el-table-column label="状态" min-width="110"><template slot-scope="scope">{{ installmentBillStatus(scope.row.status) }}</template></el-table-column>
+            <el-table-column label="应付" width="85"><template slot-scope="scope">{{ money(scope.row.dueAmount) }}</template></el-table-column>
+            <el-table-column label="实付" width="85"><template slot-scope="scope">{{ money(scope.row.paidAmount) }}</template></el-table-column>
+            <el-table-column label="支付时间" min-width="150"><template slot-scope="scope">{{ installmentPaidTime(scope.row.paidTime) }}</template></el-table-column>
+          </el-table>
+        </template>
+
         <div class="detail-section-title">优惠券</div>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">券名称</span>{{ detail.couponName || '未使用' }}</el-col>
@@ -429,6 +440,16 @@ export default {
     this.getStoreList();
   },
   methods: {
+    installmentBillStatus(status) {
+      return ({ 0: '待支付', 1: '已支付', 2: '已逾期，待支付', 3: '已关闭' })[Number(status)] || '状态未知';
+    },
+    installmentPaidTime(value) {
+      if (!value) return '—';
+      const date = new Date(typeof value === 'string' ? value.replace(/-/g, '/') : value);
+      if (isNaN(date.getTime())) return String(value);
+      const pad = n => String(n).padStart(2, '0');
+      return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+    },
     money(v) {
       return (v === null || v === undefined || v === '') ? '¥0.00' : '¥' + v;
     },

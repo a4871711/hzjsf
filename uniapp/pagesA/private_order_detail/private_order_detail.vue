@@ -31,37 +31,83 @@
 			<view class="row"><text>支付方式</text><text>{{ Number(order.orderSource) === 1 ? '赠送' : payMethodText(order.payMethod) }}</text></view>
 		</view>
 
-		<view class="button" v-if="Number(order.orderStatus) === 2" @click="goBenefits">查看我的私教课程</view>
+        <view class="card" v-if="installmentPlan">
+            <view class="section-title">分期账单 <text class="bill-summary">已付 {{ paidPeriods }}/{{ installmentBills.length }} 期</text></view>
+            <view class="bill" v-for="bill in installmentBills" :key="bill.id">
+                <view class="row"><text>第{{ bill.periodNo }}期</text><text :class="{ 'paid': Number(bill.status) === 1 }">{{ bill.statusLabel }}</text></view>
+                <view class="row"><text>应付金额</text><text>¥{{ priceText(bill.dueAmount) }}</text></view>
+                <view class="row" v-if="Number(bill.status) === 1"><text>实付金额</text><text>¥{{ priceText(bill.paidAmount) }}</text></view>
+                <view class="row" v-if="bill.paidTime"><text>支付时间</text><text>{{ formatTime(bill.paidTime) }}</text></view>
+                <view class="row" v-if="bill.dueDate"><text>应付日期</text><text>{{ formatTime(bill.dueDate).slice(0, 10) }}</text></view>
+                <view class="bill-pay" v-if="bill.canPay" @click="payBill(bill)">{{ paying ? '支付处理中' : '去支付' }}</view>
+                <view class="bill-tip" v-else-if="bill.waitPrevious">请先支付第{{ installmentPlan.currentPeriod }}期</view>
+            </view>
+            <view class="bill-tip" v-if="!installmentBills.length">暂无分期账单</view>
+            <view class="bill-refresh" @click="loadDetail">刷新支付状态</view>
+        </view>
+
+		<view class="button" v-if="Number(order.orderStatus) === 2" @click="goBenefits">去约课</view>
 		<view class="button ghost" @click="goOrders">返回订单列表</view>
 	</view>
 </template>
 
 <script>
-	import { getPrivateOrderDetail } from '@/api/private-training.js'
+	import { requestWechatPay } from '@/common/utils/private-payment.js'
+	import { getPrivateOrderDetail, payPrivateInstallmentBill } from '@/api/private-training.js'
 
 	export default {
 		data() {
 			return {
 				orderNo: '',
 				order: {},
+                installmentPlan: null,
+                installmentBills: [],
+                paying: false,
 				loaded: false
 			}
 		},
+        computed: {
+            paidPeriods() { return this.installmentBills.filter(bill => Number(bill.status) === 1).length; }
+        },
+        onShow() { if (this.orderNo) this.loadDetail(); },
 		onLoad(options) {
 			this.orderNo = decodeURIComponent(options.orderNo || '');
-			this.loadDetail();
 		},
 		methods: {
 			loadDetail() {
-				getPrivateOrderDetail({ orderNo: this.orderNo }).then((res) => {
+				return getPrivateOrderDetail({ orderNo: this.orderNo }).then((res) => {
 					const data = res.data || {};
 					this.order = data.order || {};
+                    this.installmentPlan = data.installmentPlan || null;
+                    const current = Number((this.installmentPlan || {}).currentPeriod);
+                    const usable = data.benefitStatus !== null && data.benefitStatus !== undefined && data.benefitStatus !== '' &&
+                        ![2, 4].includes(Number(data.benefitStatus)) && Number(this.order.orderStatus) === 1;
+                    this.installmentBills = (data.installmentBills || []).map(bill => Object.assign({}, bill, {
+                        statusLabel: ({ 0: '待支付', 1: '已支付', 2: '已逾期，待支付', 3: '已关闭' })[Number(bill.status)] || '状态未知',
+                        canPay: usable && [0, 2].includes(Number(bill.status)) && Number(bill.periodNo) === current,
+                        waitPrevious: usable && [0, 2].includes(Number(bill.status)) && Number(bill.periodNo) > current
+                    }));
 					this.loaded = true;
 				}).catch((e) => {
 					this.loaded = true;
 					this.config.Toast((e && e.message) || '订单详情加载失败');
 				});
 			},
+            async payBill(bill) {
+                if (this.paying || !bill.canPay) return;
+                this.paying = true;
+                try {
+                    const res = await payPrivateInstallmentBill({ billId: bill.id });
+                    await requestWechatPay((res.data || {}).payParams || {});
+                    this.config.Toast('支付已提交，以到账状态为准');
+                } catch (e) {
+                    const canceled = e && e.errMsg && e.errMsg.indexOf('cancel') !== -1;
+                    this.config.Toast(canceled ? '支付已取消' : ((e && e.message) || '本期支付失败'));
+                } finally {
+                    await this.loadDetail();
+                    this.paying = false;
+                }
+            },
 			copyNo() {
 				uni.setClipboardData({ data: String(this.order.orderNo || '') });
 			},
@@ -110,6 +156,12 @@
 </script>
 
 <style lang="scss" scoped>
+    .bill { padding: 20rpx 0; border-top: 1rpx solid #eee; }
+    .bill-summary { font-size: 24rpx; color: #999; margin-left: 16rpx; }
+    .paid { color: #35a675; }
+    .bill-pay { margin: 16rpx 0 0 auto; width: 180rpx; padding: 16rpx 0; text-align: center; background: #ff571a; color: white; border-radius: 36rpx; }
+    .bill-tip { color: #999; font-size: 24rpx; text-align: right; margin-top: 16rpx; }
+    .bill-refresh { text-align: center; color: #ff571a; font-size: 26rpx; padding-top: 20rpx; }
 	page { background: #F4F4F4; }
 	.detail-page { min-height: 100vh; padding: 24rpx 24rpx 50rpx; background: #F4F4F4; box-sizing: border-box; }
 	.status-card { padding: 38rpx 30rpx; color: #FFF; background: linear-gradient(135deg, #FF8A3D, #E15B00); border-radius: 20rpx; }
