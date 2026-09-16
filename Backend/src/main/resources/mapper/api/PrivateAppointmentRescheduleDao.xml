@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.api.dao.PrivateAppointmentRescheduleDao">
+    <!-- 与 PtPrivateAppointmentDao.countOccupied 同一状态和重叠口径，只排除本条原预约。
+         FOR UPDATE 使用当前已提交数据，防止等待教练日锁后仍按事务旧快照计算容量。 -->
+    <select id="countOccupiedExcluding" resultType="int">
+        SELECT COUNT(*) FROM pt_private_appointment
+        WHERE coach_id = #{coachId} AND appointment_date = #{date}
+          AND start_time &lt; #{endTime} AND end_time &gt; #{startTime}
+          AND appointment_status IN (1, 3, 4, 5) AND deleted = 0 AND id != #{appointmentId}
+        FOR UPDATE
+    </select>
+    <select id="countMemberOverlapExcluding" resultType="int">
+        SELECT COUNT(*) FROM pt_private_appointment
+        WHERE member_id = #{memberId} AND appointment_date = #{date}
+          AND start_time &lt; #{endTime} AND end_time &gt; #{startTime}
+          AND appointment_status IN (1, 5) AND deleted = 0 AND id != #{appointmentId}
+        FOR UPDATE
+    </select>
+    <!-- 只改时间与占位，不改商品、订单、权益、课时和确认状态，也不产生第二次冻结。 -->
+    <update id="updateTime" parameterType="com.dlc.modules.api.entity.PtPrivateAppointmentEntity">
+        UPDATE pt_private_appointment
+        SET appointment_date = #{appointmentDate}, start_time = #{startTime}, end_time = #{endTime},
+            slot_key = #{slotKey}, updated_by = #{updatedBy}, updated_at = NOW()
+        WHERE id = #{id} AND deleted = 0 AND appointment_status IN (1, 5)
+          AND TIMESTAMP(appointment_date, start_time) &gt; NOW()
+    </update>
+</mapper>

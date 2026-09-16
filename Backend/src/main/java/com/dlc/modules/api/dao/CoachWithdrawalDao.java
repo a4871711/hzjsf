@@ -20,10 +20,14 @@ public interface CoachWithdrawalDao {
     Map<String, Object> queryBalance(@Param("coachId") Long coachId);
 
     List<Map<String, Object>> queryCoachList(@Param("coachId") Long coachId,
+                                             @Param("monthStart") String monthStart,
+                                             @Param("nextMonthStart") String nextMonthStart,
                                              @Param("offset") Integer offset,
                                              @Param("limit") Integer limit);
 
-    int countCoachList(@Param("coachId") Long coachId);
+    int countCoachList(@Param("coachId") Long coachId,
+                       @Param("monthStart") String monthStart,
+                       @Param("nextMonthStart") String nextMonthStart);
 
     int save(PtCoachWithdrawalEntity entity);
 

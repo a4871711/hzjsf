@@ -3,6 +3,7 @@
     <div class="page-head">
       <h2 class="page-title">私教合同</h2>
       <p class="page-sub">新合同支付成功满7天生效；期间首次完成上课则提前生效，有效期从生效时间起算。待生效时可预约，生效后可请假。</p>
+      <p class="page-sub">包多月按购买时的多周期配置结算，不能批量增减课时或有效期；不限总课次的合同仍保留实际上课量。</p>
     </div>
 
     <!-- 顶部统计卡:取 list 返回的 stat -->
@@ -169,12 +170,12 @@
           <el-col :span="24"><span class="lab">来源订单</span>{{ detail.orderNo || '—' }}</el-col>
         </el-row>
 
-        <div class="detail-section-title">课时账本（总 = 已用 + 冻结 + 剩余）</div>
+        <div class="detail-section-title">{{ Number(detail.lessonLimitType) === 2 ? '不限总课次 · 实际上课记录' : '课时账本（总 = 已用 + 冻结 + 剩余）' }}</div>
         <el-row class="detail-row lesson-row">
-          <el-col :span="6"><div class="lesson-num">{{ detail.totalLessons }}</div><div class="lesson-lab">总课时</div></el-col>
+          <el-col :span="6"><div class="lesson-num">{{ Number(detail.lessonLimitType) === 2 ? '不限' : detail.totalLessons }}</div><div class="lesson-lab">总课时</div></el-col>
           <el-col :span="6"><div class="lesson-num" style="color:#909399">{{ detail.usedLessons }}</div><div class="lesson-lab">已用</div></el-col>
           <el-col :span="6"><div class="lesson-num" style="color:#E6A23C">{{ detail.frozenLessons }}</div><div class="lesson-lab">冻结</div></el-col>
-          <el-col :span="6"><div class="lesson-num" style="color:#67C23A">{{ detail.remainingLessons }}</div><div class="lesson-lab">剩余</div></el-col>
+          <el-col :span="6"><div class="lesson-num" style="color:#67C23A">{{ Number(detail.lessonLimitType) === 2 ? '不限' : detail.remainingLessons }}</div><div class="lesson-lab">剩余</div></el-col>
         </el-row>
 
         <div class="detail-section-title">时间</div>
@@ -203,6 +204,7 @@ export default {
       searchData: {
         memberKeyword: '',
         productKeyword: '',
+        productTypeId: '',
         storeId: '',
         status: ''
       },
@@ -218,6 +220,7 @@ export default {
           { value: 4, label: '已退款' },
           { value: 5, label: '请假中' }
         ] },
+        { type: 'select', placeholder: '商品类型', prop: 'productTypeId', width: 150, options: [] },
       ],
       searchHandle: [
         { label: "搜索", type: "primary", handle: e => { this.pagination.offset = 1; this.getData(); } },
@@ -237,12 +240,13 @@ export default {
         { label: "会员", prop: "memberName", formatter: e => (e.memberName || '') + ' ' + (e.memberMobile || '') },
         { label: "来源订单", prop: "orderNo", width: 170 },
         { label: "私教商品", prop: "productName" },
+        { label: '商品类型', prop: 'productTypeName', width: 120 },
         { label: "所属门店", prop: "storeName" },
         { label: "所属服务人", prop: "coachName", width: 120, formatter: e => e.coachName || '未指定' },
-        { label: "总课时", prop: "totalLessons", width: 80 },
+        { label: "总课时", prop: "totalLessons", width: 80, formatter: row => Number(row.lessonLimitType) === 2 ? '不限' : row.totalLessons },
         { label: "已用课时", prop: "usedLessons", width: 80 },
         { label: "冻结课时", prop: "frozenLessons", width: 90, type: "html", html: e => e.frozenLessons > 0 ? '<span style="color:#E6A23C">' + e.frozenLessons + '</span>' : String(e.frozenLessons) },
-        { label: "剩余课时", prop: "remainingLessons", width: 90, type: "html", html: e => e.remainingLessons > 0 ? '<span style="color:#67C23A">' + e.remainingLessons + '</span>' : String(e.remainingLessons) },
+        { label: "剩余课时", prop: "remainingLessons", width: 90, type: "html", html: e => Number(e.lessonLimitType) === 2 ? '不限' : e.remainingLessons > 0 ? '<span style="color:#67C23A">' + e.remainingLessons + '</span>' : String(e.remainingLessons) },
         { label: "购买时间", prop: "purchasedAt", width: 160, formatter: e => e.purchasedAt || '—' },
         { label: "生效时间（含预计）", prop: "effectiveAt", width: 160, formatter: e => e.effectiveAt || '—' },
         { label: "到期时间", prop: "expireAt", width: 160, formatter: e => e.expireAt || '长期' },
@@ -272,8 +276,22 @@ export default {
   mounted() {
     this.getData();
     this.getStoreList();
+    this.apis.ptProductType_options().then(res => {
+      this.searchForm.find(item => item.prop === 'productTypeId').options = (res.list || []).map(item => ({ value: item.id, label: item.typeName }));
+    });
   },
   methods: {
+    canAdjustLedger() {
+      const hasMultiCycle = this.selectList.some(row => {
+        if (Number(row.settlementMode) !== 2) return false;
+        try {
+          const config = typeof row.settlementCycleConfig === 'string' ? JSON.parse(row.settlementCycleConfig || '[]') : row.settlementCycleConfig;
+          return Array.isArray(config) && config.length > 0;
+        } catch (e) { return true; }
+      });
+      if (hasMultiCycle) this.$message.warning('已选择包多月合同，不能批量增减课时或有效期，请取消勾选后重试');
+      return !hasMultiCycle;
+    },
     // 课程状态:1生效中 / 2已用完 / 3已过期 / 4已退款 / 5请假中
     statusTag(status, activationPending) {
       if (Number(activationPending) === 1) status = 6;
@@ -296,6 +314,7 @@ export default {
           limit: this.pagination.limit,
           memberKeyword: this.searchData.memberKeyword,
           productKeyword: this.searchData.productKeyword,
+          productTypeId: this.searchData.productTypeId,
           storeId: this.searchData.storeId,
           status: this.searchData.status
         });
@@ -336,11 +355,13 @@ export default {
     },
     openLessonDialog(operation) {
       if (!this.selectedBenefitIds()) return;
+      if (!this.canAdjustLedger()) return;
       this.lessonDialog.operation = operation;
       this.lessonDialog.lessons = 1;
       this.lessonDialog.show = true;
     },
     submitLessons() {
+      if (!this.canAdjustLedger()) return;
       var benefitIds = this.selectedBenefitIds();
       var lessons = Number(this.lessonDialog.lessons);
       if (!benefitIds || !Number.isInteger(lessons) || lessons <= 0) {
@@ -370,11 +391,13 @@ export default {
     },
     openValidityDialog(operation) {
       if (!this.selectedBenefitIds()) return;
+      if (!this.canAdjustLedger()) return;
       this.validityDialog.operation = operation;
       this.validityDialog.days = 1;
       this.validityDialog.show = true;
     },
     submitValidity() {
+      if (!this.canAdjustLedger()) return;
       var benefitIds = this.selectedBenefitIds();
       var days = Number(this.validityDialog.days);
       if (!benefitIds || !Number.isInteger(days) || days <= 0) {

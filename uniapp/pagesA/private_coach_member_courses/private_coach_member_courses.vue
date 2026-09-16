@@ -20,7 +20,7 @@
 		<view class="summary-card" v-if="member">
 			<view><text>{{ Number(member.benefitCount || 0) }}</text><text>全部课程</text></view>
 			<view><text>{{ Number(member.activeBenefitCount || 0) }}</text><text>有效权益</text></view>
-			<view><text class="orange">{{ Number(member.remainingLessons || 0) }}</text><text>剩余课时</text></view>
+			<view><text class="orange">{{ Number(member.activeUnlimitedBenefitCount) > 0 ? '含不限次' : Number(member.remainingLessons || 0) }}</text><text>剩余课时</text></view>
 			<view><text>{{ Number(member.frozenLessons || 0) }}</text><text>已约课时</text></view>
 		</view>
 
@@ -32,11 +32,11 @@
 					{{ benefitStatusText(benefit) }}
 				</text>
 			</view>
-			<view class="benefit-meta">{{ benefit.storeName || '未配置门店' }} · {{ expireText(benefit.expireAt) }}</view>
+			<view class="benefit-meta">{{ benefit.storeName || '未配置门店' }} · {{ Number(benefit.settlementMode) === 2 && !benefit.expireAt ? '首次上课后起算有效期' : expireText(benefit.expireAt) }}</view>
 			<view class="pause-tip" v-if="Number(benefit.status) === 5">该权益正在请假，结束后有效期自动顺延</view>
 			<view class="benefit-metrics">
-				<view><text>{{ Number(benefit.totalLessons || 0) }}</text><text>总课时</text></view>
-				<view><text class="orange">{{ Number(benefit.remainingLessons || 0) }}</text><text>剩余</text></view>
+				<view><text>{{ Number(benefit.lessonLimitType) === 2 ? '不限' : Number(benefit.totalLessons || 0) }}</text><text>总课时</text></view>
+				<view><text class="orange">{{ Number(benefit.lessonLimitType) === 2 ? '不限' : Number(benefit.remainingLessons || 0) }}</text><text>剩余</text></view>
 				<view><text>{{ Number(benefit.frozenLessons || 0) }}</text><text>已预约</text></view>
 				<view><text>{{ Number(benefit.usedLessons || 0) }}</text><text>已使用</text></view>
 			</view>
@@ -81,7 +81,7 @@
 		methods: {
             canBook(benefit) {
                 return Number(benefit.status) === 1 && !this.isExpired(benefit.expireAt)
-                    && Number(benefit.remainingLessons) > 0;
+                    && (Number(benefit.lessonLimitType) === 2 || Number(benefit.remainingLessons) > 0);
             },
             bookForMember(benefit) {
                 if (!this.canBook(benefit)) {

@@ -18,12 +18,12 @@
 				<view class="summary-line"></view>
 				<view class="summary-item">
 					<text class="summary-value">¥{{ money(summary.monthSaleIncome) }}</text>
-					<text class="summary-label">销售提成</text>
+					<text class="summary-label">销售提成/退费</text>
 				</view>
 				<view class="summary-line"></view>
 				<view class="summary-item">
-					<text class="summary-value">¥{{ money(summary.totalIncome) }}</text>
-					<text class="summary-label">累计收入</text>
+					<text class="summary-value">¥{{ money(summary.monthOtherIncome) }}</text>
+					<text class="summary-label">其它收入</text>
 				</view>
 			</view>
 		</view>
@@ -34,31 +34,37 @@
 				<text class="withdraw-value">¥{{ money(summary.availableAmount) }}</text>
 			</view>
 			<view class="withdraw-meta">
+				<text>累计净收入 ¥{{ money(summary.totalIncome) }}</text>
+			</view>
+			<view class="withdraw-meta">
 				<text>冻结中 ¥{{ money(summary.frozenAmount) }}</text>
 				<text>已结算 ¥{{ money(summary.settledAmount) }}</text>
 			</view>
 			<view class="withdraw-button" :class="{ disabled: !canWithdraw }" @click="openWithdraw">发起提现</view>
 		</view>
 
-		<view class="tabs">
-			<view class="tab" :class="{ active: tab.value === type }" v-for="tab in tabs" :key="tab.value" @click="changeType(tab.value)">
-				{{ tab.label }}
+		<scroll-view class="tabs" scroll-x>
+			<view class="tabs-inner">
+				<view class="tab" :class="{ active: tab.value === type }" v-for="tab in tabs" :key="tab.value" @click="changeType(tab.value)">
+					{{ tab.label }}
+				</view>
 			</view>
-		</view>
+		</scroll-view>
 
 		<view class="detail-list" v-if="type !== 'withdrawal'">
 			<view class="detail-card" v-for="item in list" :key="item.id">
 				<view class="detail-icon" :class="item.incomeType">
-					<u-icon :name="item.incomeType === 'lesson' ? 'calendar' : 'shopping-cart'" color="#FF5617" size="28"></u-icon>
+					<u-icon :name="item.incomeType === 'lesson' ? 'calendar' : (item.incomeType === 'other' ? 'file-text' : 'shopping-cart')" color="#FF5617" size="28"></u-icon>
 				</view>
 				<view class="detail-main">
 					<view class="detail-title">{{ typeLabel(item) }}</view>
 					<view class="detail-time">{{ item.transactionTime || '-' }}</view>
 					<view class="detail-order" v-if="item.orderNo">订单号：{{ item.orderNo }}</view>
+					<view class="detail-reason" v-if="item.reason">{{ item.reason }}</view>
 				</view>
 				<view class="detail-side">
 					<text class="amount" :class="{ refund: Number(item.amount) < 0 }">{{ Number(item.amount) >= 0 ? '+' : '' }}¥{{ money(item.amount) }}</text>
-					<text class="percent" v-if="item.percent !== null && item.percent !== undefined">提成 {{ item.percent }}%</text>
+					<text class="percent" v-if="item.incomeType !== 'other' && Number(item.tradeType) !== 2 && item.percent !== null && item.percent !== undefined">提成 {{ item.percent }}%</text>
 					<text class="status" :class="{ done: Number(item.status) === 1 }">{{ statusLabel(item.status) }}</text>
 				</view>
 			</view>
@@ -138,6 +144,8 @@
 				withdrawalLimit: 10,
 				withdrawalHasMore: false,
 				withdrawalList: [],
+				incomeSeq: 0,
+				withdrawalSeq: 0,
 				page: 1,
 				limit: 15,
 				hasMore: false,
@@ -150,7 +158,8 @@
 				tabs: [
 				{ value: '', label: '全部' },
 				{ value: 'lesson', label: '授课提成' },
-				{ value: 'sale', label: '销售提成' },
+				{ value: 'sale', label: '销售提成/退费' },
+				{ value: 'other', label: '其它收入' },
 				{ value: 'withdrawal', label: '提现记录' }
 			]
 			}
@@ -170,6 +179,10 @@
 		},
 		onLoad() {
 			this.load(true);
+		},
+		onUnload() {
+			this.incomeSeq++;
+			this.withdrawalSeq++;
 		},
 			onPullDownRefresh() {
 			if (this.type === 'withdrawal') {
@@ -198,52 +211,58 @@
 				value === 'withdrawal' ? this.loadWithdrawals(true) : this.load(true);
 			},
 			load(reset, done) {
-				if (this.loading) {
+				if (this.loading && !reset) {
 					done && done();
 					return;
 				}
-				if (reset) this.page = 1;
+				if (reset) { this.page = 1; this.list = []; this.loaded = false; }
+				const seq = ++this.incomeSeq;
+				const month = this.selectedMonth;
+				const type = this.type;
 				this.loading = true;
 				getPrivateCoachIncomeList({
 					page: this.page,
 					limit: this.limit,
-					type: this.type,
-					month: this.selectedMonth
+					type,
+					month
 				}).then(res => {
+					// 切换月份/分类后只接收当前筛选的响应，防止旧请求覆盖新账单。
+					if (seq !== this.incomeSeq || month !== this.selectedMonth || type !== this.type) return;
 					const data = res.data || {};
 					this.summary = data.summary || {};
 					this.list = reset ? (data.list || []) : this.list.concat(data.list || []);
 					this.hasMore = !!data.hasMore;
 					if (this.hasMore) this.page += 1;
-				}).catch(e => this.config.Toast((e && e.message) || '收入明细加载失败'))
+				}).catch(e => { if (seq === this.incomeSeq && month === this.selectedMonth && type === this.type) this.config.Toast((e && e.message) || '收入明细加载失败'); })
 					.then(() => {
-						this.loaded = true;
-						this.loading = false;
+						if (seq === this.incomeSeq) { this.loaded = true; this.loading = false; }
 						done && done();
 				});
 			},
 			loadWithdrawals(reset, done) {
-				if (this.withdrawalLoading) {
+				if (this.withdrawalLoading && !reset) {
 					done && done();
 					return;
 				}
-				if (reset) this.withdrawalPage = 1;
+				if (reset) { this.withdrawalPage = 1; this.withdrawalList = []; this.withdrawalLoaded = false; }
+				const seq = ++this.withdrawalSeq;
+				const month = this.selectedMonth;
 				this.withdrawalLoading = true;
 				getPrivateCoachWithdrawalList({
 					page: this.withdrawalPage,
 					limit: this.withdrawalLimit,
-					month: this.selectedMonth
+					month
 				}).then(res => {
+					if (seq !== this.withdrawalSeq || month !== this.selectedMonth || this.type !== 'withdrawal') return;
 					const data = res.data || {};
 					this.summary = data.summary || {};
 					this.withdrawalList = reset ? (data.list || []) : this.withdrawalList.concat(data.list || []);
 					this.withdrawalHasMore = !!data.hasMore;
 					if (this.withdrawalHasMore) this.withdrawalPage += 1;
-				}).catch(e => this.config.Toast((e && e.message) || '提现记录加载失败'))
+				}).catch(e => { if (seq === this.withdrawalSeq && month === this.selectedMonth && this.type === 'withdrawal') this.config.Toast((e && e.message) || '提现记录加载失败'); })
 					.then(() => {
-						this.withdrawalLoaded = true;
+						if (seq === this.withdrawalSeq) { this.withdrawalLoaded = true; this.withdrawalLoading = false; }
 						done && done();
-						this.withdrawalLoading = false;
 					});
 			},
 			openWithdraw() {
@@ -290,7 +309,15 @@
 				return ({ 0: '待审核', 1: '已驳回', 2: '已通过' })[Number(status)] || '未知';
 			},
 			typeLabel(item) {
-				if (Number(item.tradeType) === 2) return '提成退款';
+				const number = String(item.transactionNumber || '');
+				if (item.incomeType === 'other') {
+					if (number.indexOf('PT_OTHER_SUBSIDY_') === 0) return '补贴';
+					if (number.indexOf('PT_OTHER_VIOLATION_') === 0) return '违规扣款';
+					if (number.indexOf('PT_OTHER_LEAVE_') === 0) return '请假扣款';
+					return Number(item.tradeType) === 2 ? '其它扣款' : '其它收入';
+				}
+				if (number.indexOf('PT_SALE_REFUND_') === 0) return '销售提成退费';
+				if (Number(item.tradeType) === 2) return item.incomeType === 'lesson' ? '授课提成退款' : '销售提成退费';
 				return item.incomeType === 'lesson' ? '授课提成' : '销售提成';
 			},
 			statusLabel(status) {
@@ -324,17 +351,20 @@
 	.withdraw-meta { display: flex; justify-content: space-between; margin-top: 12rpx; color: #A0A1A8; font-size: 20rpx; }
 	.withdraw-button { display: flex; height: 68rpx; margin-top: 22rpx; align-items: center; justify-content: center; color: #FFF; background: #FF5617; border-radius: 34rpx; font-size: 24rpx; font-weight: 800; }
 	.withdraw-button.disabled { opacity: .45; }
-	.tabs { display: flex; margin-top: 26rpx; padding: 8rpx; background: #FFF; border-radius: 38rpx; }
-	.tab { display: flex; height: 60rpx; flex: 1; align-items: center; justify-content: center; color: #898A91; border-radius: 30rpx; font-size: 22rpx; }
+	.tabs { margin-top: 26rpx; padding: 8rpx; background: #FFF; border-radius: 38rpx; box-sizing: border-box; white-space: nowrap; }
+	.tabs-inner { display: inline-flex; min-width: 100%; }
+	.tab { display: flex; height: 60rpx; padding: 0 20rpx; flex: 0 0 auto; align-items: center; justify-content: center; color: #898A91; border-radius: 30rpx; font-size: 22rpx; }
 	.tab.active { color: #FFF; background: #FF5617; font-weight: 800; }
 	.detail-list { margin-top: 22rpx; }
 	.detail-card { display: flex; align-items: center; min-height: 128rpx; margin-bottom: 16rpx; padding: 22rpx; background: #FFF; border-radius: 20rpx; box-sizing: border-box; }
 	.detail-icon { display: flex; width: 68rpx; height: 68rpx; flex: 0 0 auto; align-items: center; justify-content: center; background: #FFF0E8; border-radius: 18rpx; }
 	.detail-icon.sale { background: #FFF5E4; }
+	.detail-icon.other { background: #EEF2FF; }
 	.detail-main { min-width: 0; margin-left: 18rpx; flex: 1; }
 	.detail-title { color: #24252A; font-size: 26rpx; font-weight: 900; }
 	.detail-time { margin-top: 7rpx; color: #9A9BA4; font-size: 19rpx; }
 	.detail-order { overflow: hidden; margin-top: 6rpx; color: #B0B1B7; font-size: 18rpx; text-overflow: ellipsis; white-space: nowrap; }
+	.detail-reason { margin-top: 7rpx; color: #777984; font-size: 20rpx; line-height: 30rpx; word-break: break-all; }
 	.detail-side { display: flex; margin-left: 16rpx; flex: 0 0 auto; flex-direction: column; align-items: flex-end; }
 	.amount { color: #159658; font-size: 27rpx; font-weight: 900; }
 	.amount.refund { color: #E0574F; }

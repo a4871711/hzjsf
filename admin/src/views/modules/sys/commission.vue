@@ -1,5 +1,6 @@
 <template>
   <div>
+    <el-alert type="info" :closable="false" show-icon title="销售提成继续使用本页规则。新按节订单的课时费使用教练等级比例；新包月/包多月订单使用商品购买时的周期规则快照。历史课时规则仅用于兼容旧账。" style="margin-bottom:16px" />
     <r-search ref="search" :searchData="searchData" :searchForm="searchForm" :searchHandle="searchHandle" />
     <r-table
       :isSelection="false"

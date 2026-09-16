@@ -62,4 +62,9 @@ public class PtCoachLevelEntity implements Serializable {
 
     public Integer getCoachCount() { return coachCount; }
     public void setCoachCount(Integer coachCount) { this.coachCount = coachCount; }
+    /** 0~100；NULL表示尚未配置，禁止静默视为0 */
+    private java.math.BigDecimal lessonCommissionRate;
+    public java.math.BigDecimal getLessonCommissionRate() { return lessonCommissionRate; }
+    public void setLessonCommissionRate(java.math.BigDecimal value) { lessonCommissionRate=value; }
+
 }

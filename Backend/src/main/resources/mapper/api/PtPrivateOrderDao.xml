@@ -8,6 +8,7 @@
 
     <sql id="Base_Column_List">
         id, order_no, member_id, member_name, member_mobile,
+        settlement_version, settlement_mode, settlement_cycle_config, lesson_limit_type, settlement_started_at, settlement_closed_at,
         product_id, product_name, product_type_id, product_type_name, service_type, store_id, coach_id,
         lesson_count, duration_minutes, validity_days, benefit_vip_card_id, benefit_price,
         original_amount, payable_amount, paid_amount, refund_amount, discount_amount,
@@ -52,7 +53,8 @@
     <insert id="save" parameterType="com.dlc.modules.api.entity.PtPrivateOrderEntity"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO pt_private_order
-            (order_no, member_id, member_name, member_mobile,
+            (settlement_version, settlement_mode, settlement_cycle_config, lesson_limit_type,
+             order_no, member_id, member_name, member_mobile,
              product_id, product_name, product_type_id, product_type_name, service_type, store_id, coach_id,
              lesson_count, duration_minutes, validity_days, benefit_vip_card_id, benefit_price,
              original_amount, payable_amount, paid_amount, refund_amount, discount_amount,
@@ -60,7 +62,8 @@
              legacy_coupon_id, coupon_id, member_coupon_id, coupon_name, coupon_discount_amount,
              pay_method, pay_status, order_status, created_by)
         VALUES
-            (#{orderNo}, #{memberId}, #{memberName}, #{memberMobile},
+            (#{settlementVersion}, #{settlementMode}, #{settlementCycleConfig}, #{lessonLimitType},
+             #{orderNo}, #{memberId}, #{memberName}, #{memberMobile},
              #{productId}, #{productName}, #{productTypeId}, #{productTypeName}, #{serviceType}, #{storeId}, #{coachId},
              #{lessonCount}, #{durationMinutes}, #{validityDays}, #{benefitVipCardId}, #{benefitPrice},
              #{originalAmount}, #{payableAmount}, #{paidAmount}, #{refundAmount}, #{discountAmount},
@@ -165,7 +168,7 @@
         SELECT p.id, p.product_name, p.product_type_id,
                (SELECT type_name FROM pt_product_type WHERE id = p.product_type_id) AS typeName,
                p.service_type, p.original_price, p.sale_price, p.member_price, p.new_user_price,
-               p.lesson_count, p.duration_minutes, p.validity_days,
+               p.lesson_count, p.duration_minutes, p.validity_days, p.settlement_mode, p.settlement_cycle_config, p.lesson_limit_type,
                p.purchase_limit, p.monthly_purchase_limit, p.sale_stock, p.sold_count
         FROM pt_product p
         WHERE p.id = #{productId} AND p.deleted = 0 AND p.listing_status = 1

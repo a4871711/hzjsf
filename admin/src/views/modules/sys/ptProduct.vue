@@ -56,7 +56,7 @@
             </el-col>
             <el-col :span="12">
               <el-form-item label="商品类型" prop="productTypeId">
-                <el-select v-model="form.productTypeId" placeholder="请选择商品类型" filterable style="width:100%;">
+                <el-select v-model="form.productTypeId" @change="onProductTypeChange" placeholder="请选择商品类型" filterable style="width:100%;">
                   <el-option v-for="op in typeOptions" :key="op.value" :label="op.label" :value="op.value" />
                 </el-select>
               </el-form-item>
@@ -173,7 +173,19 @@
           <!-- ③ 课时与有效期 -->
           <div class="group-title">课时与有效期</div>
           <el-row :gutter="16">
-            <el-col :span="12">
+            <el-col :span="24">
+              <el-form-item label="结算方式">
+                <el-radio-group v-model="form.settlementMode" @change="onSettlementModeChange"><el-radio :label="1">按节结算</el-radio><el-radio :label="2">包月/包多月按周期结算</el-radio></el-radio-group>
+                <div class="tip">按节：实际授课教练等级比例 × 单节实付金额；按周期：按该周期实际上课量计算。</div>
+              </el-form-item>
+            </el-col>
+            <el-col :span="24" v-if="Number(form.settlementMode) === 2">
+              <el-form-item label="课次限制">
+                <el-radio-group v-model="form.lessonLimitType"><el-radio :label="1">限制总课次</el-radio><el-radio :label="2">有效期内不限总课次</el-radio></el-radio-group>
+                <div class="tip">不限总课次仍遵守预约频次限制；课时显示开关只控制展示。</div>
+              </el-form-item>
+            </el-col>
+            <el-col :span="12" v-if="Number(form.lessonLimitType) !== 2">
               <el-form-item label="课时数量" prop="lessonCount">
                 <div class="lesson-count-setting">
                   <el-input v-model="form.lessonCount" placeholder="必填，>0" />
@@ -204,6 +216,25 @@
               <el-form-item label="有效期天数" prop="validityDays" v-if="form.validityLong === 0">
                 <el-input v-model="form.validityDays" placeholder="天数，>0" />
               </el-form-item>
+            </el-col>
+            <el-col :span="24" v-if="Number(form.settlementMode) === 2">
+              <el-form-item label="结算周期">
+                <el-radio-group v-model="form.customSettlementCycles"><el-radio :label="0">单周期（整个有效期）</el-radio><el-radio :label="1">自定义多周期</el-radio></el-radio-group>
+                <div v-if="!form.customSettlementCycles" class="tip">有效期结束统一结算；满 10 节按本期实付金额的 40% 分配，未满按 80 元/节计算。</div>
+              </el-form-item>
+              <div v-if="form.customSettlementCycles" style="margin:0 12px 18px">
+                <el-table :data="form.settlementCycles" border size="mini">
+                  <el-table-column label="期次" width="50"><template slot-scope="scope">{{ scope.$index + 1 }}</template></el-table-column>
+                  <el-table-column label="天数" min-width="76"><template slot-scope="scope"><el-input v-model="scope.row.days" /></template></el-table-column>
+                  <el-table-column label="实付占比%" min-width="90"><template slot-scope="scope"><el-input v-model="scope.row.amountPercent" /></template></el-table-column>
+                  <el-table-column label="达标节数" min-width="85"><template slot-scope="scope"><el-input v-model="scope.row.standardLessonCount" /></template></el-table-column>
+                  <el-table-column label="达标提成%" min-width="90"><template slot-scope="scope"><el-input v-model="scope.row.commissionRate" /></template></el-table-column>
+                  <el-table-column label="未达标元/节" min-width="100"><template slot-scope="scope"><el-input v-model="scope.row.belowStandardLessonFee" /></template></el-table-column>
+                  <el-table-column width="55"><template slot-scope="scope"><el-button type="text" @click="form.settlementCycles.splice(scope.$index, 1)">删除</el-button></template></el-table-column>
+                </el-table>
+                <el-button size="mini" plain type="primary" style="margin-top:10px" @click="addSettlementCycle">增加周期</el-button>
+                <div class="tip">各期天数合计须等于商品有效期，实付占比合计为 100%。结算周期从合同生效日起计算；分期付款日期另行配置。保存商品不改写已购买订单的结算快照。</div>
+              </div>
             </el-col>
             <el-col :span="12">
               <el-form-item label="是否支持退款" prop="refundType">
@@ -504,7 +535,8 @@ export default {
         { label: '适用门店', width: 90, formatter: () => '详情查看' },
         { label: '可选的销售人', width: 90, formatter: () => '详情查看' },
         { label: '价格', type: 'html', width: 130, html: (row) => this.priceHtml(row) },
-        { label: '课时', prop: 'lessonCount', width: 70 },
+        { label: '课时', prop: 'lessonCount', width: 90, formatter: row => Number(row.lessonLimitType) === 2 ? '不限总课次' : row.lessonCount },
+        { label: '结算方式', prop: 'settlementMode', width: 105, formatter: row => Number(row.settlementMode) === 2 ? '按周期' : '按节' },
         { label: '单次时长', prop: 'durationMinutes', width: 90, formatter: e => (e.durationMinutes || 0) + '分钟' },
         { label: '有效期', prop: 'validityDays', width: 90, formatter: e => e.validityDays === -1 ? '长期' : ((e.validityDays || 0) + '天') },
         { label: '上架状态', type: 'switch', prop: 'listingStatus', width: 100, values: [1, 0], change: (row) => this.changeListing(row), isDisabled: () => !this.checkBtn('sys:ptproduct:update') },
@@ -601,6 +633,50 @@ export default {
     this.getCategoryOptions()
   },
   methods: {
+    onProductTypeChange () {
+      if (Number(this.form.productTypeId) === 3) {
+        this.form.settlementMode = 2
+        this.onSettlementModeChange()
+      }
+    },
+    onSettlementModeChange () {
+      if (Number(this.form.settlementMode) === 1) this.form.lessonLimitType = 1
+      if (Number(this.form.settlementMode) === 2) this.form.validityLong = 0
+    },
+    addSettlementCycle () {
+      this.form.settlementCycles.push({ days: 30, amountPercent: '', standardLessonCount: 10, commissionRate: 40, belowStandardLessonFee: 80 })
+    },
+    validateSettlement () {
+      const f = this.form
+      if (Number(f.settlementMode) !== 2) return true
+      if (f.validityLong === 1 || !Number.isInteger(Number(f.validityDays)) || Number(f.validityDays) < 1) {
+        this.$message.warning('按周期结算须设置明确的有效期天数')
+        return false
+      }
+      if (!f.customSettlementCycles) return true
+      const cycles = f.settlementCycles || []
+      if (cycles.length < 2) {
+        this.$message.warning('自定义多周期至少配置两期')
+        return false
+      }
+      for (let i = 0; i < cycles.length; i++) {
+        const item = cycles[i]
+        if (!Number.isInteger(Number(item.days)) || Number(item.days) < 1 || !Number.isInteger(Number(item.standardLessonCount)) || Number(item.standardLessonCount) < 1 ||
+          !/^\d+(\.\d{1,2})?$/.test(String(item.amountPercent)) || Number(item.amountPercent) <= 0 || Number(item.amountPercent) > 100 ||
+          !/^\d+(\.\d{1,2})?$/.test(String(item.commissionRate)) || Number(item.commissionRate) > 100 ||
+          !/^\d+(\.\d{1,2})?$/.test(String(item.belowStandardLessonFee))) {
+          this.$message.warning('第 ' + (i + 1) + ' 期配置无效：天数与达标节数为正整数，比例在 0-100% 内，金额不得为负')
+          return false
+        }
+      }
+      const days = cycles.reduce((sum, item) => sum + Number(item.days), 0)
+      const percent = cycles.reduce((sum, item) => sum + Math.round(Number(item.amountPercent) * 100), 0)
+      if (days !== Number(f.validityDays) || percent !== 10000) {
+        this.$message.warning('各期天数合计须等于有效期，实付占比合计须为 100%')
+        return false
+      }
+      return true
+    },
     // 表单初始值（product_no/sold_count 后端维护，不入表单）
     blankForm () {
       return {
@@ -622,6 +698,11 @@ export default {
         newUserPrice: '',
         lessonCount: '',
         lessonCountVisible: 1,
+        lessonLimitType: 1,
+        settlementMode: 1,
+        settlementCycleConfig: '',
+        customSettlementCycles: 0,
+        settlementCycles: [],
         durationMinutes: 60,
         validityLong: 0, // 前端辅助：0=按天数 1=长期(-1)
         validityDays: 365,
@@ -873,6 +954,20 @@ export default {
       Object.keys(form).forEach(function (key) {
         if (p[key] !== undefined && p[key] !== null) form[key] = p[key]
       })
+      form.settlementMode = Number(p.settlementMode) || (Number(p.productTypeId) === 3 ? 2 : 1)
+      form.lessonLimitType = Number(p.lessonLimitType) || 1
+      if (p.settlementCycleConfig) {
+        try {
+          const cycles = typeof p.settlementCycleConfig === 'string' ? JSON.parse(p.settlementCycleConfig) : p.settlementCycleConfig
+          if (!Array.isArray(cycles)) throw new Error('invalid cycles')
+          form.settlementCycles = cycles.map(item => Object.assign({}, item))
+          form.customSettlementCycles = cycles.length ? 1 : 0
+        } catch (e) {
+          this.$message.error('商品结算周期配置格式不正确，请核对后重新配置')
+          form.customSettlementCycles = 1
+          form.settlementCycles = []
+        }
+      }
       // 数组类字段
       form.storeIds = Array.isArray(p.storeIds) ? p.storeIds.slice() : []
       form.coachIds = Array.isArray(p.coachIds) ? p.coachIds.slice() : []
@@ -934,6 +1029,12 @@ export default {
       // 移除前端辅助字段
       delete data.validityLong
       delete data.visibleGroupsArr
+      delete data.customSettlementCycles
+      delete data.settlementCycles
+      data.settlementMode = Number(f.settlementMode)
+      data.lessonLimitType = data.settlementMode === 2 ? Number(f.lessonLimitType) : 1
+      if (data.lessonLimitType === 2) data.lessonCount = 0
+      data.settlementCycleConfig = data.settlementMode === 2 && f.customSettlementCycles ? JSON.stringify(f.settlementCycles.map(item => ({ days: Number(item.days), amountPercent: Number(item.amountPercent), standardLessonCount: Number(item.standardLessonCount), commissionRate: Number(item.commissionRate), belowStandardLessonFee: Number(item.belowStandardLessonFee) }))) : null
       // 有效期
       data.validityDays = f.validityLong === 1 ? -1 : (f.validityDays === '' ? '' : Number(f.validityDays))
       // visible_groups 是 MySQL JSON 字段，空选项也必须提交合法 JSON 数组 []，不能传空串。
@@ -970,6 +1071,7 @@ export default {
           this.$message.warning('请完善必填项')
           return
         }
+        if (!this.validateSettlement()) return
         if (this.form.purchaseLimitEnabled === 1) {
           const limits = [this.form.purchaseLimit, this.form.monthlyPurchaseLimit].filter(x => x !== '' && x != null)
           if (!limits.length || limits.some(x => !Number.isInteger(Number(x)) || Number(x) < 1 || Number(x) > 2147483647)) {

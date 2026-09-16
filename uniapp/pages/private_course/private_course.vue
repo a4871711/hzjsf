@@ -76,7 +76,7 @@
 						<text class="tag">{{ serviceTypeText(item.serviceType) }}</text>
 					</view>
 					<view class="course-meta">
-						<text v-if="Number(item.lessonCountVisible) !== 0">{{ item.lessonCount || 0 }} 课时 · </text>单次 {{ item.durationMinutes || 0 }} 分钟 · {{ validityText(item.validityDays) }}
+						<text v-if="Number(item.lessonLimitType) === 2">不限总课次 · </text><text v-else-if="Number(item.lessonCountVisible) !== 0">{{ item.lessonCount || 0 }} 课时 · </text>单次 {{ item.durationMinutes || 0 }} 分钟 · {{ validityText(item.validityDays) }}
 					</view>
 					<view class="store-text ellipsis">适用门店：{{ item.storeNames || '进入详情查看' }}</view>
 					<view class="price-row">

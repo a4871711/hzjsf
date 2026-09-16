@@ -2,9 +2,11 @@ package com.dlc.modules.api.controller;
 
 import com.dlc.common.utils.R;
 import com.dlc.modules.api.service.PrivateAppointmentService;
+import com.dlc.modules.api.service.PrivateAppointmentRescheduleService;
 import com.dlc.modules.api.vo.UserInfoVo;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -13,8 +15,7 @@ import java.util.Map;
 
 /**
  * 私教预约(移动端):coaches 可约教练 / slots 可约时段 / book 预约 / cancel 取消 / myList 我的预约,全部需登录。
- * 容量并发护栏与课时冻结在 service 单事务内完成;核销(finish)与教练代约(coachBook)仅提供 service 方法,
- * 由 sys 后台(第15步)委托调用,api 端不暴露。
+ * 容量校验与课时冻结在 service 单事务内完成；手机端教练代约和改签均从登录账号识别教练身份。
  *
  * @author claude
  */
@@ -24,6 +25,9 @@ public class PrivateAppointmentController extends BaseController {
 
     @Autowired
     private PrivateAppointmentService privateAppointmentService;
+
+    @Autowired
+    private PrivateAppointmentRescheduleService privateAppointmentRescheduleService;
 
     /** 本人某权益可约教练列表;benefitId 须属本人且生效中 */
     @RequestMapping("/coaches")
@@ -139,6 +143,17 @@ public class PrivateAppointmentController extends BaseController {
     @RequestMapping("/confirmByCoach")
     public R confirmByCoach(Long appointmentId, HttpServletRequest request) {
         privateAppointmentService.confirmByCoach(getUserVo(request).getUserId(), appointmentId);
+        return R.reOk();
+    }
+
+    /** 仅授课教练可改签本人未上课预约，会员账号没有对应权限。 */
+    @RequestMapping(value = "/rescheduleByCoach", method = RequestMethod.POST)
+    public R rescheduleByCoach(Long appointmentId, String date, String startTime, HttpServletRequest request) {
+        if (appointmentId == null || isBlank(date) || isBlank(startTime)) {
+            return R.reError("缺少参数 appointmentId/date/startTime");
+        }
+        privateAppointmentRescheduleService.rescheduleByCoach(
+                appointmentId, date, startTime, getUserVo(request).getUserId());
         return R.reOk();
     }
 

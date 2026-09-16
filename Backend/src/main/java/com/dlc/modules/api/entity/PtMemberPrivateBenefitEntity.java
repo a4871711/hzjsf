@@ -92,4 +92,9 @@ public class PtMemberPrivateBenefitEntity implements Serializable {
 
     public Date getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(Date updatedAt) { this.updatedAt = updatedAt; }
+    /** 无限次仍记录used/frozen，但不使用remaining作为额度 */
+    private Integer lessonLimitType;
+    public Integer getLessonLimitType() { return lessonLimitType; }
+    public void setLessonLimitType(Integer value) { lessonLimitType=value; }
+
 }

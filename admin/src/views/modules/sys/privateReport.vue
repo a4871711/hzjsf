@@ -1,5 +1,11 @@
 <template>
   <div class="pr-wrap">
+    <el-radio-group v-model="reportMode" size="small" style="margin-bottom:20px">
+      <el-radio-button label="revenue">销售与消课报表</el-radio-button>
+      <el-radio-button label="settlement">教练结算报表</el-radio-button>
+    </el-radio-group>
+    <private-settlement v-if="reportMode === 'settlement'" />
+    <div v-show="reportMode === 'revenue'">
     <!-- 顶部公共筛选 -->
     <el-form :inline="true" size="small" class="pr-filter">
       <el-form-item label="统计日期" required>
@@ -125,13 +131,18 @@
           :tableData="tableData" :tableCols="abnormalCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
     </el-tabs>
+    </div>
   </div>
 </template>
 
 <script>
+import PrivateSettlement from './privateSettlement.vue'
+
 export default {
+  components: { PrivateSettlement },
   data () {
     return {
+      reportMode: 'revenue',
       activeTab: 'summary',
       storeOptions: [],
       coachOptions: [],

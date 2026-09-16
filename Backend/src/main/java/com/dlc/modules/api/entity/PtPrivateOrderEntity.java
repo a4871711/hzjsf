@@ -241,4 +241,27 @@ public class PtPrivateOrderEntity implements Serializable {
 
     public Integer getDeleted() { return deleted; }
     public void setDeleted(Integer deleted) { this.deleted = deleted; }
+    /** 1按节，2按有效期或多周期 */
+    private Integer settlementMode;
+    public Integer getSettlementMode() { return settlementMode; }
+    public void setSettlementMode(Integer value) { settlementMode=value; }
+    /** 购买后快照；空表示单周期包月 */
+    private String settlementCycleConfig;
+    public String getSettlementCycleConfig() { return settlementCycleConfig; }
+    public void setSettlementCycleConfig(String value) { settlementCycleConfig=value; }
+    /** 1限次数，2不限次数 */
+    private Integer lessonLimitType;
+    public Integer getLessonLimitType() { return lessonLimitType; }
+    public void setLessonLimitType(Integer value) { lessonLimitType=value; }
+    /** 0兼容历史，1新规则 */
+    private Integer settlementVersion;
+    public Integer getSettlementVersion() { return settlementVersion; }
+    public void setSettlementVersion(Integer value) { settlementVersion=value; }
+    private Date settlementStartedAt;
+    public Date getSettlementStartedAt() { return settlementStartedAt; }
+    public void setSettlementStartedAt(Date value) { settlementStartedAt=value; }
+    private Date settlementClosedAt;
+    public Date getSettlementClosedAt() { return settlementClosedAt; }
+    public void setSettlementClosedAt(Date value) { settlementClosedAt=value; }
+
 }

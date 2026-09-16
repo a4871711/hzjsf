@@ -46,7 +46,7 @@
 					<text class="label">有效权益</text>
 				</view>
 				<view>
-					<text class="value orange">{{ Number(item.remainingLessons || 0) }}</text>
+					<text class="value orange">{{ Number(item.activeUnlimitedBenefitCount) > 0 ? '含不限次' : Number(item.remainingLessons || 0) }}</text>
 					<text class="label">剩余课时</text>
 				</view>
 				<view>

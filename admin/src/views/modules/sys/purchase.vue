@@ -252,10 +252,10 @@
       </div>
     </el-drawer>
 
-    <!-- 退款登记只记录本地账务信息，不触发第三方退款和课时冲减。 -->
+    <!-- 退款登记终结订单和剩余权益，并结算已完成课程；支付渠道退款仍由人工处理。 -->
     <el-dialog title="退款登记" :visible.sync="refundVisible" width="520px" :append-to-body="true">
       <el-alert
-        title="这里只登记退款记录，不会向微信等支付渠道发起实际退款，也不会恢复或扣减课时。"
+        title="登记退费后订单结算结束，未结金额清零，剩余权益和未上预约关闭，已上课程按规则结算；本操作不会向微信等支付渠道发起实际退款。"
         type="warning"
         :closable="false"
         show-icon
@@ -292,6 +292,7 @@ export default {
         memberKeyword: '',
         storeId: '',
         marketingType: '',
+        productTypeId: '',
         orderStatus: '',
         dateRange: []
       },
@@ -312,6 +313,7 @@ export default {
           { value: 4, label: '已退款' }
         ] },
         { type: "daterange", placeholder: "购买时间", prop: "dateRange", width: 260 },
+        { type: "select", placeholder: "商品类型", prop: "productTypeId", width: 150, options: [] },
       ],
       searchHandle: [
         // 搜索时重置回第 1 页,避免翻页后再加筛选停在越界空页
@@ -337,6 +339,7 @@ export default {
         { label: "会员", prop: "memberName", formatter: e => (e.memberName || '') + ' ' + (e.memberMobile || '') },
         { label: "销售人", prop: "salesCoachName", width: 110, formatter: e => e.salesCoachName || '系统' },
         { label: "购买商品", prop: "productName" },
+        { label: "商品类型", prop: "productTypeName", width: 120 },
         { label: "服务类型", prop: "serviceType", width: 90, formatter: e => this.serviceTypeText(e.serviceType) },
         { label: "购买门店", prop: "storeName" },
         { label: "会员类型", prop: "benefitVipCardId", width: 90, formatter: e => this.memberTypeText(e) },
@@ -345,7 +348,7 @@ export default {
         { label: "本次实付", prop: "recordPaidAmount", width: 100, formatter: e => this.money(e.recordPaidAmount) },
         { label: "整单累计退款", prop: "refundAmount", width: 120, type: "html", html: e => e.refundAmount > 0 ? '<span style="color:#F56C6C">' + this.money(e.refundAmount) + '</span>' : this.money(e.refundAmount) },
         { label: "备注", prop: "remark", width: 180, formatter: e => e.remark || '—' },
-        { label: "课时(剩余/总)", prop: "remainingLessons", width: 110, formatter: e => this.showBenefitLedger(e) ? (e.remainingLessons + '/' + e.totalLessons) : '—' },
+        { label: "课时(剩余/总)", prop: "remainingLessons", width: 110, formatter: e => this.showBenefitLedger(e) ? (Number(e.lessonLimitType) === 2 ? '不限总课次' : e.remainingLessons + '/' + e.totalLessons) : '—' },
         { label: "到期时间", prop: "expireAt", width: 160, formatter: e => this.showBenefitLedger(e) ? (e.expireAt || '长期') : '—' },
         { label: "订单状态", prop: "orderStatus", width: 90, type: "html", html: e => this.orderStatusTag(e.orderStatus) },
         { label: "客户端显示", prop: "clientHidden", width: 100, formatter: e => Number(e.clientHidden) === 1 ? "已隐藏" : "显示中" },
@@ -450,6 +453,9 @@ export default {
   mounted() {
     this.getData();
     this.getStoreList();
+    this.apis.ptProductType_options().then(res => {
+      this.searchForm.find(item => item.prop === 'productTypeId').options = (res.list || []).map(item => ({ value: item.id, label: item.typeName }));
+    });
   },
   methods: {
     installmentBillStatus(status) {
@@ -522,6 +528,7 @@ export default {
         memberKeyword: this.searchData.memberKeyword,
         storeId: this.searchData.storeId,
         marketingType: this.searchData.marketingType,
+        productTypeId: this.searchData.productTypeId,
         orderStatus: this.searchData.orderStatus,
         startTime: dr[0] || '',
         endTime: dr[1] || ''
@@ -810,7 +817,7 @@ export default {
         refundAmount: amountText,
         remark: this.refundForm.remark
       };
-      this.$confirm('该操作只登记本地退款记录，不会自动把资金退回用户。请确认线下退款已处理或正在处理。', '确认退款登记', {
+      this.$confirm('登记后会终结订单结算、关闭剩余权益及未上预约，并结清已上课程。支付渠道资金需人工退回。确认登记退费吗？', '确认退款登记', {
         confirmButtonText: '确认登记',
         cancelButtonText: '取消',
         type: 'warning'

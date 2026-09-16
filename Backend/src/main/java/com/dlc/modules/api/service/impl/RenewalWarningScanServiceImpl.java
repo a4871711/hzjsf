@@ -55,7 +55,8 @@ public class RenewalWarningScanServiceImpl implements RenewalWarningScanService 
         boolean lessonEnabled = toInt(rule.get("lessonWarningEnabled")) != null
                 && toInt(rule.get("lessonWarningEnabled")) == 1;
         Integer lessonThreshold = toInt(rule.get("lessonThreshold"));
-        boolean hitLesson = lessonEnabled && lessonThreshold != null
+        // 不限次数权益的 remaining=0 只是记账约定，只按有效期预警，不能误报课时不足。
+        boolean hitLesson = !Integer.valueOf(2).equals(benefit.getLessonLimitType()) && lessonEnabled && lessonThreshold != null
                 && benefit.getRemainingLessons() != null
                 && benefit.getRemainingLessons() <= lessonThreshold;
 

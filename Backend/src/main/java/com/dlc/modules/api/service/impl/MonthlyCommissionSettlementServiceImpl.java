@@ -90,7 +90,8 @@ public class MonthlyCommissionSettlementServiceImpl implements MonthlyCommission
             return;
         }
         PtPrivateOrderEntity order = ptPrivateOrderDao.selectByIdForUpdate(benefit.getOrderId());
-        if (order == null || Integer.valueOf(1).equals(order.getOrderSource())) {
+        if (order == null || Integer.valueOf(1).equals(order.getOrderSource())
+                || Integer.valueOf(1).equals(order.getSettlementVersion())) {
             return;
         }
 

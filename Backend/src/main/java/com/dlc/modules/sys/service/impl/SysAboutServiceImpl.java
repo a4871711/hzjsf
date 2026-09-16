@@ -1,6 +1,7 @@
 package com.dlc.modules.sys.service.impl;
 
 import com.dlc.modules.sys.dao.SysAboutDao;
+import com.dlc.common.exception.RRException;
 import com.dlc.modules.sys.entity.SysAboutEntity;
 import com.dlc.modules.sys.service.SysAboutService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +13,28 @@ import java.util.Map;
 public class SysAboutServiceImpl implements SysAboutService {
     @Autowired
     private SysAboutDao sysAboutDao;
+
+    @Override
+    public SysAboutEntity queryAppointmentQrRule() {
+        SysAboutEntity rule = sysAboutDao.queryAppointmentQrRule();
+        if (rule == null) {
+            throw new RRException("预约开门配置缺失，请先在系统配置中建立基础设置");
+        }
+        return rule;
+    }
+
+    @Override
+    public void updateAppointmentQrRule(Integer appointmentQrEnabled) {
+        if (!Integer.valueOf(0).equals(appointmentQrEnabled) && !Integer.valueOf(1).equals(appointmentQrEnabled)) {
+            throw new RRException("预约开门规则只允许关闭或开启");
+        }
+        SysAboutEntity rule = queryAppointmentQrRule();
+        // 与开门接口读取同一条全局配置；只更新规则字段，避免覆盖同时调整的其它系统设置。
+        if (sysAboutDao.updateAppointmentQrRule(rule.getId(), appointmentQrEnabled) != 1) {
+            throw new RRException("预约开门规则保存失败，请刷新后重试");
+        }
+    }
+
     @Override
     public SysAboutEntity queryObject(Long id) {
         return sysAboutDao.queryObject(id);

@@ -21,12 +21,19 @@ public class PtBenefitExpireTask {
     private Logger log = LoggerFactory.getLogger(getClass());
 
     @Autowired
+    private com.dlc.modules.api.service.PrivateSettlementService privateSettlementService;
+
+    @Autowired
     private PtMemberPrivateBenefitDao ptMemberPrivateBenefitDao;
     @Autowired
     private MonthlyCommissionSettlementService monthlyCommissionSettlementService;
 
     public void expireBenefit() {
         log.info("私教权益到期扫描 start...");
+        for (Long benefitId : privateSettlementService.dueBenefitIds()) {
+            try { privateSettlementService.settleDue(benefitId); }
+            catch (Exception ex) { log.error("私教周期结算失败，将在下次扫描重试 benefitId=" + benefitId, ex); }
+        }
         List<Long> benefitIds = ptMemberPrivateBenefitDao.queryExpirableIds(1000);
         int rows = 0;
         for (Long benefitId : benefitIds) {

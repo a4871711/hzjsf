@@ -223,6 +223,9 @@
                u.phone AS memberMobile,
                u.headImgUrl AS headImgUrl,
                COUNT(b.id) AS benefitCount,
+               SUM(CASE WHEN b.lesson_limit_type = 2
+                             AND (b.status = 5 OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())))
+                        THEN 1 ELSE 0 END) AS activeUnlimitedBenefitCount,
                SUM(CASE WHEN b.status = 5
                              OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
                         THEN 1 ELSE 0 END) AS activeBenefitCount,
@@ -354,6 +357,9 @@
                COALESCE(s.storeName, sa.storeName) AS storeName,
                b.total_lessons AS totalLessons,
                b.used_lessons AS usedLessons,
+               IFNULL(b.lesson_limit_type, 1) AS lessonLimitType,
+               CASE WHEN o.settlement_version = 0 AND o.product_type_id = 3 THEN 2
+                    ELSE IFNULL(o.settlement_mode, 1) END AS settlementMode,
                b.frozen_lessons AS frozenLessons,
                b.remaining_lessons AS remainingLessons,
                b.status,
@@ -377,7 +383,7 @@
 
     <!--
         coach_trade_detail 同时承载旧 coach 域和新 pt_coach 私教域；
-        手机教练端必须限定 PT_LESSON_ / PT_MONTHLY_ / PT_SALE_，防止两个主表 ID 相同导致串账。
+        手机教练端限定 PT_LESSON_ / PT_MONTHLY_ / PT_SALE_ / PT_OTHER_，防止两个主表 ID 相同导致串账。
     -->
     <select id="queryCoachIncomeSummary" resultType="java.util.LinkedHashMap">
         SELECT
@@ -394,25 +400,31 @@
             ROUND(IFNULL(SUM(CASE WHEN status = 1 AND transactionNumber REGEXP '^PT_SALE_'
                                       AND COALESCE(transactionTime, createTime) &gt;= #{monthStart}
                                       AND COALESCE(transactionTime, createTime) &lt; #{nextMonthStart}
-                                  THEN CASE WHEN tradeType = 2 THEN -money ELSE money END ELSE 0 END), 0), 2) AS monthSaleIncome
+                                  THEN CASE WHEN tradeType = 2 THEN -money ELSE money END ELSE 0 END), 0), 2) AS monthSaleIncome,
+            ROUND(IFNULL(SUM(CASE WHEN status = 1 AND transactionNumber REGEXP '^PT_OTHER_'
+                                      AND COALESCE(transactionTime, createTime) &gt;= #{monthStart}
+                                      AND COALESCE(transactionTime, createTime) &lt; #{nextMonthStart}
+                                  THEN CASE WHEN tradeType = 2 THEN -money ELSE money END ELSE 0 END), 0), 2) AS monthOtherIncome
         FROM coach_trade_detail
         WHERE coachId = #{coachId}
-          AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE)_'
+          AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE|OTHER)_'
     </select>
 
     <select id="queryCoachIncomeList" resultType="java.util.LinkedHashMap">
         SELECT id, tradeType,
                CASE WHEN tradeType = 2 THEN -money ELSE money END AS amount,
-               origMoney, percent, transactionNumber, orderNo, status,
+               origMoney, percent, transactionNumber, orderNo, status, reason,
                DATE_FORMAT(COALESCE(transactionTime, createTime), '%Y-%m-%d %H:%i:%s') AS transactionTime,
-               CASE WHEN transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_' THEN 'lesson' ELSE 'sale' END AS incomeType
+               CASE WHEN transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_' THEN 'lesson'
+                    WHEN transactionNumber REGEXP '^PT_OTHER_' THEN 'other' ELSE 'sale' END AS incomeType
         FROM coach_trade_detail
         WHERE coachId = #{coachId}
-          AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE)_'
+          AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE|OTHER)_'
           AND COALESCE(transactionTime, createTime) &gt;= #{monthStart}
           AND COALESCE(transactionTime, createTime) &lt; #{nextMonthStart}
         <if test="type == 'lesson'">AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'</if>
         <if test="type == 'sale'">AND transactionNumber REGEXP '^PT_SALE_'</if>
+        <if test="type == 'other'">AND transactionNumber REGEXP '^PT_OTHER_'</if>
         ORDER BY COALESCE(transactionTime, createTime) DESC, id DESC
         LIMIT #{offset}, #{limit}
     </select>
@@ -421,11 +433,12 @@
         SELECT COUNT(1)
         FROM coach_trade_detail
         WHERE coachId = #{coachId}
-          AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE)_'
+          AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE|OTHER)_'
           AND COALESCE(transactionTime, createTime) &gt;= #{monthStart}
           AND COALESCE(transactionTime, createTime) &lt; #{nextMonthStart}
         <if test="type == 'lesson'">AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'</if>
         <if test="type == 'sale'">AND transactionNumber REGEXP '^PT_SALE_'</if>
+        <if test="type == 'other'">AND transactionNumber REGEXP '^PT_OTHER_'</if>
     </select>
 
 </mapper>

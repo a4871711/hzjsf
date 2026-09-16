@@ -12,7 +12,7 @@
 					<text class="tag">{{ serviceTypeText(product.serviceType) }}</text>
 				</view>
 				<view class="product-meta">
-					<text v-if="Number(product.lessonCountVisible) !== 0">{{ product.lessonCount || 0 }} 课时 · </text>单次 {{ product.durationMinutes || 0 }} 分钟 · 有效期 {{ validityText(product.validityDays) }}
+					<text v-if="Number(product.lessonLimitType) === 2">不限总课次 · </text><text v-else-if="Number(product.lessonCountVisible) !== 0">{{ product.lessonCount || 0 }} 课时 · </text>单次 {{ product.durationMinutes || 0 }} 分钟 · 有效期 {{ validityText(product.validityDays) }}
 				</view>
 			</view>
 		</view>

@@ -3,6 +3,14 @@
 
 <mapper namespace="com.dlc.modules.sys.dao.SysAboutDao">
 
+    <!-- 与 api/AboutUsDao.queryOpenDoor 的现有全局配置读取口径一致。 -->
+    <select id="queryAppointmentQrRule" resultType="com.dlc.modules.sys.entity.SysAboutEntity">
+        SELECT id, appointment_qr_enabled AS appointmentQrEnabled FROM about_us LIMIT 1
+    </select>
+    <update id="updateAppointmentQrRule">
+        UPDATE about_us SET appointment_qr_enabled = #{appointmentQrEnabled} WHERE id = #{id}
+    </update>
+
     <!-- 可根据自己的需求，是否要使用 -->
     <resultMap type="com.dlc.modules.sys.entity.SysAboutEntity" id="SysAboutEntity">
         <result property="id" column="id"/>

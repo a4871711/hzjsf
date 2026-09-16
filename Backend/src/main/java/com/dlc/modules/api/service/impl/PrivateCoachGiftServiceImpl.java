@@ -183,6 +183,9 @@ public class PrivateCoachGiftServiceImpl implements PrivateCoachGiftService {
         if (!Long.valueOf(LESSON_PACKAGE_TYPE_ID).equals(order.getProductTypeId())) {
             throw new RRException("仅节次套餐可以赠送");
         }
+        if (Integer.valueOf(2).equals(order.getLessonLimitType()) || Integer.valueOf(2).equals(benefit.getLessonLimitType())) {
+            throw new RRException("不限次数课程不能按课时赠送");
+        }
         if (!Integer.valueOf(1).equals(benefit.getStatus())) {
             throw new RRException("来源权益状态不可赠送");
         }

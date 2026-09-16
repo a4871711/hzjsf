@@ -1,0 +1,253 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.sys.dao.SysPrivateSettlementDao">
+  <!-- 全部结算视图按购买日期选订单，再看订单整个履约期，避免月份切换导致总单与明细不一致。 -->
+  <sql id="OrderScope">
+    o.deleted=0 AND o.order_source=0 AND o.paid_amount &gt; 0
+    AND o.created_at &gt;= #{beginDate} AND o.created_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+    <if test="scopeStoreIds != null">
+      AND o.store_id IN <foreach collection="scopeStoreIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>
+    </if>
+    <if test="storeId != null">AND o.store_id=#{storeId}</if>
+    <if test="productName != null">AND o.product_name LIKE CONCAT('%',#{productName},'%')</if>
+    <if test="orderNo != null">AND o.order_no LIKE CONCAT('%',#{orderNo},'%')</if>
+  </sql>
+  <sql id="CoachOrderScope">
+    <if test="coachId != null">
+      AND (b.coach_id=#{coachId} OR EXISTS(
+        SELECT 1 FROM pt_private_appointment ca WHERE ca.order_id=o.id AND ca.coach_id=#{coachId}
+          AND ca.deleted=0 AND ca.appointment_status=3))
+    </if>
+  </sql>
+  <sql id="OrderMode">
+    CASE WHEN o.settlement_version=0 THEN CASE WHEN o.product_type_id=3 THEN 2 ELSE 1 END
+      ELSE o.settlement_mode END
+  </sql>
+  <sql id="CommonColumns">
+    o.id AS orderId,o.order_no AS orderNo,o.member_name AS memberName,
+    DATE_FORMAT(o.created_at,'%Y-%m-%d %H:%i:%s') AS purchaseAt,
+    CASE WHEN IFNULL(o.benefit_vip_card_id,0)=0 THEN '普通会员' ELSE '权益会员' END AS memberType,
+    o.service_type AS serviceType,o.product_name AS productName,
+    sa.storeName AS purchaseStoreName,o.settlement_version AS settlementVersion
+  </sql>
+  <sql id="RawOrders">
+    SELECT <include refid="CommonColumns"/>,<include refid="OrderMode"/> AS mode,
+      o.paid_amount AS paidAmount,o.refund_amount AS refundAmount,o.lesson_count AS purchasedLessons,
+      o.validity_days AS totalDays,o.lesson_limit_type AS lessonLimitType,b.coach_id AS assignedCoachId,
+      o.settlement_cycle_config AS cycleConfig,o.settlement_started_at AS settlementStartedAt,
+      CASE WHEN o.lesson_limit_type=2 THEN NULL ELSE IFNULL(b.total_lessons,o.lesson_count) END AS totalLessons,
+      CASE WHEN o.lesson_limit_type=2 THEN NULL ELSE IFNULL(b.remaining_lessons,0) END AS remainingLessons,
+      IFNULL(b.frozen_lessons,0) AS frozenLessons,
+      CASE WHEN o.settlement_closed_at IS NOT NULL OR o.refund_amount &gt; 0
+        OR ((<include refid="OrderMode"/>)=1 AND b.status IN(2,3,4))
+        OR ((<include refid="OrderMode"/>)=2 AND EXISTS(
+          SELECT 1 FROM pt_private_settlement_cycle fc WHERE fc.order_id=o.id)
+          AND NOT EXISTS(SELECT 1 FROM pt_private_settlement_cycle oc WHERE oc.order_id=o.id AND oc.status=0))
+        THEN 1 ELSE 0 END AS closed,
+      CASE WHEN b.status=5 THEN GREATEST(IFNULL(TIMESTAMPDIFF(DAY,b.pause_started_at,b.expire_at),o.validity_days),0)
+        ELSE GREATEST(IFNULL(TIMESTAMPDIFF(DAY,NOW(),b.expire_at),o.validity_days),0) END AS remainingDays,
+      IFNULL((SELECT SUM(a.lesson_count) FROM pt_private_appointment a
+        WHERE a.order_id=o.id AND a.deleted=0 AND a.appointment_status=3
+        <if test="coachId != null">AND a.coach_id=#{coachId}</if>),0) AS usedLessons,
+      IFNULL((SELECT SUM(CASE WHEN t.tradeType=2 THEN -t.money ELSE t.money END) FROM coach_trade_detail t
+        WHERE t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'
+        <if test="coachId != null">AND t.coachId=#{coachId}</if>),0) AS settledAmount,
+      (SELECT gl.lesson_commission_rate FROM pt_coach gc
+        INNER JOIN pt_coach_level gl ON gl.level_name=gc.coach_level AND gl.deleted=0 AND gl.status=1
+        WHERE gc.id=<choose><when test="coachId != null">#{coachId}</when><otherwise>b.coach_id</otherwise></choose>
+          AND gc.deleted=0 ORDER BY gl.id LIMIT 1) AS estimateGradeRate,
+      (SELECT COUNT(*) FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id) AS cycleCount,
+      (SELECT COUNT(*) FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id AND cy.status=1) AS settledCycles,
+      (SELECT SUM(o.paid_amount*cy.amount_percent/100*cy.commission_rate/100)
+        FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id AND cy.status=0) AS pendingPool
+    FROM pt_private_order o
+    LEFT JOIN pt_member_private_benefit b ON b.order_id=o.id
+    LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
+    WHERE <include refid="OrderScope"/><include refid="CoachOrderScope"/>
+    <if test="mode != null">AND (<include refid="OrderMode"/>)=#{mode}</if>
+  </sql>
+  <!-- 未结仅预估：按当前绑定教练等级估算剩余课时/周期，未来授课分配变化后可能变化。 -->
+  <sql id="Orders">
+    SELECT q.*,
+      CASE WHEN q.closed=1 THEN '结算结束' ELSE '结算中' END AS settlementStatus,
+      CASE WHEN q.closed=1 THEN 0
+        WHEN q.settlementVersion=0 OR q.estimateGradeRate IS NULL THEN NULL
+        <if test="coachId != null">
+          WHEN q.assignedCoachId IS NULL OR q.assignedCoachId != #{coachId} THEN NULL
+        </if>
+        WHEN q.mode=1 AND q.purchasedLessons &gt; 0
+          THEN ROUND(q.paidAmount/q.purchasedLessons*(q.remainingLessons+q.frozenLessons)*q.estimateGradeRate/100,2)
+        WHEN q.mode=2 AND q.cycleCount &gt; 0
+          THEN ROUND(IFNULL(q.pendingPool,0)*q.estimateGradeRate/100,2)
+        WHEN q.mode=2 AND (q.cycleConfig IS NULL OR q.cycleConfig IN('','[]'))
+          THEN ROUND(q.paidAmount*0.4*q.estimateGradeRate/100,2)
+        ELSE NULL END AS unsettledAmount
+    FROM (<include refid="RawOrders"/>) q
+  </sql>
+  <select id="queryOrders" resultType="java.util.LinkedHashMap">
+    <include refid="Orders"/> ORDER BY q.orderId DESC LIMIT #{offset},#{limit}
+  </select>
+  <select id="countOrders" resultType="int">
+    SELECT COUNT(*) FROM pt_private_order o
+    LEFT JOIN pt_member_private_benefit b ON b.order_id=o.id
+    WHERE <include refid="OrderScope"/><include refid="CoachOrderScope"/>
+    <if test="mode != null">AND (<include refid="OrderMode"/>)=#{mode}</if>
+  </select>
+  <select id="summary" resultType="java.util.LinkedHashMap">
+    SELECT IFNULL(SUM(x.usedLessons),0) AS totalLessons,
+      ROUND(IFNULL(SUM(x.settledAmount),0),2) AS settledAmount,
+      ROUND(IFNULL(SUM(x.unsettledAmount),0),2) AS unsettledAmount,
+      IFNULL(SUM(x.unsettledAmount IS NULL),0) AS unsettledUnknownCount,
+      IFNULL(SUM(x.settlementVersion=0),0) AS legacyOrderCount,
+      ROUND(IFNULL(SUM(x.refundAmount),0),2) AS refundAmount
+    FROM (<include refid="Orders"/>) x
+  </select>
+
+  <sql id="LessonDetailFrom">
+    FROM pt_private_appointment a
+    INNER JOIN pt_private_order o ON o.id=a.order_id
+    LEFT JOIN pt_member_private_benefit b ON b.order_id=o.id
+    LEFT JOIN pt_private_settlement_detail d ON d.appointment_id=a.id AND d.settlement_type=1
+    LEFT JOIN pt_coach c ON c.id=a.coach_id
+    LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
+    LEFT JOIN store_address ls ON ls.storeAddrId=a.store_id
+    LEFT JOIN (SELECT transactionNumber,SUM(CASE WHEN tradeType=2 THEN -money ELSE money END) AS amount,
+      MAX(transactionTime) AS settledAt FROM coach_trade_detail
+      WHERE status=1 AND transactionNumber REGEXP '^PT_LESSON_' GROUP BY transactionNumber) t
+      ON t.transactionNumber=CONCAT('PT_LESSON_',a.id)
+    WHERE <include refid="OrderScope"/> AND (<include refid="OrderMode"/>)=1
+      AND a.deleted=0 AND a.appointment_status=3
+      <if test="coachId != null">AND a.coach_id=#{coachId}</if>
+  </sql>
+  <select id="lessonDetails" resultType="java.util.LinkedHashMap">
+    SELECT <include refid="CommonColumns"/>,a.id AS id,c.coach_name AS coachName,ls.storeName AS lessonStoreName,
+      a.appointment_no AS appointmentNo,DATE_FORMAT(a.created_at,'%Y-%m-%d %H:%i:%s') AS appointmentAt,
+      DATE_FORMAT(TIMESTAMP(a.appointment_date,a.start_time),'%Y-%m-%d %H:%i:%s') AS classAt,
+      o.lesson_count AS totalLessons,b.remaining_lessons AS remainingLessons,a.lesson_count AS usedLessons,
+      COALESCE(d.actual_amount,t.amount) AS actualAmount,
+      DATE_FORMAT(COALESCE(d.settled_at,t.settledAt),'%Y-%m-%d %H:%i:%s') AS settledAt,
+      CASE WHEN d.id IS NULL AND t.transactionNumber IS NULL THEN '待结算/缺少配置' ELSE '已结算' END AS settlementStatus
+    <include refid="LessonDetailFrom"/>
+    ORDER BY a.appointment_date DESC,a.start_time DESC,a.id DESC LIMIT #{offset},#{limit}
+  </select>
+  <select id="countLessonDetails" resultType="int">
+    SELECT COUNT(*) <include refid="LessonDetailFrom"/>
+  </select>
+  <sql id="MonthlyRows">
+    SELECT <include refid="CommonColumns"/>,d.id,d.coach_id AS coachId,c.coach_name AS coachName,
+      ls.storeName AS lessonStoreName,cy.period_amount AS settlementBase,cy.cycle_no AS cycleNo,
+      cy.total_cycles AS cycleCount,d.lesson_count AS usedLessons,d.grade_rate AS gradeRate,
+      d.theoretical_amount AS calculatedAmount,d.actual_amount AS actualAmount,
+      DATE_FORMAT(d.settled_at,'%Y-%m-%d %H:%i:%s') AS settledAt,
+      su.username AS adjustedByName,DATE_FORMAT(d.updated_at,'%Y-%m-%d %H:%i:%s') AS adjustedAt,d.remark,
+      DATE_FORMAT(cy.start_at,'%Y-%m-%d') AS cycleStart,DATE_FORMAT(cy.end_at,'%Y-%m-%d') AS cycleEnd
+    FROM pt_private_settlement_detail d
+    INNER JOIN pt_private_order o ON o.id=d.order_id
+    INNER JOIN pt_private_settlement_cycle cy ON cy.id=d.cycle_id
+    LEFT JOIN pt_coach c ON c.id=d.coach_id
+    LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
+    LEFT JOIN store_address ls ON ls.storeAddrId=d.store_id
+    LEFT JOIN sys_user su ON su.user_id=d.updated_by
+    WHERE d.settlement_type=2 AND <include refid="OrderScope"/>
+      <if test="coachId != null">AND d.coach_id=#{coachId}</if>
+    UNION ALL
+    SELECT <include refid="CommonColumns"/>,NULL AS id,t.coachId,c.coach_name AS coachName,
+      '历史未分门店' AS lessonStoreName,NULL AS settlementBase,NULL AS cycleNo,NULL AS cycleCount,
+      (SELECT IFNULL(SUM(a.lesson_count),0) FROM pt_private_appointment a
+        WHERE a.order_id=o.id AND a.coach_id=t.coachId AND a.deleted=0 AND a.appointment_status=3) AS usedLessons,
+      NULL AS gradeRate,NULL AS calculatedAmount,t.amount AS actualAmount,
+      DATE_FORMAT(t.settledAt,'%Y-%m-%d %H:%i:%s') AS settledAt,NULL AS adjustedByName,
+      NULL AS adjustedAt,'历史到账，未按新规则重算' AS remark,NULL AS cycleStart,NULL AS cycleEnd
+    FROM pt_private_order o
+    INNER JOIN (SELECT orderNo,coachId,SUM(CASE WHEN tradeType=2 THEN -money ELSE money END) AS amount,
+      MAX(COALESCE(transactionTime,createTime)) AS settledAt FROM coach_trade_detail
+      WHERE status=1 AND transactionNumber REGEXP '^PT_MONTHLY_' GROUP BY orderNo,coachId) t ON t.orderNo=o.order_no
+    LEFT JOIN pt_coach c ON c.id=t.coachId
+    LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
+    WHERE o.settlement_version=0 AND <include refid="OrderScope"/>
+      <if test="coachId != null">AND t.coachId=#{coachId}</if>
+  </sql>
+  <select id="monthlyDetails" resultType="java.util.LinkedHashMap">
+    SELECT r.* FROM (<include refid="MonthlyRows"/>) r
+    ORDER BY r.settledAt DESC,r.orderId DESC,r.id DESC LIMIT #{offset},#{limit}
+  </select>
+  <select id="countMonthlyDetails" resultType="int">
+    SELECT COUNT(*) FROM (<include refid="MonthlyRows"/>) r
+  </select>
+  <sql id="CoachScope">
+    c.deleted=0
+    <if test="scopeStoreIds != null">
+      AND EXISTS(SELECT 1 FROM pt_coach_store_rel cs WHERE cs.coach_id=c.id
+        AND cs.store_id IN <foreach collection="scopeStoreIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>)
+    </if>
+    <if test="storeId != null">
+      AND EXISTS(SELECT 1 FROM pt_coach_store_rel cs WHERE cs.coach_id=c.id AND cs.store_id=#{storeId})
+    </if>
+  </sql>
+  <sql id="IncomeFrom">
+    FROM pt_coach_income_adjustment ia
+    INNER JOIN pt_coach c ON c.id=ia.coach_id
+    LEFT JOIN sys_user su ON su.user_id=ia.operator_id
+    WHERE <include refid="CoachScope"/> AND ia.created_at &gt;= #{beginDate}
+      AND ia.created_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+      <if test="coachId != null">AND ia.coach_id=#{coachId}</if>
+  </sql>
+  <select id="incomeAdjustments" resultType="java.util.LinkedHashMap">
+    SELECT ia.id,c.coach_name AS coachName,ia.sale_refund AS saleRefund,ia.subsidy,
+      ia.violation,ia.leave_deduction AS leaveDeduction,ia.other_amount AS otherAmount,
+      ia.net_amount AS netAmount,su.username AS operatorName,ia.remark,
+      DATE_FORMAT(ia.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt
+    <include refid="IncomeFrom"/> ORDER BY ia.id DESC LIMIT #{offset},#{limit}
+  </select>
+  <select id="countIncomeAdjustments" resultType="int">SELECT COUNT(*) <include refid="IncomeFrom"/></select>
+  <select id="coachOptions" resultType="java.util.LinkedHashMap">
+    SELECT c.id,c.coach_name AS coachName,u.phone AS boundMobile
+    FROM pt_coach c LEFT JOIN user_info u ON u.userId=c.user_id AND u.isDel=0
+    WHERE <include refid="CoachScope"/>
+      AND (c.coach_name LIKE CONCAT('%',#{keyword},'%') OR u.phone LIKE CONCAT('%',#{keyword},'%')
+        OR CAST(c.id AS CHAR)=#{keyword})
+    ORDER BY c.sort_no DESC,c.id DESC LIMIT 20
+  </select>
+  <select id="scopedCoach" resultType="java.util.LinkedHashMap">
+    SELECT c.id FROM pt_coach c WHERE <include refid="CoachScope"/> AND c.id=#{coachId}
+  </select>
+  <select id="scopedDetail" resultType="java.util.LinkedHashMap">
+    SELECT d.id,d.coach_id AS coachId,o.order_no AS orderNo FROM pt_private_settlement_detail d
+    INNER JOIN pt_private_order o ON o.id=d.order_id
+    WHERE d.id=#{id} AND o.deleted=0
+    <if test="scopeStoreIds != null">
+      AND o.store_id IN <foreach collection="scopeStoreIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>
+    </if>
+  </select>
+  <select id="lockDetail" resultType="java.util.LinkedHashMap">
+    SELECT d.id,d.coach_id AS coachId,d.settlement_type AS settlementType,
+      d.theoretical_amount AS calculatedAmount,d.actual_amount AS actualAmount
+    FROM pt_private_settlement_detail d
+    WHERE d.id=#{id} FOR UPDATE
+  </select>
+  <update id="updateActual">
+    UPDATE pt_private_settlement_detail SET actual_amount=#{actualAmount},updated_by=#{operatorId},remark=#{remark}
+    WHERE id=#{id} AND actual_amount=#{beforeAmount}
+  </update>
+  <insert id="saveSettlementAdjustment" useGeneratedKeys="true" keyProperty="auditId">
+    INSERT INTO pt_private_settlement_adjustment(settlement_detail_id,before_amount,actual_amount,operator_id,remark)
+    VALUES(#{id},#{beforeAmount},#{actualAmount},#{operatorId},#{remark})
+  </insert>
+  <select id="adjustmentHistory" resultType="java.util.LinkedHashMap">
+    SELECT a.id,a.before_amount AS beforeAmount,a.actual_amount AS actualAmount,a.remark,
+      u.username AS operatorName,DATE_FORMAT(a.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt
+    FROM pt_private_settlement_adjustment a LEFT JOIN sys_user u ON u.user_id=a.operator_id
+    WHERE a.settlement_detail_id=#{id} ORDER BY a.id DESC
+  </select>
+  <select id="findIncomeRequest" resultType="java.util.LinkedHashMap">
+    SELECT id,coach_id AS coachId,sale_refund AS saleRefund,subsidy,violation,leave_deduction AS leaveDeduction,
+      other_amount AS otherAmount,operator_id AS operatorId,remark
+    FROM pt_coach_income_adjustment WHERE request_no=#{requestNo} FOR UPDATE
+  </select>
+  <insert id="saveIncomeAdjustment" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO pt_coach_income_adjustment(coach_id,request_no,sale_refund,subsidy,violation,leave_deduction,
+      other_amount,net_amount,operator_id,remark)
+    VALUES(#{coachId},#{requestNo},#{saleRefund},#{subsidy},#{violation},#{leaveDeduction},
+      #{otherAmount},#{netAmount},#{operatorId},#{remark})
+  </insert>
+</mapper>

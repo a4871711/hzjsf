@@ -45,6 +45,23 @@
       :tableHandles="tableHandles"
       @refresh="page()" />
 
+    <el-dialog title="无会籍卡预约开门规则" :visible.sync="doorRuleVisible" width="520px" :close-on-click-modal="false" @close="doorRuleSeq++">
+      <div v-loading="doorRuleLoading">
+        <p>此设置对所有门店生效。有有效会籍卡的会员继续按会籍卡规则开门。</p>
+        <p>开启后，无会籍卡的会员需先约课并由教练确认；从上课前30分钟起，可在2小时内使用开门码。</p>
+        <p style="color:#909399">例如14:00上课，开门时段为13:30至15:30。</p>
+        <el-alert v-if="doorRuleError" :title="doorRuleError" type="error" :closable="false" />
+        <el-radio-group v-if="doorRuleLoaded" v-model="doorRuleEnabled" :disabled="!checkBtn('sys:about:update') || doorRuleSaving">
+          <el-radio :label="0">关闭</el-radio>
+          <el-radio :label="1">开启</el-radio>
+        </el-radio-group>
+      </div>
+      <span slot="footer">
+        <el-button @click="doorRuleVisible = false" :disabled="doorRuleSaving">取消</el-button>
+        <el-button v-if="checkBtn('sys:about:update')" type="primary" :loading="doorRuleSaving" :disabled="!doorRuleLoaded || doorRuleLoading" @click="saveDoorRule">保存</el-button>
+      </span>
+    </el-dialog>
+
     <el-dialog title="门店动态上课码" :visible.sync="signVisible" width="420px" @close="stopSignCode">
       <el-select v-model="signStoreId" placeholder="选择上课门店" @change="refreshSignCode" style="width:100%">
         <el-option v-for="item in searchForm[2].options" :key="item.value" :value="item.value" :label="item.label" />
@@ -113,6 +130,30 @@
       <div slot="footer">
         <el-button @click="cancelVisible = false">取消</el-button>
         <el-button type="primary" :loading="cancelLoading" @click="submitCancel">确认取消预约</el-button>
+      </div>
+    </el-dialog>
+
+    <el-dialog title="预约改签" :visible.sync="rescheduleVisible" width="480px" :append-to-body="true"
+      :close-on-click-modal="false" :close-on-press-escape="!rescheduleLoading" :show-close="!rescheduleLoading">
+      <el-form label-width="90px" size="medium">
+        <el-form-item label="原预约" v-if="rescheduleRow">
+          {{ rescheduleRow.appointmentDate }} {{ rescheduleRow.startTime }}–{{ rescheduleRow.endTime }}
+        </el-form-item>
+        <el-form-item label="新日期" required>
+          <el-date-picker v-model="rescheduleForm.date" type="date" value-format="yyyy-MM-dd"
+            :disabled="rescheduleLoading" placeholder="选择日期" style="width:260px" />
+        </el-form-item>
+        <el-form-item label="开始时间" required>
+          <el-time-picker v-model="rescheduleForm.startTime" format="HH:mm" value-format="HH:mm"
+            :disabled="rescheduleLoading" placeholder="开始时间" style="width:160px" />
+        </el-form-item>
+        <el-alert title="课程时长、授课教练和确认状态保持不变，保存时会检查排班、时间冲突与预约次数限制。"
+          type="info" :closable="false" show-icon />
+        <el-alert v-if="rescheduleError" :title="rescheduleError" type="error" :closable="false" style="margin-top:12px" />
+      </el-form>
+      <div slot="footer">
+        <el-button @click="rescheduleVisible = false" :disabled="rescheduleLoading">取消</el-button>
+        <el-button type="primary" :loading="rescheduleLoading" @click="submitReschedule">保存改签</el-button>
       </div>
     </el-dialog>
 
@@ -239,6 +280,10 @@ export default {
   data() {
     return {
       signVisible: false, signStoreId: null, signCode: "", signError: "", signLoading: false, signTimer: null, signSeq: 0,
+      doorRuleVisible: false, doorRuleLoading: false, doorRuleSaving: false, doorRuleLoaded: false,
+      doorRuleEnabled: 0, doorRuleError: '', doorRuleSeq: 0,
+      rescheduleVisible: false, rescheduleLoading: false, rescheduleRow: null, rescheduleError: '', rescheduleSeq: 0,
+      rescheduleForm: { date: '', startTime: '' },
       tableLoading: false,
       stat: {},
       searchData: {
@@ -265,6 +310,7 @@ export default {
         { label: "搜索", type: "primary", handle: e => { this.pagination.offset = 1; this.getData(); } },
       ],
       tableHandles: [
+        { label: "预约开门规则", type: "default", isShow: () => this.checkBtn('sys:about:info'), handle: () => this.openDoorRule() },
         { label: "门店上课码", type: "success", isShow: () => this.checkBtn('sys:privateAppointment:finish'), handle: () => { this.signVisible = true; this.signStoreId = this.searchData.storeId || null; this.refreshSignCode(); } },
         { label: "教练代约课", type: "primary", icon: "el-icon-plus", isShow: () => this.checkBtn('sys:privateAppointment:coachBook'), handle: e => this.openBook() },
       ],
@@ -274,7 +320,7 @@ export default {
         { label: "会员", prop: "memberName", formatter: e => (e.memberName || '') + ' ' + (e.memberMobile || '') },
         { label: "私教商品", prop: "productName" },
         { label: "关联权益", prop: "benefitNo", width: 170 },
-        { label: "教练", prop: "coachName", width: 100 },
+        { label: "上课教练", prop: "coachName", width: 100 },
         { label: "上课门店", prop: "storeName" },
         { label: "预约日期", prop: "appointmentDate", width: 110 },
         { label: "上课时间", prop: "startTime", width: 120, formatter: e => (e.startTime || '') + '–' + (e.endTime || '') },
@@ -286,10 +332,16 @@ export default {
         {
           label: "操作",
           type: "button",
-          width: 240,
+          width: 320,
           fixed: "right",
           btnList: [
             { label: "查看", type: "primary", size: "mini", handle: (row) => this.openDetail(row) },
+            {
+              label: "改签", type: "primary", size: "mini",
+              isShow: () => this.checkBtn('sys:privateAppointment:coachBook'),
+              disabled: (row) => !this.canReschedule(row),
+              handle: (row) => this.openReschedule(row)
+            },
             {
               label: "备注",
               type: "warning",
@@ -345,9 +397,83 @@ export default {
     this.getData();
     this.getStoreList();
   },
-  beforeDestroy() { this.stopSignCode(); },
-  deactivated() { this.signVisible = false; this.stopSignCode(); },
+  beforeDestroy() { this.stopSignCode(); this.doorRuleSeq++; this.rescheduleSeq++; },
+  deactivated() {
+    this.signVisible = false; this.stopSignCode(); this.doorRuleVisible = false; this.doorRuleSeq++;
+    this.rescheduleVisible = false; this.rescheduleSeq++; this.rescheduleLoading = false;
+  },
   methods: {
+    canReschedule(row) {
+      if (!row || ![1, 5].includes(Number(row.appointmentStatus))) return false;
+      const startsAt = new Date((row.appointmentDate || '').replace(/-/g, '/') + ' ' + (row.startTime || ''));
+      return startsAt.getTime() > Date.now();
+    },
+    openReschedule(row) {
+      if (!this.canReschedule(row) || this.rescheduleLoading) return;
+      this.rescheduleSeq++;
+      this.rescheduleRow = row;
+      this.rescheduleForm = { date: row.appointmentDate, startTime: (row.startTime || '').slice(0, 5) };
+      this.rescheduleError = '';
+      this.rescheduleVisible = true;
+    },
+    async submitReschedule() {
+      if (this.rescheduleLoading || !this.rescheduleRow) return;
+      if (!this.rescheduleForm.date || !this.rescheduleForm.startTime) {
+        this.rescheduleError = '请填写新日期和开始时间';
+        return;
+      }
+      const seq = ++this.rescheduleSeq;
+      this.rescheduleLoading = true;
+      this.rescheduleError = '';
+      try {
+        const res = await this.apis.privateAppointment_reschedule({
+          appointmentId: this.rescheduleRow.id,
+          date: this.rescheduleForm.date,
+          startTime: this.rescheduleForm.startTime
+        });
+        if (seq !== this.rescheduleSeq) return;
+        if (!res || res.code !== 0) throw new Error((res && res.msg) || '预约改签失败');
+        this.$message.success('预约已改签');
+        this.rescheduleVisible = false;
+        this.getData();
+      } catch (e) {
+        if (seq === this.rescheduleSeq) this.rescheduleError = (e && e.message) || '预约改签失败，请稍后重试';
+      } finally {
+        if (seq === this.rescheduleSeq) this.rescheduleLoading = false;
+      }
+    },
+    async openDoorRule() {
+      this.doorRuleVisible = true;
+      this.doorRuleLoading = true;
+      this.doorRuleLoaded = false;
+      this.doorRuleError = '';
+      const seq = ++this.doorRuleSeq;
+      try {
+        const res = await this.apis.about_appointmentQrRule();
+        if (seq !== this.doorRuleSeq || !this.doorRuleVisible) return;
+        const enabled = res && res.data && res.data.appointmentQrEnabled;
+        if (enabled == null || ![0, 1].includes(Number(enabled))) throw new Error('预约开门配置异常，请检查系统配置');
+        this.doorRuleEnabled = Number(enabled);
+        this.doorRuleLoaded = true;
+      } catch (e) {
+        if (seq === this.doorRuleSeq) this.doorRuleError = (e && e.message) || '预约开门规则加载失败';
+      } finally {
+        if (seq === this.doorRuleSeq) this.doorRuleLoading = false;
+      }
+    },
+    async saveDoorRule() {
+      if (this.doorRuleSaving || !this.doorRuleLoaded) return;
+      this.doorRuleSaving = true;
+      try {
+        await this.apis.about_updateAppointmentQrRule({ appointmentQrEnabled: this.doorRuleEnabled });
+        this.$message.success('预约开门规则已保存');
+        this.doorRuleVisible = false;
+      } catch (e) {
+        this.doorRuleError = (e && e.message) || '预约开门规则保存失败';
+      } finally {
+        this.doorRuleSaving = false;
+      }
+    },
     stopSignCode() { clearTimeout(this.signTimer); this.signTimer = null; this.signSeq++; this.signCode = ''; this.signLoading = false; },
     async refreshSignCode() {
       this.stopSignCode();
@@ -508,7 +634,8 @@ export default {
     },
     productOptionLabel(item) {
       var duration = item.durationMinutes ? ' · ' + item.durationMinutes + '分钟' : '';
-      var remaining = item.remainingLessons != null ? ' · 剩余' + item.remainingLessons + '课时' : '';
+      var remaining = Number(item.lessonLimitType) === 2 ? ' · 不限次数'
+        : (item.remainingLessons != null ? ' · 剩余' + item.remainingLessons + '课时' : '');
       return (item.productName || '未命名商品') + '（ID:' + item.id + '）' + duration + remaining;
     },
     onCoachChange() {

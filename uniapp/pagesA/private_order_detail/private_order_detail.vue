@@ -7,7 +7,7 @@
 
 		<view class="card">
 			<view class="course-name">{{ order.productName || '私教课程' }}</view>
-			<view class="meta">{{ serviceText(order.serviceType) }} · {{ order.lessonCount || 0 }}节 · {{ order.durationMinutes || 0 }}分钟/节</view>
+			<view class="meta">{{ serviceText(order.serviceType) }} · {{ Number(order.lessonLimitType) === 2 ? '不限总课次' : (order.lessonCount || 0) + '节' }} · {{ order.durationMinutes || 0 }}分钟/节</view>
 			<view class="row"><text>商品类型</text><text>{{ order.productTypeName || '--' }}</text></view>
 			<view class="row"><text>有效期</text><text>{{ validityText(order.validityDays) }}</text></view>
 		</view>

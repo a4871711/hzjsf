@@ -16,7 +16,7 @@
                 FROM coach_trade_detail d
                 WHERE d.coachId = #{coachId}
                   AND d.status = 1
-                  AND d.transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE)_'
+                  AND d.transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE|OTHER)_'
             ), 0), 2) AS incomeTotal,
             ROUND(IFNULL((
                 SELECT SUM(w.actual_settlement_amount)
@@ -39,12 +39,14 @@
                DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS createdAt
         FROM pt_coach_withdrawal
         WHERE coach_id = #{coachId}
+          AND created_at &gt;= #{monthStart} AND created_at &lt; #{nextMonthStart}
         ORDER BY id DESC
         LIMIT #{offset}, #{limit}
     </select>
 
     <select id="countCoachList" resultType="int">
         SELECT COUNT(1) FROM pt_coach_withdrawal WHERE coach_id = #{coachId}
+          AND created_at &gt;= #{monthStart} AND created_at &lt; #{nextMonthStart}
     </select>
 
     <insert id="save" parameterType="com.dlc.modules.api.entity.PtCoachWithdrawalEntity"

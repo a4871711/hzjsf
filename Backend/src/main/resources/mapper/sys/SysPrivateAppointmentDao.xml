@@ -226,13 +226,18 @@
             p.product_name AS productName,
             p.duration_minutes AS durationMinutes
         <if test="memberId != null">
+            , (SELECT MAX(b.lesson_limit_type)
+                 FROM pt_member_private_benefit b
+                WHERE b.member_id = #{memberId} AND b.product_id = p.id AND b.status = 1
+                  AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+                  AND (b.lesson_limit_type = 2 OR b.remaining_lessons &gt;= 1)) AS lessonLimitType
             , (SELECT SUM(b.remaining_lessons)
                  FROM pt_member_private_benefit b
                 WHERE b.member_id = #{memberId}
                   AND b.product_id = p.id
                   AND b.status = 1
                   AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
-                  AND b.remaining_lessons &gt;= 1) AS remainingLessons
+                  AND (b.lesson_limit_type = 2 OR b.remaining_lessons &gt;= 1)) AS remainingLessons
         </if>
         FROM pt_product p
         WHERE p.deleted = 0
@@ -274,7 +279,7 @@
                       AND b.product_id = p.id
                       AND b.status = 1
                       AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
-                      AND b.remaining_lessons &gt;= 1
+                      AND (b.lesson_limit_type = 2 OR b.remaining_lessons &gt;= 1)
                 )
             </when>
             <otherwise>

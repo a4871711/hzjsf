@@ -6,6 +6,10 @@ import java.util.List;
 import java.util.Map;
 
 public interface SysAboutService {
+    SysAboutEntity queryAppointmentQrRule();
+
+    void updateAppointmentQrRule(Integer appointmentQrEnabled);
+
     SysAboutEntity queryObject(Long id);
 
     List<SysAboutEntity> queryList(Map<String, Object> map);

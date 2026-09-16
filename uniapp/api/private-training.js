@@ -233,6 +233,11 @@ export function confirmPrivateAppointment(params = {}) {
 	return post('/privateAppointment/confirmByCoach', params, true);
 }
 
+// 改签只修改本教练未来的预约时段，服务端按原预约时长检查排班和冲突。
+export function reschedulePrivateAppointmentByCoach(params = {}) {
+	return post('/privateAppointment/rescheduleByCoach', params, true);
+}
+
 // 旧券明确指定的私教体验课使用入口。
 export function getUsableLegacyPrivateCoupons(params = {}) {
 	return post('/coupon/usableForPrivateOrder', params, true);

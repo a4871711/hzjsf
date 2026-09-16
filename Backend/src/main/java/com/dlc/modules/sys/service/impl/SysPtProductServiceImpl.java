@@ -96,6 +96,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
     @Override
     public void save(PtProductEntity entity) {
         normalizeVisibleGroups(entity, false);
+        normalizeSettlement(entity);
         validateBase(entity);
         applyDefaults(entity);
         Date now = new Date();
@@ -153,7 +154,14 @@ public class SysPtProductServiceImpl implements SysPtProductService {
             if (entity.getPurchaseLimit() == null) entity.setPurchaseLimit(old.getPurchaseLimit());
             if (entity.getMonthlyPurchaseLimit() == null) entity.setMonthlyPurchaseLimit(old.getMonthlyPurchaseLimit());
         }
+        boolean legacySettlementFields = entity.getSettlementMode() == null;
+        if (legacySettlementFields) entity.setSettlementMode(old.getSettlementMode());
+        if (entity.getLessonLimitType() == null) entity.setLessonLimitType(old.getLessonLimitType());
+        // 旧调用方没有模式字段时，不能清空已有多周期配置。
+        if (entity.getSettlementCycleConfig() == null && legacySettlementFields)
+            entity.setSettlementCycleConfig(old.getSettlementCycleConfig());
         normalizeVisibleGroups(entity, true);
+        normalizeSettlement(entity);
         validateBase(entity);
         applyDefaults(entity);
         Date now = new Date();
@@ -265,6 +273,9 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         copy.setSalePrice(src.getSalePrice());
         copy.setMemberPrice(src.getMemberPrice());
         copy.setNewUserPrice(src.getNewUserPrice());
+        copy.setSettlementMode(src.getSettlementMode());
+        copy.setSettlementCycleConfig(src.getSettlementCycleConfig());
+        copy.setLessonLimitType(src.getLessonLimitType());
         copy.setLessonCount(src.getLessonCount());
         copy.setLessonCountVisible(src.getLessonCountVisible());
         copy.setDurationMinutes(src.getDurationMinutes());
@@ -421,7 +432,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
             throw new RRException("售价不合法");
         }
         validateBenefitPrices(e.getBenefitPrices(), e.getSalePrice());
-        if (e.getLessonCount() == null || e.getLessonCount() <= 0) {
+        if (e.getLessonCount() == null || (e.getLessonCount() <= 0 && !Integer.valueOf(2).equals(e.getLessonLimitType()))) {
             throw new RRException("课时数量必须大于0");
         }
         if (e.getLessonCountVisible() != null
@@ -617,7 +628,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         if (p.getSalePrice() == null || p.getSalePrice().compareTo(BigDecimal.ZERO) < 0) {
             throw new RRException("售价不合法，不能上架");
         }
-        if (p.getLessonCount() == null || p.getLessonCount() <= 0) {
+        if (p.getLessonCount() == null || (p.getLessonCount() <= 0 && !Integer.valueOf(2).equals(p.getLessonLimitType()))) {
             throw new RRException("课时数量不合法，不能上架");
         }
         if (p.getValidityDays() == null || (p.getValidityDays() != -1 && p.getValidityDays() <= 0)) {
@@ -878,5 +889,17 @@ public class SysPtProductServiceImpl implements SysPtProductService {
 
     private String joinIds(List<Long> ids) {
         return StringUtils.join(ids, ",");
+    }
+    private void normalizeSettlement(PtProductEntity entity) {
+        if (entity.getSettlementMode() == null) entity.setSettlementMode(Long.valueOf(3L).equals(entity.getProductTypeId()) ? 2 : 1);
+        if (entity.getLessonLimitType() == null) entity.setLessonLimitType(1);
+        if ((!Integer.valueOf(1).equals(entity.getSettlementMode()) && !Integer.valueOf(2).equals(entity.getSettlementMode()))
+                || (!Integer.valueOf(1).equals(entity.getLessonLimitType()) && !Integer.valueOf(2).equals(entity.getLessonLimitType()))
+                || (Integer.valueOf(2).equals(entity.getLessonLimitType()) && !Integer.valueOf(2).equals(entity.getSettlementMode())))
+            throw new RRException("课程结算方式或次数限制不正确");
+        if (Integer.valueOf(2).equals(entity.getLessonLimitType())) entity.setLessonCount(0);
+        com.dlc.modules.api.service.impl.PrivateSettlementRules.periods(entity.getSettlementMode(), entity.getSettlementCycleConfig(), entity.getValidityDays());
+        if (entity.getSettlementCycleConfig() != null && (entity.getSettlementCycleConfig().trim().isEmpty()
+                || "[]".equals(entity.getSettlementCycleConfig().trim()))) entity.setSettlementCycleConfig(null);
     }
 }

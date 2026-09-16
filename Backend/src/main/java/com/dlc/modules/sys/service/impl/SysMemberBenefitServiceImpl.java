@@ -21,6 +21,9 @@ import java.util.Set;
 public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
 
     @Autowired
+    private com.dlc.modules.api.service.PrivateSettlementService privateSettlementService;
+
+    @Autowired
     private SysMemberBenefitDao sysMemberBenefitDao;
 
     @Override
@@ -52,6 +55,7 @@ public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
     @Transactional(rollbackFor = Exception.class)
     public void batchAdjustExpireDate(List<Long> benefitIds, String operation, Integer days, String storeAddrIds) {
         List<Long> normalizedIds = normalizeBenefitIds(benefitIds);
+        privateSettlementService.assertAdjustable(normalizedIds);
         int offsetDays = toSignedOffset(operation, days);
         if (sysMemberBenefitDao.countAdjustableBenefits(normalizedIds, storeAddrIds) != normalizedIds.size()) {
             throw new RRException("所选权益中存在不存在、已退款或不在门店权限范围内的记录，批量操作已取消");
@@ -67,6 +71,7 @@ public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
     public void batchAdjustTotalLessons(List<Long> benefitIds, String operation, Integer lessons,
                                         String storeAddrIds) {
         List<Long> normalizedIds = normalizeBenefitIds(benefitIds);
+        privateSettlementService.assertAdjustable(normalizedIds);
         int offsetLessons = toSignedLessonOffset(operation, lessons);
         // 与预约冻结共用权益行锁，避免后台减课时和会员预约同时扣减 remaining_lessons。
         List<Long> lockedIds = sysMemberBenefitDao.lockLessonAdjustableBenefitIds(
@@ -146,6 +151,7 @@ public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
         if (lockedIds == null || lockedIds.size() != normalizedIds.size()) {
             throw new RRException("所选权益中存在未请假、已结束请假或不在门店权限范围内的记录，结束请假已取消");
         }
+        privateSettlementService.extendPausedCycles(normalizedIds);
         if (sysMemberBenefitDao.endPauseBatch(normalizedIds, storeAddrIds) != normalizedIds.size()) {
             throw new RRException("批量结束请假失败，未修改任何不完整数据");
         }

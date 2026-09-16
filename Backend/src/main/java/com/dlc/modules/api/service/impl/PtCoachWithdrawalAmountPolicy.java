@@ -18,16 +18,14 @@ public final class PtCoachWithdrawalAmountPolicy {
     public static BigDecimal availableAmount(BigDecimal incomeTotal,
                                              BigDecimal settledAmount,
                                              BigDecimal frozenAmount) {
-        requireNonNegative(incomeTotal, "累计收入");
+        requirePresent(incomeTotal, "累计收入");
         requireNonNegative(settledAmount, "已结算金额");
         requireNonNegative(frozenAmount, "冻结金额");
         BigDecimal available = money(incomeTotal)
                 .subtract(money(settledAmount))
                 .subtract(money(frozenAmount));
-        if (available.compareTo(ZERO) < 0) {
-            throw new RRException("可提现金额计算异常");
-        }
-        return available.setScale(2, RoundingMode.HALF_UP);
+        // 退费、违规扣款可以让净收入小于已提现金额；保留真实账单，可再次申请的金额最低为零。
+        return available.max(ZERO).setScale(2, RoundingMode.HALF_UP);
     }
 
     public static void validateRequestedAmount(BigDecimal requestedAmount, BigDecimal availableAmount) {
@@ -41,9 +39,10 @@ public final class PtCoachWithdrawalAmountPolicy {
     public static void validateApprovalAmount(BigDecimal availableBefore,
                                               BigDecimal currentFrozen,
                                               BigDecimal actualSettlementAmount) {
-        requireNonNegative(availableBefore, "审核前可提现金额");
+        requirePresent(availableBefore, "审核前净余额");
         requireNonNegative(currentFrozen, "当前冻结金额");
         requirePositive(actualSettlementAmount, "实际结算金额");
+        // 审核必须传未截断的净余额。只加回当前申请冻结额，防止扣款后仍按原冻结金额超额结算。
         BigDecimal max = money(availableBefore).add(money(currentFrozen));
         if (money(actualSettlementAmount).compareTo(max) > 0) {
             throw new RRException("实际结算金额超过可用余额");
@@ -62,6 +61,12 @@ public final class PtCoachWithdrawalAmountPolicy {
     public static void requireNonNegative(BigDecimal value, String fieldName) {
         if (value == null || money(value).compareTo(ZERO) < 0) {
             throw new RRException(fieldName + "不能为负数或空值");
+        }
+    }
+
+    private static void requirePresent(BigDecimal value, String fieldName) {
+        if (value == null) {
+            throw new RRException(fieldName + "不能为空");
         }
     }
 

@@ -35,6 +35,7 @@
                 <view class="pending-title">{{ item.memberName || '会员' }} · {{ item.productName || '私教课程' }}</view>
                 <view class="pending-meta">{{ item.appointmentDate }} {{ item.startTime }}—{{ item.endTime }}</view>
                 <view class="pending-meta">{{ item.storeName || '--' }}</view>
+                <view class="reschedule-link" v-if="canReschedule(item)" @click="openReschedule(item)">改签时间</view>
                 <view class="pending-action" @click="confirmAppointment(item)">{{ confirmingId === item.id ? '确认中…' : '确认预约' }}</view>
             </view>
             <view class="pending-tip">请在开课前确认；未确认将自动取消，已确认后由会员扫码签课，未扫码需后台人工签课。</view>
@@ -44,7 +45,8 @@
 			<view class="section-head">
 				<text>今日课程 · {{ todayLabel }}</text>
 			</view>
-			<view class="course-card" v-for="item in todayAppointments" :key="item.appointmentNo">
+			<view class="course-card" v-for="item in todayAppointments" :key="item.appointmentNo"
+				@click="openAppointmentDetail(item)" hover-class="course-card-active">
 				<view class="course-time">
 					<text class="start-time">{{ item.startTime || '--:--' }}</text>
 					<text class="end-time">{{ item.endTime || '--:--' }}</text>
@@ -61,6 +63,7 @@
 						<text v-if="item.memberMobile"> · {{ maskMobile(item.memberMobile) }}</text>
 					</view>
 					<view class="store-line" v-if="item.storeName">{{ item.storeName }}</view>
+					<view class="reschedule-link" v-if="canReschedule(item)" @click.stop="openReschedule(item)">改签时间</view>
 				</view>
 				<text class="status" :class="item.statusClassName">{{ item.statusLabel }}</text>
 			</view>
@@ -73,13 +76,28 @@
 		</view>
 
 		<coach-tabbar v-if="isCoach" active="home" :coach-type="coach && coach.coachType" />
+		<view class="reschedule-mask" v-if="rescheduleVisible" @click="closeReschedule">
+			<view class="reschedule-dialog" @click.stop>
+				<view class="reschedule-title">改签上课时间</view>
+				<view class="reschedule-description">{{ rescheduleForm.memberName }} · {{ rescheduleForm.productName }}</view>
+				<view class="reschedule-description">原时段：{{ rescheduleForm.originalDate }} {{ rescheduleForm.originalStart }}—{{ rescheduleForm.originalEnd }}</view>
+				<picker mode="date" :value="rescheduleForm.date" :start="todayDate" :disabled="rescheduling" @change="onRescheduleDate">
+					<view class="reschedule-field"><text>上课日期</text><text>{{ rescheduleForm.date || '请选择' }} ›</text></view>
+				</picker>
+				<picker mode="time" :value="rescheduleForm.startTime" :disabled="rescheduling" @change="onRescheduleTime">
+					<view class="reschedule-field"><text>开始时间</text><text>{{ rescheduleForm.startTime || '请选择' }} ›</text></view>
+				</picker>
+				<view class="reschedule-description">保留原课程时长、教练和门店，结束时间按原时长顺延。</view>
+				<view class="reschedule-actions"><view @click="closeReschedule">取消</view><view class="submit" @click="submitReschedule">{{ rescheduling ? '提交中…' : '确认改签' }}</view></view>
+			</view>
+		</view>
 
 	</view>
 </template>
 
 <script>
 	import CoachTabbar from '@/components/coach-tabbar/coach-tabbar.vue'
-	import { getPrivateCoachWorkbench, confirmPrivateAppointment } from '@/api/private-training.js'
+	import { getPrivateCoachWorkbench, confirmPrivateAppointment, reschedulePrivateAppointmentByCoach } from '@/api/private-training.js'
 
 	export default {
 		components: { CoachTabbar },
@@ -96,10 +114,18 @@
 				},
 				todayAppointments: [],
                 pendingAppointments: [],
-                confirmingId: null
+                confirmingId: null,
+                rescheduleVisible: false,
+                rescheduling: false,
+                rescheduleForm: {}
 			}
 		},
 		computed: {
+			todayDate() {
+				const now = new Date();
+				const pad = value => value < 10 ? '0' + value : String(value);
+				return now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+			},
 			todayLabel() {
 				const now = new Date();
 				return `${now.getMonth() + 1}/${now.getDate()}`;
@@ -112,6 +138,64 @@
 			this.loadWorkbench(() => uni.stopPullDownRefresh());
 		},
 		methods: {
+			canReschedule(item) {
+				if (!item || !item.id || [1, 5].indexOf(Number(item.appointmentStatus)) < 0) return false;
+				const date = new Date(String(item.appointmentDate || '').replace(/-/g, '/') + ' ' + String(item.startTime || '').slice(0, 5) + ':00');
+				return !isNaN(date.getTime()) && date.getTime() > Date.now();
+			},
+			openReschedule(item) {
+				if (!this.canReschedule(item) || this.rescheduling) return;
+				this.rescheduleForm = {
+					appointmentId: item.id, memberName: item.memberName || '会员', productName: item.productName || '私教课程',
+					date: item.appointmentDate, startTime: String(item.startTime).slice(0, 5),
+					originalDate: item.appointmentDate, originalStart: item.startTime, originalEnd: item.endTime
+				};
+				this.rescheduleVisible = true;
+			},
+			closeReschedule() {
+				if (!this.rescheduling) this.rescheduleVisible = false;
+			},
+			onRescheduleDate(event) { this.rescheduleForm.date = event.detail.value; },
+			onRescheduleTime(event) { this.rescheduleForm.startTime = event.detail.value; },
+			async submitReschedule() {
+				if (this.rescheduling) return;
+				const f = this.rescheduleForm;
+				const start = new Date(String(f.date || '').replace(/-/g, '/') + ' ' + f.startTime + ':00');
+				if (!/^\d{4}-\d{2}-\d{2}$/.test(f.date || '') || !/^\d{2}:\d{2}$/.test(f.startTime || '') || isNaN(start.getTime()) || start.getTime() <= Date.now()) {
+					this.config.Toast('请选择未来的上课日期和时间');
+					return;
+				}
+				this.rescheduling = true;
+				try {
+					await reschedulePrivateAppointmentByCoach({ appointmentId: f.appointmentId, date: f.date, startTime: f.startTime });
+					this.config.Toast('改签成功');
+					this.rescheduleVisible = false;
+					this.loadWorkbench();
+				} catch (e) {
+					this.config.Toast((e && e.message) || '改签失败，请核对时段后重试');
+				} finally { this.rescheduling = false; }
+			},
+			openAppointmentDetail(item) {
+				const detail = {
+					appointmentNo: item.appointmentNo || '',
+					productName: item.productName || '私教课程',
+					packageLessonCount: item.packageLessonCount || '',
+					lessonCount: item.lessonCount || 1,
+					memberId: item.memberId || '',
+					memberName: item.memberName || '未命名会员',
+					memberMobile: item.memberMobile || '',
+					storeName: item.storeName || '',
+					appointmentDate: item.appointmentDate || '',
+					startTime: item.startTime || '',
+					endTime: item.endTime || '',
+					appointmentStatus: item.appointmentStatus,
+					cancelReason: item.cancelReason || ''
+				};
+				uni.navigateTo({
+					url: '/pagesA/private_coach_appointment_detail/private_coach_appointment_detail?detail=' +
+						encodeURIComponent(JSON.stringify(detail))
+				});
+			},
 			switchToMember() {
 				const pages = getCurrentPages();
 				if (pages.length > 1) {
@@ -195,6 +279,15 @@
 </script>
 
 <style lang="scss" scoped>
+    .reschedule-link { display: inline-block; padding: 12rpx 0 0; color: #FF5617; font-size: 23rpx; }
+    .reschedule-mask { position: fixed; z-index: 1001; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30rpx; background: rgba(0,0,0,.4); }
+    .reschedule-dialog { width: 100%; box-sizing: border-box; padding: 30rpx; border-radius: 22rpx; background: #FFF; }
+    .reschedule-title { font-size: 32rpx; font-weight: bold; color: #24252A; margin-bottom: 16rpx; }
+    .reschedule-description { margin: 12rpx 0; font-size: 22rpx; line-height: 1.7; color: #96979D; }
+    .reschedule-field { display: flex; justify-content: space-between; padding: 26rpx 0; border-bottom: 1rpx solid #EEE; font-size: 26rpx; }
+    .reschedule-actions { display: flex; margin-top: 24rpx; }
+    .reschedule-actions view { flex: 1; padding: 20rpx; text-align: center; border-radius: 40rpx; font-size: 26rpx; }
+    .reschedule-actions .submit { color: #FFF; background: #FF5617; }
     .pending-section { margin: 30rpx 28rpx; }
     .pending-card { padding: 24rpx; margin-bottom: 16rpx; border-radius: 20rpx; background: #fff; }
     .pending-title { font-weight: bold; font-size: 28rpx; color: #222; }
@@ -219,6 +312,7 @@
 	.course-section { margin: 36rpx 28rpx 0; }
 	.section-head { padding-bottom: 22rpx; color: #1C1D21; font-size: 32rpx; font-weight: 900; }
 	.course-card { display: flex; align-items: center; min-height: 128rpx; margin-bottom: 18rpx; padding: 20rpx 24rpx; background: #FFF; border-radius: 22rpx; box-sizing: border-box; }
+	.course-card-active { opacity: .78; }
 	.course-time { display: flex; width: 92rpx; flex: 0 0 auto; flex-direction: column; align-items: center; }
 	.start-time { color: #1C1D21; font-size: 30rpx; font-weight: 900; }
 	.end-time { margin-top: 6rpx; color: #A8A9B1; font-size: 22rpx; }

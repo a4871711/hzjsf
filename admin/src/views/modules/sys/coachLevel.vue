@@ -1,5 +1,6 @@
 <template>
   <div>
+    <el-alert type="info" :closable="false" show-icon title="按节课时费使用实际授课教练当前等级的授课提成比例；未配置比例会阻止按节结算，0% 表示明确不计提。已结算记录不随等级配置变化。" style="margin-bottom:16px" />
     <r-table
       :isSelection="false"
       :isHandle="true"
@@ -27,6 +28,7 @@ export default {
       tableCols: [
         { label: 'ID', prop: 'id', width: 70 },
         { label: '等级名称', prop: 'levelName', formatter: e => e.levelName + (e.isDefault === 1 ? '（默认）' : '') },
+        { label: '授课提成比例', prop: 'lessonCommissionRate', width: 130, formatter: row => row.lessonCommissionRate == null ? '待配置' : row.lessonCommissionRate + '%' },
         { label: '排序权重', prop: 'sortNo', width: 100 },
         { label: '是否默认', type: 'tag', width: 100, prop: 'isDefault', theme: (row) => row.isDefault === 1 ? 'success' : 'info', formatter: e => e.isDefault === 1 ? '是' : '否' },
         {
@@ -55,6 +57,7 @@ export default {
       formData: this.blankForm(),
       formCols: [
         { type: 'input', label: '等级名称', width: 300, prop: 'levelName' },
+        { type: 'input', label: '授课提成（%）', width: 300, prop: 'lessonCommissionRate', placeholder: '0-100，最多两位小数；留空待配置' },
         { type: 'input', label: '排序权重', width: 300, prop: 'sortNo', placeholder: '越大越靠前' },
         { type: 'radio',
           label: '等级状态',
@@ -93,6 +96,7 @@ export default {
       return {
         id: '',
         levelName: '',
+        lessonCommissionRate: '',
         sortNo: 0,
         status: 1,
         isDefault: 0
@@ -136,6 +140,11 @@ export default {
     },
     async submit () {
       var data = Object.assign({}, this.formData)
+      if (data.lessonCommissionRate !== '' && (!/^\d+(\.\d{1,2})?$/.test(String(data.lessonCommissionRate)) || Number(data.lessonCommissionRate) > 100)) {
+        this.$message.warning('授课提成比例须在 0-100% 之间，最多两位小数')
+        return
+      }
+      data.lessonCommissionRate = data.lessonCommissionRate === '' ? null : Number(data.lessonCommissionRate)
       data.sortNo = data.sortNo === '' ? 0 : Number(data.sortNo)
       try {
         var res = !data.id

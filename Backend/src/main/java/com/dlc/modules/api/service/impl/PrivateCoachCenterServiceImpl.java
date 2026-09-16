@@ -179,11 +179,14 @@ public class PrivateCoachCenterServiceImpl implements PrivateCoachCenterService 
         int pageNo = positive(page, 1);
         int pageSize = Math.min(positive(limit, 10), 30);
         int offset = (pageNo - 1) * pageSize;
-        List<Map<String, Object>> list = coachWithdrawalDao.queryCoachList(coachId, offset, pageSize);
+        String monthStart = monthStart(selectedMonth);
+        String nextMonthStart = nextMonthStart(selectedMonth);
+        List<Map<String, Object>> list = coachWithdrawalDao.queryCoachList(
+                coachId, monthStart, nextMonthStart, offset, pageSize);
         for (Map<String, Object> item : list) {
             item.put("bankCardNo", maskBankCard(item.get("bankCardNo")));
         }
-        int total = coachWithdrawalDao.countCoachList(coachId);
+        int total = coachWithdrawalDao.countCoachList(coachId, monthStart, nextMonthStart);
         Map<String, Object> result = new HashMap<>();
         result.put("summary", incomeSummary(coachId, selectedMonth));
         result.put("list", list);
@@ -345,7 +348,7 @@ public class PrivateCoachCenterServiceImpl implements PrivateCoachCenterService 
             return null;
         }
         String value = type.trim().toLowerCase();
-        if (!"lesson".equals(value) && !"sale".equals(value)) {
+        if (!"lesson".equals(value) && !"sale".equals(value) && !"other".equals(value)) {
             throw new RRException("收入类型参数非法");
         }
         return value;

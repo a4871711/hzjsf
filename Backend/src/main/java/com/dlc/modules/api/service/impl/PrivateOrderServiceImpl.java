@@ -67,6 +67,9 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
     private static final long WECHAT_CLOSE_MIN_INTERVAL_MILLIS = 5L * 60L * 1000L;
 
     @Autowired
+    private com.dlc.modules.api.service.PrivateSettlementService privateSettlementService;
+
+    @Autowired
     private com.dlc.modules.api.dao.UserInfoMapper userInfoMapper;
 
     @Autowired
@@ -530,6 +533,7 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         BigDecimal amount = scale(refundAmount);
 
         // 1. 行锁串行化并发/重复退款提交:锁内做"金额上限"校验,重复提交第二次必然超上限被拒,天然幂等
+        privateSettlementService.lockRefundScope(orderId);
         PtPrivateOrderEntity order = ptPrivateOrderDao.selectByIdForUpdate(orderId);
         if (order == null) {
             throw new RRException(CodeAndMsg.ERROR_PT_ORDER_NOT_EXIST);
@@ -596,6 +600,8 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         int refundTradeType = ConfigConstant.WXPAY;
         incomePayDetailService.savePtOrderRefund(order.getOrderNo(), amount,
                 order.getMemberId(), order.getStoreId(), refundTradeType);
+
+        privateSettlementService.closeForRefund(orderId);
 
         // 6. 渠道退款放事务末:受理失败抛异常,账本/订单/流水整体回滚可重试。
         //    微信原路退:out_refund_no=订单号R+累计退款分:同金额重试幂等(微信同退款单号只退一笔),且支持一单多次部分退款
@@ -861,6 +867,7 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         order.setLessonCount(product.getLessonCount());
         order.setDurationMinutes(product.getDurationMinutes());
         order.setValidityDays(product.getValidityDays());
+        privateSettlementService.snapshot(order, product);
         order.setBenefitVipCardId(priced.benefitVipCardId);
         order.setBenefitPrice(priced.benefitPrice);
         order.setOriginalAmount(priced.originalAmount);
@@ -976,30 +983,7 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
 
     /** 支付成功后匹配整单提成规则；没有唯一订单归属教练或规则时不产生提成明细。 */
     private void settleWholeOrderCommission(PtPrivateOrderEntity order, BigDecimal paidAmount) {
-        if (order.getCoachId() == null) {
-            log.warn("私教订单未绑定唯一归属教练，跳过整单提成 orderNo={},productId={}",
-                    order.getOrderNo(), order.getProductId());
-            return;
-        }
-        PtCoachFeeRuleEntity rule = sysCoachFeeRuleService.matchFeeRule(
-                order.getCoachId(), order.getProductId(), order.getStoreId(), 2);
-        if (rule == null || rule.getCommissionRate() == null) {
-            return;
-        }
-        BigDecimal commission = paidAmount.multiply(rule.getCommissionRate())
-                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        SysCoachTradeDetailEntity detail = new SysCoachTradeDetailEntity();
-        detail.setCoachId(order.getCoachId());
-        detail.setTradeType(1);
-        detail.setMoney(commission);
-        detail.setOrigMoney(paidAmount);
-        detail.setPercent(rule.getCommissionRate().doubleValue());
-        detail.setTransactionNumber("PT_SALE_" + order.getId());
-        detail.setOrderNo(order.getOrderNo());
-        detail.setStatus(1);
-        detail.setTransactionTime(new Date());
-        detail.setCreateTime(new Date());
-        sysCoachTradeDetailService.save(detail);
+        privateSettlementService.settleSales(order, paidAmount, null);
     }
 
     private int nvl(Integer val) {

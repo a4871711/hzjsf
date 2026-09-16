@@ -3,6 +3,7 @@ package com.dlc.modules.sys.controller;
 import com.dlc.common.utils.PageUtils;
 import com.dlc.common.utils.Query;
 import com.dlc.common.utils.R;
+import com.dlc.modules.api.service.PrivateAppointmentRescheduleService;
 import com.dlc.modules.sys.service.SysPrivateAppointmentService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
@@ -10,6 +11,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -30,6 +32,9 @@ public class SysPrivateAppointmentController extends AbstractController {
 
     @Autowired
     private SysPrivateAppointmentService sysPrivateAppointmentService;
+
+    @Autowired
+    private PrivateAppointmentRescheduleService privateAppointmentRescheduleService;
 
     @Autowired
     private com.dlc.modules.api.service.PrivateSignCodeService privateSignCodeService;
@@ -205,6 +210,24 @@ public class SysPrivateAppointmentController extends AbstractController {
         Map<String, Object> result = sysPrivateAppointmentService.coachBook(
                 coachId, memberId, productId, appointmentDate, startTime, endTime, getUserId());
         return R.ok().put("data", result);
+    }
+
+    /** 改签仅移动原预约时段，商品、授课教练、课时与教练确认状态保持原记录。 */
+    @RequestMapping(value = "/reschedule", method = RequestMethod.POST)
+    @RequiresPermissions("sys:privateAppointment:coachBook")
+    public R reschedule(@RequestBody Map<String, Object> params) {
+        Long appointmentId = parseLong(params.get("appointmentId"));
+        String date = params.get("date") == null ? null : params.get("date").toString();
+        String startTime = params.get("startTime") == null ? null : params.get("startTime").toString();
+        if (appointmentId == null || trim(date) == null || trim(startTime) == null) {
+            return R.error("缺少参数:appointmentId/date/startTime");
+        }
+        String storeIds = ShiroUtils.getUserEntity().getStoreAddrIds();
+        if (!sysPrivateAppointmentService.existsInScope(appointmentId, storeIds)) {
+            return R.error(404, "预约记录不存在");
+        }
+        privateAppointmentRescheduleService.rescheduleByAdmin(appointmentId, date, startTime, getUserId(), storeIds);
+        return R.ok();
     }
 
     private Long parseLong(Object val) {

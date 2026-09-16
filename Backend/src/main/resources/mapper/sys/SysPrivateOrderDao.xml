@@ -12,6 +12,7 @@
             o.deleted = 0
             <!-- 购买记录只展示已进入支付流程的有效订单；待支付和已取消订单不参与列表、统计及导出。 -->
             AND o.order_status NOT IN (0, 3)
+            <if test="productTypeId != null and productTypeId != ''">AND o.product_type_id=#{productTypeId}</if>
             <if test="orderNo != null and orderNo != ''">
                 AND (o.order_no LIKE concat('%', #{orderNo}, '%')
                      OR ib.pay_order_no LIKE concat('%', #{orderNo}, '%'))
@@ -71,6 +72,8 @@
         o.product_id            AS productId,
         o.product_name          AS productName,
         o.product_type_name     AS productTypeName,
+        o.product_type_id AS productTypeId, o.settlement_mode AS settlementMode,
+        o.settlement_cycle_config AS settlementCycleConfig, o.lesson_limit_type AS lessonLimitType,
         o.service_type          AS serviceType,
         o.store_id              AS storeId,
         s.storeName             AS storeName,
@@ -239,6 +242,7 @@
         SELECT p.id,
                p.product_name AS productName,
                p.sale_price AS salePrice,
+               p.settlement_mode AS settlementMode, p.settlement_cycle_config AS settlementCycleConfig, p.lesson_limit_type AS lessonLimitType,
                p.lesson_count AS lessonCount,
                p.duration_minutes AS durationMinutes,
                p.validity_days AS validityDays,
@@ -301,6 +305,7 @@
                (SELECT type_name FROM pt_product_type WHERE id = p.product_type_id) AS typeName,
                p.service_type AS serviceType,
                p.sale_price AS salePrice,
+               p.settlement_mode AS settlementMode, p.settlement_cycle_config AS settlementCycleConfig, p.lesson_limit_type AS lessonLimitType,
                p.lesson_count AS lessonCount,
                p.duration_minutes AS durationMinutes,
                p.validity_days AS validityDays,
@@ -345,14 +350,16 @@
     <insert id="saveManualOrder" parameterType="com.dlc.modules.api.entity.PtPrivateOrderEntity"
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO pt_private_order
-            (order_no, member_id, member_name, member_mobile,
+            (settlement_version, settlement_mode, settlement_cycle_config, lesson_limit_type,
+             order_no, member_id, member_name, member_mobile,
              product_id, product_name, product_type_id, product_type_name, service_type,
              store_id, coach_id, lesson_count, duration_minutes, validity_days,
              original_amount, payable_amount, paid_amount, refund_amount, discount_amount,
              marketing_type, coupon_discount_amount, pay_method, pay_status, order_status,
              order_source, remark, paid_at, settled_at, created_by, created_at, updated_by, updated_at, deleted)
         VALUES
-            (#{orderNo}, #{memberId}, #{memberName}, #{memberMobile},
+            (#{settlementVersion}, #{settlementMode}, #{settlementCycleConfig}, #{lessonLimitType},
+             #{orderNo}, #{memberId}, #{memberName}, #{memberMobile},
              #{productId}, #{productName}, #{productTypeId}, #{productTypeName}, #{serviceType},
              #{storeId}, #{coachId}, #{lessonCount}, #{durationMinutes}, #{validityDays},
              #{originalAmount}, #{payableAmount}, #{paidAmount}, 0, 0,

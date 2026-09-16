@@ -58,6 +58,9 @@ import java.util.Date;
 public class PrivateAppointmentServiceImpl implements PrivateAppointmentService {
 
     @Autowired
+    private com.dlc.modules.api.service.PrivateSettlementService privateSettlementService;
+
+    @Autowired
     private com.dlc.modules.api.service.PrivateSignCodeService privateSignCodeService;
 
     @Autowired
@@ -328,10 +331,11 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
             throw new RRException("仅已预约状态可完成核销");
         }
         // 仅正常核销触发生效，不能放入公共扣课方法，否则爽约扣课也会提前生效。
-        memberPrivateBenefitService.activateOnFirstCompletion(apt.getBenefitId());
+        boolean newSettlement = privateSettlementService.completeLesson(apt);
+        if (!newSettlement) memberPrivateBenefitService.activateOnFirstCompletion(apt.getBenefitId());
         // 冻结转已用(第11步,同事务)
         memberPrivateBenefitService.finish(apt.getBenefitId(), lessonOf(apt));
-        settlePerLessonCommission(apt);
+        if (!newSettlement) settlePerLessonCommission(apt);
     }
 
     /**
@@ -534,7 +538,8 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         }
         // 权益操作权限由各入口校验；此处使用实际授课教练校验排班，服务人不随代约切换。
         // 剩余课时前置校验(freeze 锁内还会复核,这里给出更早更准的错误码)
-        if (benefit.getRemainingLessons() == null || benefit.getRemainingLessons() < 1) {
+        if (!Integer.valueOf(2).equals(benefit.getLessonLimitType())
+                && (benefit.getRemainingLessons() == null || benefit.getRemainingLessons() < 1)) {
             throw new RRException(CodeAndMsg.ERROR_LESSON_NOT_ENOUGH);
         }
         PtProduct product = loadProductRule(benefit.getProductId());
@@ -551,6 +556,14 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         }
         // 距开课不足 latest_booking_hours 不可约(与 slots 列表过滤同参数)
         LocalDateTime classStart = LocalDateTime.of(targetDate, reqStart);
+        if (benefit.getExpireAt() != null) {
+            PtPrivateOrderEntity accessOrder = ptPrivateOrderDao.queryObject(benefit.getOrderId());
+            if (accessOrder != null && Integer.valueOf(1).equals(accessOrder.getSettlementVersion())
+                    && Integer.valueOf(2).equals(accessOrder.getSettlementMode())
+                    && !Date.from(classStart.atZone(java.time.ZoneId.systemDefault()).toInstant()).before(benefit.getExpireAt())) {
+                throw new RRException("该上课时间超出已付款开放的课程有效期，请先完成续期付款");
+            }
+        }
         if (LocalDateTime.now().plusHours(latestBookingHoursOf(product)).isAfter(classStart)) {
             throw new RRException(CodeAndMsg.ERROR_SLOT_ILLEGAL);
         }
@@ -572,7 +585,7 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         int periodDays = lessonLimitPeriodDaysOf(product);
         // 等待期也可预约；尚未生效时以购买后权益创建日计算预约周期。
         Date periodAnchor = benefit.getEffectiveAt();
-        if (periodAnchor != null && periodAnchor.after(new Date())) {
+        if (periodAnchor == null || periodAnchor.after(new Date())) {
             periodAnchor = benefit.getCreatedAt();
         }
         LocalDate periodStart = lessonLimitPeriodStart(periodAnchor, targetDate, periodDays);

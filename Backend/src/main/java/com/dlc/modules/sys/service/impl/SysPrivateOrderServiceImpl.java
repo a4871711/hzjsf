@@ -39,6 +39,9 @@ import org.slf4j.LoggerFactory;
 public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
 
     @Autowired
+    private com.dlc.modules.api.service.PrivateSettlementService privateSettlementService;
+
+    @Autowired
     private com.dlc.modules.api.dao.PrivateOrderAccountDao privateOrderAccountDao;
     @Autowired
     private com.dlc.modules.api.dao.UserInfoMapper sharedUserInfoMapper;
@@ -172,7 +175,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
             throw new RRException("已达到本课程每月最多购买次数");
         }
         if (product.getServiceType() == null || product.getLessonCount() == null
-                || product.getLessonCount() <= 0 || product.getDurationMinutes() == null
+                || (product.getLessonCount() <= 0 && !Integer.valueOf(2).equals(product.getLessonLimitType())) || product.getDurationMinutes() == null
                 || product.getDurationMinutes() <= 0 || product.getValidityDays() == null
                 || (product.getValidityDays() != -1 && product.getValidityDays() <= 0)) {
             throw new RRException("商品课时、时长或有效期配置不完整，无法新增购买记录");
@@ -250,6 +253,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         String refundRemark = normalizeRefundRemark(remark);
 
         // 行锁内同时完成门店权限、订单状态和累计金额校验，避免重复点击或并发登记超额。
+        privateSettlementService.lockRefundScope(orderId);
         PtPrivateOrderEntity order = sysPrivateOrderDao.queryOrderForRefund(orderId, storeIds);
         if (order == null) {
             throw new RRException("订单不存在或不在当前门店权限范围内");
@@ -283,6 +287,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
                 order.getMemberId(), order.getStoreId(), tradeType) != 1) {
             throw new RRException("退款登记流水保存失败");
         }
+        privateSettlementService.closeForRefund(orderId);
         log.info("后台人工退款登记成功 orderId={},orderNo={},amount={},operatorId={}",
                 orderId, order.getOrderNo(), amount, operatorId);
     }
@@ -304,6 +309,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         order.setLessonCount(product.getLessonCount());
         order.setDurationMinutes(product.getDurationMinutes());
         order.setValidityDays(product.getValidityDays());
+        privateSettlementService.snapshot(order, product);
         order.setOriginalAmount(paidAmount);
         order.setPayableAmount(paidAmount);
         order.setPaidAmount(paidAmount);
@@ -426,28 +432,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
     }
 
     private void settleWholeOrderCommission(PtPrivateOrderEntity order, BigDecimal paidAmount) {
-        if (order.getCoachId() == null) {
-            return;
-        }
-        PtCoachFeeRuleEntity rule = sysCoachFeeRuleService.matchFeeRule(
-                order.getCoachId(), order.getProductId(), order.getStoreId(), 2);
-        if (rule == null || rule.getCommissionRate() == null) {
-            return;
-        }
-        BigDecimal commission = paidAmount.multiply(rule.getCommissionRate())
-                .divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        SysCoachTradeDetailEntity detail = new SysCoachTradeDetailEntity();
-        detail.setCoachId(order.getCoachId());
-        detail.setTradeType(1);
-        detail.setMoney(commission);
-        detail.setOrigMoney(paidAmount);
-        detail.setPercent(rule.getCommissionRate().doubleValue());
-        detail.setTransactionNumber("PT_SALE_" + order.getId());
-        detail.setOrderNo(order.getOrderNo());
-        detail.setStatus(1);
-        detail.setTransactionTime(new Date());
-        detail.setCreateTime(new Date());
-        sysCoachTradeDetailService.save(detail);
+        privateSettlementService.settleSales(order, paidAmount, null);
     }
 
     private Long requiredLong(Object value, String label) {

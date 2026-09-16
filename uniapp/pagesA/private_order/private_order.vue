@@ -13,7 +13,7 @@
 					<text class="status" :class="item.statusClassName">{{ item.statusLabel }}</text>
 				</view>
 				<view class="course-name">{{ item.productName || '私教课程' }}</view>
-				<view class="meta">{{ serviceText(item.serviceType) }} · {{ item.lessonCount || 0 }}节 · {{ item.durationMinutes || 0 }}分钟/节</view>
+				<view class="meta">{{ serviceText(item.serviceType) }} · {{ Number(item.lessonLimitType) === 2 ? '不限总课次' : (item.lessonCount || 0) + '节' }} · {{ item.durationMinutes || 0 }}分钟/节</view>
 				<view class="time">下单时间：{{ formatTime(item.createdAt) }}</view>
 				<view class="foot">
 					<view class="amount"><text>{{ Number(item.orderSource) === 1 ? '赠送' : '应付' }}</text> ¥{{ priceText(item.payableAmount) }}</view>

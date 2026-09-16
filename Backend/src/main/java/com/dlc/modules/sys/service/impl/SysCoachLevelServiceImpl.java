@@ -44,6 +44,7 @@ public class SysCoachLevelServiceImpl implements SysCoachLevelService {
 
     @Override
     public void save(PtCoachLevelEntity entity) {
+        validateRate(entity);
         if (StringUtils.isBlank(entity.getLevelName())) {
             throw new RRException("等级名称不能为空");
         }
@@ -74,6 +75,7 @@ public class SysCoachLevelServiceImpl implements SysCoachLevelService {
 
     @Override
     public void update(PtCoachLevelEntity entity) {
+        validateRate(entity);
         PtCoachLevelEntity old = ptCoachLevelDao.queryObject(entity.getId());
         if (old == null || Integer.valueOf(1).equals(old.getDeleted())) {
             throw new RRException("等级不存在");
@@ -137,5 +139,10 @@ public class SysCoachLevelServiceImpl implements SysCoachLevelService {
     @Override
     public List<PtCoachLevelEntity> queryOptions() {
         return ptCoachLevelDao.queryOptions();
+    }
+    private void validateRate(PtCoachLevelEntity entity) {
+        if (entity.getLessonCommissionRate() != null
+                && !com.dlc.modules.api.service.impl.PrivateSettlementRules.validRate(entity.getLessonCommissionRate()))
+            throw new RRException("等级授课提成比例必须在0到100之间，最多四位小数");
     }
 }

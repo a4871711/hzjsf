@@ -22,6 +22,11 @@ import java.util.Date;
 public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitService {
 
     @Autowired
+    private com.dlc.modules.api.dao.PtPrivateOrderDao privateOrderDao;
+    @Autowired
+    private com.dlc.modules.api.service.PrivateSettlementService privateSettlementService;
+
+    @Autowired
     private PtMemberPrivateBenefitDao ptMemberPrivateBenefitDao;
 
     @Override
@@ -29,7 +34,7 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
                                                  Long storeId, Long coachId,
                                                  Integer lessonCount, Integer validityDays) {
         if (orderId == null || memberId == null || productId == null || storeId == null
-                || lessonCount == null || lessonCount <= 0
+                || lessonCount == null || lessonCount < 0
                 || validityDays == null || (validityDays != -1 && validityDays <= 0)) {
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
         }
@@ -38,6 +43,9 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
         if (exist != null) {
             return exist;
         }
+        com.dlc.modules.api.entity.PtPrivateOrderEntity sourceOrder = privateOrderDao.queryObject(orderId);
+        boolean unlimited = sourceOrder != null && Integer.valueOf(2).equals(sourceOrder.getLessonLimitType());
+        if (!unlimited && lessonCount <= 0) throw new RRException("限次课包总课时必须大于0");
         Date now = new Date();
         PtMemberPrivateBenefitEntity benefit = new PtMemberPrivateBenefitEntity();
         benefit.setBenefitNo(genBenefitNo());
@@ -46,6 +54,7 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
         benefit.setProductId(productId);
         benefit.setStoreId(storeId);
         benefit.setCoachId(coachId);
+        benefit.setLessonLimitType(unlimited ? 2 : 1);
         benefit.setTotalLessons(lessonCount);
         benefit.setUsedLessons(0);
         benefit.setFrozenLessons(0);
@@ -54,6 +63,11 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
         Date effectiveAt = new Date(now.getTime() + java.util.concurrent.TimeUnit.DAYS.toMillis(7));
         benefit.setEffectiveAt(effectiveAt);
         benefit.setExpireAt(calcExpireAt(effectiveAt, validityDays));
+        if (sourceOrder != null && Integer.valueOf(1).equals(sourceOrder.getSettlementVersion())
+                && Integer.valueOf(2).equals(sourceOrder.getSettlementMode())) {
+            benefit.setEffectiveAt(null);
+            benefit.setExpireAt(null);
+        }
         benefit.setStatus(1);
         try {
             ptMemberPrivateBenefitDao.save(benefit);
@@ -83,6 +97,13 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
         if (orderId == null || durationDays == null || durationDays <= 0) {
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
         }
+        com.dlc.modules.api.entity.PtPrivateOrderEntity sourceOrder = privateOrderDao.queryObject(orderId);
+        if (sourceOrder != null && Integer.valueOf(1).equals(sourceOrder.getSettlementVersion())
+                && Integer.valueOf(2).equals(sourceOrder.getSettlementMode())
+                && sourceOrder.getSettlementStartedAt() == null) {
+            // 首课前预付款只累加已付账单；正式开课时按已付天数一次性确定会员可用期。
+            return;
+        }
         // 回调侧已锁分期账单并完成幂等状态推进；这里按订单更新唯一权益记录。
         if (ptMemberPrivateBenefitDao.extendValidityByOrderId(orderId, durationDays) == 0) {
             PtMemberPrivateBenefitEntity benefit = ptMemberPrivateBenefitDao.selectByOrderId(orderId);
@@ -104,7 +125,8 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
         if (benefit.getExpireAt() != null && !benefit.getExpireAt().after(new Date())) {
             throw new RRException(CodeAndMsg.ERROR_BENEFIT_EXPIRED);
         }
-        if (benefit.getRemainingLessons() == null || benefit.getRemainingLessons() < n) {
+        if (!Integer.valueOf(2).equals(benefit.getLessonLimitType())
+                && (benefit.getRemainingLessons() == null || benefit.getRemainingLessons() < n)) {
             throw new RRException(CodeAndMsg.ERROR_LESSON_NOT_ENOUGH);
         }
         // 条件 UPDATE 乐观护栏兜底(status=1 AND remaining>=n)

@@ -24,7 +24,7 @@
     <select id="selectActiveBenefits" resultType="com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity">
         SELECT id, benefit_no, order_id, member_id, product_id, store_id,
                total_lessons, used_lessons, frozen_lessons, remaining_lessons,
-               effective_at, expire_at, status, created_at, updated_at
+               effective_at, expire_at, lesson_limit_type, status, created_at, updated_at
         FROM pt_member_private_benefit
         WHERE status = 1
         <if test="storeIds != null and storeIds.size() > 0">

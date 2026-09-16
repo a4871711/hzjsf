@@ -2122,6 +2122,42 @@ export default {
 	},
 
 	// 私教收入报表-教练远程搜索候选
+	privateSettlement_summary(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/summary'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateAppointment_reschedule(data) {
+		return $http({ url: $http.adornUrl('/sys/privateAppointment/reschedule'), method: 'post', contentType: 'json', data: $http.adornData({ ...data }, false, 'json') });
+	},
+	privateSettlement_lessonDetails(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/lessonDetails'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_lessonOrders(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/lessonOrders'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_monthlyDetails(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/monthlyDetails'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_monthlyOrders(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/monthlyOrders'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_incomeAdjustments(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/incomeAdjustments'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_coachOptions(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/coachOptions'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_adjustActual(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/adjustActual'), method: 'post', contentType: 'json', data: $http.adornData({ ...data }, false, 'json') });
+	},
+	privateSettlement_saveIncomeAdjustment(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/saveIncomeAdjustment'), method: 'post', contentType: 'json', data: $http.adornData({ ...data }, false, 'json') });
+	},
+	about_appointmentQrRule() {
+		return $http({ url: $http.adornUrl('/sys/about/appointmentQrRule'), method: 'get' });
+	},
+	about_updateAppointmentQrRule(data) {
+		return $http({ url: $http.adornUrl('/sys/about/appointmentQrRule'), method: 'post', contentType: 'json', data: $http.adornData({ ...data }, false, 'json') });
+	},
 	privateReport_coachOptions(data) {
 		return $http({
 			url: $http.adornUrl('/sys/privateReport/coachOptions'),

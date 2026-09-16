@@ -8,6 +8,7 @@
 
     <!-- 公共筛选(不含 status,供列表与统计卡共用;统计卡按状态 CASE 分桶不吃 status 过滤) -->
     <sql id="CommonFilter">
+        <if test="productTypeId != null and productTypeId != ''">AND o.product_type_id=#{productTypeId}</if>
         <if test="memberKeyword != null and memberKeyword != ''">
             AND (u.nickname LIKE concat('%', #{memberKeyword}, '%')
                  OR u.phone LIKE concat('%', #{memberKeyword}, '%'))
@@ -51,6 +52,8 @@
         u.phone               AS memberMobile,
         b.product_id          AS productId,
         p.product_name        AS productName,
+        o.product_type_id AS productTypeId, o.product_type_name AS productTypeName,
+        o.settlement_mode AS settlementMode, o.settlement_cycle_config AS settlementCycleConfig, b.lesson_limit_type AS lessonLimitType,
         b.store_id            AS storeId,
         s.storeName           AS storeName,
         b.coach_id            AS coachId,
@@ -60,7 +63,7 @@
         b.frozen_lessons      AS frozenLessons,
         b.remaining_lessons   AS remainingLessons,
         b.status              AS status,
-        (b.status = 1 AND b.effective_at &gt; NOW()) AS activationPending,
+        (b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt; NOW())) AS activationPending,
         DATE_FORMAT(COALESCE(o.paid_at, b.created_at), '%Y-%m-%d %H:%i:%s') AS purchasedAt,
         DATE_FORMAT(b.effective_at, '%Y-%m-%d %H:%i:%s') AS effectiveAt,
         DATE_FORMAT(b.expire_at, '%Y-%m-%d %H:%i:%s')    AS expireAt,
@@ -74,7 +77,7 @@
         <where>
             1 = 1
             <if test="status != null and status != ''">
-                AND CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 6 ELSE b.status END = #{status}
+                AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt; NOW()) THEN 6 ELSE b.status END = #{status}
             </if>
             <include refid="CommonFilter"/>
         </where>
@@ -90,7 +93,7 @@
         <where>
             1 = 1
             <if test="status != null and status != ''">
-                AND CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 6 ELSE b.status END = #{status}
+                AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt; NOW()) THEN 6 ELSE b.status END = #{status}
             </if>
             <include refid="CommonFilter"/>
         </where>
@@ -176,7 +179,7 @@
                      AND frozen_lessons = 0 THEN 3
                 WHEN status = 3
                      AND DATE_ADD(expire_at, INTERVAL #{offsetDays} DAY) &gt; NOW()
-                     AND remaining_lessons &gt; 0 THEN 1
+                     AND (lesson_limit_type=2 OR remaining_lessons &gt; 0) THEN 1
                 ELSE status
             END
         WHERE id IN
@@ -197,7 +200,7 @@
     <select id="lockLessonAdjustableBenefitIds" resultType="long">
         SELECT b.id
         FROM pt_member_private_benefit b
-        WHERE b.id IN
+        WHERE b.lesson_limit_type=1 AND b.id IN
         <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
@@ -230,7 +233,7 @@
             total_lessons = total_lessons + #{offsetLessons},
             remaining_lessons = remaining_lessons + #{offsetLessons},
             updated_at = NOW()
-        WHERE id IN
+        WHERE lesson_limit_type=1 AND id IN
         <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
@@ -371,7 +374,7 @@
         </foreach>
           AND b.status = 1
           AND (b.effective_at IS NULL OR b.effective_at &lt;= NOW())
-          AND b.remaining_lessons &gt; 0
+          AND (b.lesson_limit_type=2 OR b.remaining_lessons &gt; 0)
           AND b.frozen_lessons = 0
           AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
         <if test="storeAddrIds != null and storeAddrIds != ''">
@@ -393,7 +396,7 @@
         </foreach>
           AND status = 1
           AND (effective_at IS NULL OR effective_at &lt;= NOW())
-          AND remaining_lessons &gt; 0
+          AND (lesson_limit_type=2 OR remaining_lessons &gt; 0)
           AND frozen_lessons = 0
           AND (expire_at IS NULL OR expire_at &gt; NOW())
         <if test="storeAddrIds != null and storeAddrIds != ''">
@@ -429,7 +432,7 @@
                 ELSE DATE_ADD(expire_at,
                     INTERVAL TIMESTAMPDIFF(SECOND, pause_started_at, NOW()) SECOND)
             END,
-            status = CASE WHEN remaining_lessons &gt; 0 THEN 1 ELSE 2 END,
+            status = CASE WHEN (lesson_limit_type=2 OR remaining_lessons &gt; 0) THEN 1 ELSE 2 END,
             pause_started_at = NULL,
             updated_at = NOW()
         WHERE id IN

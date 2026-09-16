@@ -1,5 +1,6 @@
 <template>
   <div>
+    <el-alert type="info" :closable="false" show-icon title="授课提成归实际完成上课的教练。按节提成比例在教练等级中维护；包月/包多月按商品结算周期分配。教练结算及其它收入在私教报表的‘教练结算报表’中查看。" style="margin-bottom:16px" />
     <r-search ref="search" :searchData="searchData" :searchForm="searchForm" :searchHandle="searchHandle" />
     <r-table
       :isSelection="true"

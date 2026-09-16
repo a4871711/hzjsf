@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -21,6 +22,26 @@ import java.util.Map;
 public class SysAboutController {
     @Autowired
     private SysAboutService sysAboutService;
+
+    /** 预约管理页读取开门规则，沿用系统配置查看权限。 */
+    @RequestMapping(value = "/appointmentQrRule", method = RequestMethod.GET)
+    @RequiresPermissions("sys:about:info")
+    public R appointmentQrRule() {
+        SysAboutEntity rule = sysAboutService.queryAppointmentQrRule();
+        Map<String, Object> data = new HashMap<String, Object>();
+        data.put("id", rule.getId());
+        data.put("appointmentQrEnabled", rule.getAppointmentQrEnabled());
+        return R.ok().put("data", data);
+    }
+
+    /** 只允许更新开关，不接收其它配置字段或由前端指定配置行。 */
+    @RequestMapping(value = "/appointmentQrRule", method = RequestMethod.POST)
+    @RequiresPermissions("sys:about:update")
+    public R updateAppointmentQrRule(@RequestBody SysAboutEntity form) {
+        sysAboutService.updateAppointmentQrRule(form == null ? null : form.getAppointmentQrEnabled());
+        return R.ok();
+    }
+
 
     /**
      * 列表

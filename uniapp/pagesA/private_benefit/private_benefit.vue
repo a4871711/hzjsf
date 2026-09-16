@@ -14,6 +14,7 @@
 				</view>
 				<view class="store" v-if="item.sharedAccount">共享课程 · 与购买人共用课时</view>
 				<view class="store">{{ item.storeName || '适用门店' }} · {{ Number(item.serviceType) === 2 ? '一对多' : '一对一' }}</view>
+				<view class="store" v-if="Number(item.lessonLimitType) === 2">有效期内不限总课次</view>
 				<view class="gift-coach" v-if="Number(item.orderSource) === 1">仅可预约赠送教练：{{ item.coachName || '--' }}</view>
 				<view class="lesson-box" v-if="item.isMonthlyFlag">
 					<view><text>{{ item.remainingDaysText }}</text><text>剩余天数</text></view>
@@ -144,16 +145,16 @@
 					const data = res.data || {};
 					const rawList = Array.isArray(data.list) ? data.list : [];
 					const rows = rawList.map((item) => Object.assign({}, item, {
-						isMonthlyFlag: Number(item.productTypeId) === 3,
+						isMonthlyFlag: Number(item.settlementMode) === 2 || Number(item.lessonLimitType) === 2 || Number(item.productTypeId) === 3,
 						validityDaysText: this.dayText(item.validityDays),
-						remainingDaysText: this.dayText(item.remainingDays),
+						remainingDaysText: this.dayText(item.remainingDays == null && Number(item.settlementMode) === 2 ? item.validityDays : item.remainingDays),
 						statusLabel: this.statusText(item),
 						statusClassName: this.statusClass(item),
 						canBookFlag: this.canBook(item),
-						expireAtText: this.expireText(item.expireAt),
+						expireAtText: Number(item.settlementMode) === 2 && !item.expireAt ? '首次上课后起算' : this.expireText(item.expireAt),
                         activationPending: Number(item.activationPending) === 1,
                         purchasedAtText: this.dateTimeText(item.purchasedAt),
-                        effectiveAtText: this.dateTimeText(item.effectiveAt),
+                        effectiveAtText: Number(item.settlementMode) === 2 && !item.effectiveAt ? '首次上课生效' : this.dateTimeText(item.effectiveAt),
 						pauseStartedAtText: this.dateTimeText(item.pauseStartedAt),
 						installmentExpanded: false,
 						installmentLoading: false,
@@ -260,7 +261,8 @@
 				return isNaN(days) ? '0' : String(Math.max(0, Math.ceil(days)));
 			},
 			canBook(item) {
-				return Number(item.status) === 1 && Number(item.remainingLessons) > 0 && !this.isExpired(item.expireAt);
+				// 不限总课次的权益不扣剩余数，仍按状态和有效期控制预约。
+				return Number(item.status) === 1 && (Number(item.lessonLimitType) === 2 || Number(item.remainingLessons) > 0) && !this.isExpired(item.expireAt);
 			},
 			goBook(item) {
 				let url = '/pagesA/private_booking/private_booking?benefitId=' + item.benefitId +

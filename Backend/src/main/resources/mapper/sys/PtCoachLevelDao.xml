@@ -48,14 +48,15 @@
 
     <insert id="save" parameterType="com.dlc.modules.sys.entity.PtCoachLevelEntity" useGeneratedKeys="true" keyProperty="id">
         insert into pt_coach_level
-        (`level_name`, `sort_no`, `is_default`, `status`, `created_by`, `created_at`, `updated_by`, `updated_at`)
+        (`lesson_commission_rate`, `level_name`, `sort_no`, `is_default`, `status`, `created_by`, `created_at`, `updated_by`, `updated_at`)
         values
-        (#{levelName}, #{sortNo}, #{isDefault}, #{status}, #{createdBy}, #{createdAt}, #{updatedBy}, #{updatedAt})
+        (#{lessonCommissionRate}, #{levelName}, #{sortNo}, #{isDefault}, #{status}, #{createdBy}, #{createdAt}, #{updatedBy}, #{updatedAt})
     </insert>
 
     <update id="update" parameterType="com.dlc.modules.sys.entity.PtCoachLevelEntity">
         update pt_coach_level
         <set>
+            <if test="lessonCommissionRate != null">lesson_commission_rate=#{lessonCommissionRate},</if>
             <if test="levelName != null">`level_name` = #{levelName},</if>
             <if test="sortNo != null">`sort_no` = #{sortNo},</if>
             <if test="isDefault != null">`is_default` = #{isDefault},</if>
@@ -85,14 +86,14 @@
     </select>
 
     <select id="queryOptions" resultType="com.dlc.modules.sys.entity.PtCoachLevelEntity">
-        select id, level_name, sort_no, is_default
+        select id, lesson_commission_rate, level_name, sort_no, is_default
         from pt_coach_level
         where deleted = 0 and status = 1
         order by sort_no desc, id asc
     </select>
 
     <select id="queryDefault" resultType="com.dlc.modules.sys.entity.PtCoachLevelEntity">
-        select id, level_name, sort_no, is_default, status
+        select id, lesson_commission_rate, level_name, sort_no, is_default, status
         from pt_coach_level
         where deleted = 0 and status = 1 and is_default = 1
         order by id asc

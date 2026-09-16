@@ -60,6 +60,11 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
     private static final int BILL_OVERDUE = 2;
 
     @Autowired
+    private com.dlc.modules.api.dao.PrivateSettlementDao privateSettlementDao;
+    @Autowired
+    private com.dlc.modules.api.service.PrivateSettlementService privateSettlementService;
+
+    @Autowired
     private PtOrderInstallmentPlanDao ptOrderInstallmentPlanDao;
     @Autowired
     private PtOrderInstallmentBillDao ptOrderInstallmentBillDao;
@@ -191,6 +196,8 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
             log.info("分期首付订单状态推进0行(可能已推进),orderId={}", order.getId());
         }
 
+        if (rows > 0) privateSettlementService.settleSales(order, firstPaid, "DOWN");
+
         // 4) 新版首期只激活第1期天数；旧规则继续使用订单完整有效期，避免改变历史行为。
         Integer firstDurationDays = staged ? (Integer) stagedPeriods.get(0).get("durationDays") : order.getValidityDays();
         // 首次发放默认由销售人服务；已有权益保持后台设置的服务人。
@@ -246,6 +253,7 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
         // 订单转部分支付 + 激活权益
         if (order != null) {
             ptPrivateOrderDao.markInstallmentPartPaid(order.getId(), scale(amount));
+            privateSettlementService.settleSales(order, scale(amount), "BILL_" + bill.getId());
             Integer firstDurationDays = bill.getDurationDays() == null ? order.getValidityDays() : bill.getDurationDays();
             // 独立首付回调也使用销售人作为默认服务人，已有权益不覆盖。
             memberPrivateBenefitService.activate(order.getId(), order.getMemberId(), order.getProductId(),
@@ -315,6 +323,11 @@ public class PtInstallmentServiceImpl implements PtInstallmentService {
             }
             log.info("分期后续期入账 planId={},orderNo={},nextPeriod={},overdueLeft={}",
                     plan.getId(), payOrderNo, nextPeriod, overdueLeft);
+        }
+        if (plan.getOrderId() != null) {
+            privateSettlementDao.updateReceivedAmount(plan.getOrderId(), newPaid);
+            PtPrivateOrderEntity paidOrder = ptPrivateOrderDao.selectByIdForUpdate(plan.getOrderId());
+            privateSettlementService.settleSales(paidOrder, scale(amount), "BILL_" + bill.getId());
         }
     }
 

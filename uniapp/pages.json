@@ -252,6 +252,12 @@
 					}
 				},
 				{
+					"path": "private_coach_appointment_detail/private_coach_appointment_detail",
+					"style": {
+						"navigationBarTitleText": "预约详情"
+					}
+				},
+				{
 					"path": "private_coach_schedule/private_coach_schedule",
 					"style": {
 						"navigationBarTitleText": "教练日程",
