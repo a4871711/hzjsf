@@ -50,6 +50,17 @@ public class SysPrivateOrderController extends AbstractController {
         return R.ok();
     }
 
+    @RequestMapping("/removeSharedAccount")
+    @RequiresPermissions("sys:privateOrder:save")
+    public R removeSharedAccount(@RequestBody Map<String, Object> params) {
+        Object orderId = params.get("orderId");
+        Object memberId = params.get("memberId");
+        if (orderId == null || memberId == null) return R.error("缺少订单ID或会员ID");
+        sysPrivateOrderService.removeSharedAccount(Long.valueOf(orderId.toString()), Long.valueOf(memberId.toString()),
+                ShiroUtils.getUserEntity().getStoreAddrIds());
+        return R.ok();
+    }
+
     @RequestMapping("/list")
     @RequiresPermissions("sys:privateOrder:list")
     public R list(@RequestParam Map<String, Object> params) {
@@ -171,6 +182,10 @@ public class SysPrivateOrderController extends AbstractController {
         if (Integer.valueOf(4).equals(code)) {
             return "微信";
         }
+        if (Integer.valueOf(12).equals(code)) return "支付宝";
+        if (Integer.valueOf(15).equals(code)) return "POS";
+        if (Integer.valueOf(16).equals(code)) return "现金";
+        if (Integer.valueOf(17).equals(code)) return "门店二维码";
         if (Integer.valueOf(9).equals(code)) {
             return "其他";
         }

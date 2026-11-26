@@ -15,6 +15,7 @@ import com.dlc.common.exception.RRException;
 import com.dlc.common.utils.*;
 import com.dlc.common.validator.ValidatorUtils;
 import com.dlc.modules.api.service.CardOrderService;
+import com.dlc.modules.sys.entity.FitCardEntity;
 import com.dlc.modules.sys.entity.SysIncomePayDetailEntity;
 import com.dlc.modules.sys.service.SysIncomePayDetailService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
@@ -269,7 +270,11 @@ public class SysIncomePayDetailController {
                     values[i][j] = obj == null ? "" : obj.toString();
                 }
                 if ("cardNature".equals(column)) {
-                    values[i][j] = "1".equals(values[i][j]) ? "权益卡" : "普通卡";
+                    if (String.valueOf(FitCardEntity.CARD_NATURE_ENTERPRISE).equals(values[i][j])) {
+                        values[i][j] = "企业卡";
+                    } else {
+                        values[i][j] = "1".equals(values[i][j]) ? "权益卡" : "普通卡";
+                    }
                 }
                 if ("tradeType".equals(column)) {
                     if (values[i][j] != null) {

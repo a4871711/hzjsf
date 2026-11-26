@@ -34,7 +34,7 @@
                 <view class="row" v-if="item.activationPending"><text>生效规则</text><text>7天内首次完成上课即提前生效</text></view>
                 <view class="row"><text>有效期至</text><text>{{ item.expireAtText }}</text></view>
 				<view class="row pause-row" v-if="Number(item.status) === 5"><text>请假状态</text><text>{{ item.pauseStartedAtText }}起 · 结束后自动顺延</text></view>
-				<view class="row"><text>上课规则</text><text>每日最多 {{ item.dailyLessonLimit || 1 }} 节，每节 {{ item.durationMinutes || 0 }} 分钟</text></view>
+				<view class="row"><text>上课规则</text><text>每 {{ item.lessonLimitPeriodDays || 1 }} 天最多 {{ item.dailyLessonLimit || 1 }} 节，每天最多 {{ item.maxLessonsPerDay || 1 }} 节</text></view>
 				<view class="installment-box" v-if="item.installmentPlanId">
 					<view class="installment-head" @click="toggleInstallment(item)">
 						<view>
@@ -268,7 +268,9 @@
 				let url = '/pagesA/private_booking/private_booking?benefitId=' + item.benefitId +
 					'&productId=' + item.productId + '&storeId=' + item.storeId +
 					'&productName=' + encodeURIComponent(item.productName || '私教课程') +
-					'&dailyLessonLimit=' + (item.dailyLessonLimit || 1);
+					'&lessonLimitPeriodDays=' + (item.lessonLimitPeriodDays || 1) +
+					'&dailyLessonLimit=' + (item.dailyLessonLimit || 1) +
+					'&maxLessonsPerDay=' + (item.maxLessonsPerDay || 1);
 				uni.navigateTo({ url });
 			},
 			statusText(item) {

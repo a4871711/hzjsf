@@ -17,16 +17,18 @@
             <otherwise>SELECT COUNT(*) FROM fit_card WHERE fitCardId=#{id}</otherwise>
         </choose>
     </select>
-    <!-- 0未使用→3占用：会员卡和体验课共用同一张券的条件更新，订单事务失败会回滚。 -->
+    <!-- 待支付仍为未使用；只绑定订单号，条件更新防止同券同时绑定会员卡和体验课订单。 -->
     <update id="occupy">
-        UPDATE coupon SET couponStatus=3, reserved_order_no=#{orderNo}
+        UPDATE coupon SET reserved_order_no=#{orderNo}
         WHERE couponId=#{id} AND userId=#{userId} AND couponStatus=0 AND validityTime &gt; NOW()
+          AND reserved_order_no IS NULL
     </update>
+    <!-- 兼容旧版本状态3；释放和核销都必须匹配原订单。 -->
     <update id="release">
         UPDATE coupon SET couponStatus=0, reserved_order_no=NULL
-        WHERE reserved_order_no=#{orderNo} AND couponStatus=3
+        WHERE reserved_order_no=#{orderNo} AND couponStatus IN (0, 3)
     </update>
     <update id="use">
-        UPDATE coupon SET couponStatus=1 WHERE reserved_order_no=#{orderNo} AND couponStatus=3
+        UPDATE coupon SET couponStatus=1 WHERE reserved_order_no=#{orderNo} AND couponStatus IN (0, 3)
     </update>
 </mapper>

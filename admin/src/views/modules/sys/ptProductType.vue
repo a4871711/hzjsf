@@ -66,7 +66,7 @@ export default {
       pagination: { limit: 10, offset: 1, total: 0 },
       formData: this.blankForm(),
       formCols: [
-        { type: 'input', label: '类型名称', width: 300, prop: 'typeName', placeholder: '2-20 个字符，不可重复' },
+        { type: 'input', label: '类型名称', width: 300, prop: 'typeName', isDisabled: () => true },
         { type: 'input', label: '排序权重', width: 300, prop: 'sortNo', placeholder: '越大越靠前' },
         { type: 'radio',
           label: '状态',

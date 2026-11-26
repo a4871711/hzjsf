@@ -33,6 +33,8 @@ public class PrivateReportRowVo implements Serializable {
     private BigDecimal income;
     /** 成本 */
     private BigDecimal cost;
+    /** 成本尚未确定的完成预约数量；大于0时毛利及毛利率为NULL。 */
+    private Long costUnknownCount;
     /** 毛利 = income - cost */
     private BigDecimal grossProfit;
     /** 毛利率(%)，income=0 显示 0 */
@@ -67,6 +69,9 @@ public class PrivateReportRowVo implements Serializable {
 
     public BigDecimal getCost() { return cost; }
     public void setCost(BigDecimal cost) { this.cost = cost; }
+
+    public Long getCostUnknownCount() { return costUnknownCount; }
+    public void setCostUnknownCount(Long costUnknownCount) { this.costUnknownCount = costUnknownCount; }
 
     public BigDecimal getGrossProfit() { return grossProfit; }
     public void setGrossProfit(BigDecimal grossProfit) { this.grossProfit = grossProfit; }

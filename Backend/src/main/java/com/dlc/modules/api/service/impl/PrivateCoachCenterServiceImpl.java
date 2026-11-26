@@ -303,7 +303,7 @@ public class PrivateCoachCenterServiceImpl implements PrivateCoachCenterService 
         return ((Number) id).longValue();
     }
 
-    /** 会员页只属于普通私教；自由教练只有赠课能力。 */
+    /** 三类教练均复用私教会员服务能力。 */
     private Long boundPrivateCoachId(Long userId) {
         Map<String, Object> coach = coachApiDao.queryBoundCoachByUserId(userId);
         if (coach == null) {
@@ -314,8 +314,9 @@ public class PrivateCoachCenterServiceImpl implements PrivateCoachCenterService 
         if (!(id instanceof Number) || !(coachType instanceof Number)) {
             throw new RRException("教练身份数据异常");
         }
-        if (((Number) coachType).intValue() != 1) {
-            throw new RRException("仅私教可查看服务会员");
+        int type = ((Number) coachType).intValue();
+        if (type < 1 || type > 3) {
+            throw new RRException("教练类型异常");
         }
         return ((Number) id).longValue();
     }

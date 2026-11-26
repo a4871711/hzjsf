@@ -1,5 +1,6 @@
 package com.dlc.modules.api.controller;
 
+import com.dlc.modules.api.service.FitCardPricingService;
 import com.dlc.common.exception.RRException;
 import com.dlc.common.utils.CodeAndMsg;
 import com.dlc.common.utils.CommonUtil;
@@ -44,6 +45,9 @@ import java.util.Map;
 public class CardOredrController extends BaseController{
 
     private Logger log =  LoggerFactory.getLogger(getClass());
+
+    @Autowired
+    private FitCardPricingService fitCardPricingService;
 
     @Autowired
     private CardOrderService cardOrderService;
@@ -142,7 +146,10 @@ public class CardOredrController extends BaseController{
         // 权益类型会员卡(cardNature=1)须持有效权益的 -38 校验在 CardOrderServiceImpl.createFitCardOrder
         // 统一拦截(覆盖手动下单+自动代扣两条路径),此处不再重复
         boolean isNewUser = !sysIncomePayDetailService.hasValidCardPurchase(user.getUserId());
-        BigDecimal cardPrice = fitCard.resolveSalePrice(isNewUser);
+        FitCardPricingService.Quote quote = fitCardPricingService.quote(fitCard.getFitCardId(), user.getUserId());
+        BigDecimal cardPrice = quote.getPrice();
+        params.remove("studentBasePrice");
+        if (flashPrice == null) params.put("studentBasePrice", quote.getBasePrice());
         if(flashPrice != null){
             cardPrice = flashPrice; //秒杀价即成交价
         } else {
@@ -199,20 +206,7 @@ public class CardOredrController extends BaseController{
             if(isValidity && fitCard.getFitCardId().equals(device.getFitCardId())) {
             	params.put("buyCount", device.getBuyCount() + 1);
                 
-                //续费
-            	String[] s1 = CommonUtil.tryStrings(fitCard.getNextPriceTitle());
-            	if (s1.length > 0 && device.getBuyCount() >= 1 && fitCard.getNextPrice() != null && fitCard.getNextPrice().compareTo(BigDecimal.ZERO) > 0) {//次月扣款金额
-            		cardPrice = fitCard.getNextPrice();
-                }
-            	String[] s2 = CommonUtil.tryStrings(fitCard.getNextPriceTitle2());
-                if (device.getBuyCount() > s1.length && fitCard.getNextPrice2() != null && fitCard.getNextPrice2().compareTo(BigDecimal.ZERO) > 0) {//次月扣款金额
-                	cardPrice = fitCard.getNextPrice2();
-                }
-                String[] s3 = CommonUtil.tryStrings(fitCard.getNextPriceTitle3());
-                if (device.getBuyCount() > s1.length + s2.length && fitCard.getNextPrice3() != null && fitCard.getNextPrice3().compareTo(BigDecimal.ZERO) > 0) {//次月扣款金额
-                	cardPrice = device.getNextPrice3();
-                }
-                //秒杀命中时秒杀价一口价,不被续费 nextPrice 覆盖
+                // 展示、券试算与下单共用服务端报价，已包含续费阶梯和有效学生价。
                 params.put("paySum", flashPrice != null ? flashPrice : cardPrice);
             }else{
             	params.put("buyCount", 1);

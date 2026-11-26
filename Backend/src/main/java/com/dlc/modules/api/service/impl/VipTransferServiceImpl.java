@@ -131,9 +131,10 @@ public class VipTransferServiceImpl implements VipTransferService {
         if (hasSeriousViolation(fromUser.getUserId())) {
             throw new RRException(CodeAndMsg.ERROR_VIP_TRANSFER_VIOLATION);
         }
-        // 15. 权益卡未下架(status=1 上架)
+        // 15. 加载权益来源卡用于校验适用门店。上下架状态只控制新购买，
+        //     用户已经持有的有效权益即使来源卡下架，也仍应允许按权益自身状态发起转让。
         VipBenefitCard card = vipBenefitCardMapper.selectByIdIgnoreStatus(benefit.getVipCardId());
-        if (card == null || card.getStatus() == null || card.getStatus() != 1) {
+        if (card == null) {
             throw new RRException(CodeAndMsg.ERROR_VIP_CARD_OFF_SHELF);
         }
         // 16. 适用门店:受让人当前所属门店 ∈ 该权益来源权益卡的适用门店(R-01,D-3);

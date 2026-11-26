@@ -10,4 +10,5 @@ public interface PrivateOrderAccountDao {
     List<Map<String, Object>> list(@Param("orderId") Long orderId);
     List<Long> findRegistered(@Param("account") String account);
     int add(@Param("orderId") Long orderId, @Param("memberId") Long memberId, @Param("operatorId") Long operatorId);
+    int delete(@Param("orderId") Long orderId, @Param("memberId") Long memberId);
 }

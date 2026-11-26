@@ -2,6 +2,7 @@ package com.dlc.modules.sys.service.impl;
 
 import com.dlc.common.exception.RRException;
 import com.dlc.modules.sys.dao.MkCouponDao;
+import com.dlc.modules.api.dao.CouponPackDao;
 import com.dlc.modules.sys.dao.MkCouponProductRelDao;
 import com.dlc.modules.sys.dao.MkCouponStoreRelDao;
 import com.dlc.modules.sys.dao.MkMemberCouponDao;
@@ -21,6 +22,9 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.HashSet;
+import java.util.Collections;
 
 /**
  * 优惠券 Service 实现。save/update 一次表单事务内写主表 + 门店/商品两张 rel（全删全插），
@@ -38,6 +42,8 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
 
     @Autowired
     private MkCouponDao mkCouponDao;
+    @Autowired
+    private CouponPackDao couponPackDao;
     @Autowired
     private MkCouponStoreRelDao mkCouponStoreRelDao;
     @Autowired
@@ -82,12 +88,16 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
 
     @Override
     public void update(MkCouponEntity entity) {
-        MkCouponEntity old = mkCouponDao.queryObject(entity.getId());
+        MkCouponEntity old = mkCouponDao.queryObjectForUpdate(entity.getId());
         if (old == null || Integer.valueOf(1).equals(old.getDeleted())) {
             throw new RRException("优惠券不存在");
         }
+        // 兼容未提交券包字段的既有调用方，不把付费券意外改为免费。
+        if (entity.getSalePrice() == null) { entity.setSalePrice(old.getSalePrice()); }
+        if (entity.getPackQuantity() == null) { entity.setPackQuantity(old.getPackQuantity()); }
         validate(entity);
         applyDefaults(entity);
+        validatePurchasedTerms(old, entity);
         entity.setUpdatedAt(new Date());
         // 已发放的券改名不回溯：mk_member_coupon 用快照，此处不回写已领记录
         mkCouponDao.update(entity);
@@ -105,9 +115,12 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
         }
         // 已有领取记录的券拒删（改用下架）：删除会断掉领券记录/订单券快照的追溯链
         for (Long id : ids) {
-            MkCouponEntity c = mkCouponDao.queryObject(id);
+            MkCouponEntity c = mkCouponDao.queryObjectForUpdate(id);
             if (c == null || Integer.valueOf(1).equals(c.getDeleted())) {
                 continue;
+            }
+            if (mkCouponDao.countPackOrders(id) > 0 || couponPackDao.countReferences(id) > 0) {
+                throw new RRException("优惠券已被券包或邀请奖励关联，请改用下架");
             }
             if (mkMemberCouponDao.countByCouponId(id) > 0) {
                 throw new RRException("优惠券[" + c.getCouponName() + "]已有会员领取，不可删除，请改用下架");
@@ -212,6 +225,20 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
         if (e.getValidDays() == null || e.getValidDays() < 1) {
             throw new RRException("有效天数必须大于0");
         }
+        BigDecimal salePrice = e.getSalePrice();
+        if (salePrice != null && (salePrice.compareTo(BigDecimal.ZERO) < 0
+                || salePrice.stripTrailingZeros().scale() > 2
+                || salePrice.compareTo(new BigDecimal("99999999.99")) > 0)) {
+            throw new RRException("券包售价需为非负金额，最多两位小数");
+        }
+        if (e.getPackQuantity() != null && (e.getPackQuantity() < 1 || e.getPackQuantity() > 100)) {
+            throw new RRException("每包张数需为1到100之间的整数");
+        }
+        // 新人资格只在使用时判断，付费券包不出售新人券，避免老会员买后无法使用。
+        if (salePrice != null && salePrice.compareTo(BigDecimal.ZERO) > 0
+                && Integer.valueOf(1).equals(e.getIsNewUserCoupon())) {
+            throw new RRException("付费券包不能配置为新人券");
+        }
         if (e.getStoreIds() == null || e.getStoreIds().isEmpty()) {
             throw new RRException("请至少选择一个可用门店");
         }
@@ -232,7 +259,39 @@ public class SysMarketingCouponServiceImpl implements SysMarketingCouponService 
         }
     }
 
+    /** 已建购买订单的券冻结优惠及适用范围，保证消费者付款时的条件不会被后台改掉。 */
+    private void validatePurchasedTerms(MkCouponEntity old, MkCouponEntity next) {
+        if (mkCouponDao.countPackOrders(old.getId()) == 0) { return; }
+        boolean unchanged = Objects.equals(old.getCouponType(), next.getCouponType())
+                && sameAmount(old.getDiscountAmount(), next.getDiscountAmount())
+                && sameAmount(old.getDiscountRate(), next.getDiscountRate())
+                && sameAmount(old.getMaxDiscountAmount(), next.getMaxDiscountAmount())
+                && sameAmount(old.getUseThresholdAmount(), next.getUseThresholdAmount())
+                && Objects.equals(old.getValidDays(), next.getValidDays())
+                && Objects.equals(old.getScopeType(), next.getScopeType())
+                && Objects.equals(old.getIsNewUserCoupon(), next.getIsNewUserCoupon())
+                && sameIds(mkCouponStoreRelDao.queryStoreIds(old.getId()), next.getStoreIds())
+                && sameIds(mkCouponProductRelDao.queryProductIds(old.getId(), PRODUCT_BIZ_PRIVATE), next.getProductIds())
+                && sameIds(mkCouponProductRelDao.queryProductIds(old.getId(), PRODUCT_BIZ_FIT_CARD), next.getFitCardIds());
+        if (!unchanged || (old.getSalePrice().compareTo(BigDecimal.ZERO) > 0
+                && next.getSalePrice().compareTo(BigDecimal.ZERO) <= 0)) {
+            throw new RRException("已有券包订单或已配置邀请奖励，优惠规则和适用范围不可修改；规则变更请新建券");
+        }
+    }
+
+    private boolean sameAmount(BigDecimal first, BigDecimal second) {
+        if (first == null || second == null) { return first == second; }
+        return first.compareTo(second) == 0;
+    }
+
+    private boolean sameIds(List<Long> first, List<Long> second) {
+        return new HashSet<Long>(first == null ? Collections.<Long>emptyList() : first)
+                .equals(new HashSet<Long>(second == null ? Collections.<Long>emptyList() : second));
+    }
+
     private void applyDefaults(MkCouponEntity e) {
+        if (e.getSalePrice() == null) { e.setSalePrice(BigDecimal.ZERO); }
+        if (e.getPackQuantity() == null) { e.setPackQuantity(1); }
         if (e.getScopeType() == null) { e.setScopeType(1); }
         if (e.getIsNewUserCoupon() == null) { e.setIsNewUserCoupon(0); }
         if (e.getStatus() == null) { e.setStatus(1); }

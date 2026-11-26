@@ -48,7 +48,7 @@ public interface SysPrivateAppointmentDao {
 
     /**
      * 代预约会员候选:按姓名/手机号/ID搜索,按管理员门店隔离;
-     * 选择教练后再收窄到该教练所属门店。
+     * 选择教练后按可用权益和可预约门店筛选，不依赖会员当前门店。
      */
     List<Map<String, Object>> queryMemberOptions(@Param("keyword") String keyword,
                                                  @Param("storeIds") String storeIds,
@@ -56,7 +56,7 @@ public interface SysPrivateAppointmentDao {
 
     /**
      * 代预约商品候选:教练、商品门店、教练排班取交集;
-     * memberId 非空时再限定会员当前门店及可用权益。
+     * memberId 非空时再限定会员可用权益。
      */
     List<Map<String, Object>> queryProductOptions(@Param("coachId") Long coachId,
                                                   @Param("memberId") Long memberId,

@@ -5,8 +5,9 @@
 			<!-- <view class="item-title">{{item.autoPay != 0 ?'连续包':''}}{{item.ctName}}</view> -->
 			<view class="item-title">{{item.cardName||'--'}}</view>
 			<view class="price">
-				<text class="text">¥</text>{{item.isNewUser==1?(item.newUserPrice || item.cardPrice):item.cardPrice }}
+				<text class="text">¥</text>{{item.salePrice != null ? item.salePrice : (item.isNewUser==1?(item.newUserPrice || item.cardPrice):item.cardPrice) }}
 			</view>
+			<view v-if="item.isStudent === true && Number(item.studentPrice) > 0" class="student-price">{{item.studentPriceApplied ? '学生价' : ('学生价 ¥' + item.studentPrice)}}</view>
 			<view class="btn flex_1">立即抢购</view>
 		</view>
 	</view>
@@ -34,12 +35,14 @@
 </script>
 
 <style lang="scss" scoped>
+	.student-price { font-size: 22rpx; color: #E15B00; margin-bottom: 10rpx; }
 	.vip-card {
 		display: flex;
 
 		.item {
 			width: 32%;
-			height: 302rpx;
+				min-height: 302rpx;
+				padding: 24rpx 8rpx;
 			background: #FBE7D9;
 			border-radius: 20rpx;
 			box-sizing: border-box;
@@ -56,8 +59,8 @@
 				font-size: 60.65rpx;
 				color: #E15B00;
 				line-height: 34rpx;
-				margin-top: 47.51rpx;
-				margin-bottom: 48.52rpx;
+					margin-top: 30rpx;
+					margin-bottom: 24rpx;
 
 				.text {
 					font-size: 30.32rpx;

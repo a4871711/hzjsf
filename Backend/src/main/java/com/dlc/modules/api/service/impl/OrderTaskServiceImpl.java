@@ -27,6 +27,8 @@ public class OrderTaskServiceImpl implements OrderTaskService{
 
     @Autowired
     private com.dlc.modules.api.service.LegacyCouponScopeService legacyCouponScopeService;
+    @Autowired
+    private com.dlc.modules.api.service.CardOrderCancelService cardOrderCancelService;
 
     @Autowired
     private CardOrderMapper cardOrderMapper;
@@ -44,8 +46,6 @@ public class OrderTaskServiceImpl implements OrderTaskService{
     private PtPrivateOrderDao ptPrivateOrderDao;
     @Autowired
     private PtPrivateOrderCouponRelDao ptPrivateOrderCouponRelDao;
-    @Autowired
-    private MkMemberCouponApiDao mkMemberCouponApiDao;
     @Override
     public void selectAllCardOrderByStatus() {
         Long updateTime = ((new Date().getTime()) - 30l * 60l * 1000l);
@@ -54,16 +54,12 @@ public class OrderTaskServiceImpl implements OrderTaskService{
         List<CardOrder> cardOrderList = cardOrderMapper.selectAllCardOrderByStatus(ConfigConstant.WXAUTOPAY);
         for (CardOrder co : cardOrderList){
             if (co.getCreatedDate().getTime() < updateTime){
-                // 条件取消与支付回调竞争：只有仍为待付款的订单才取消并释放其营销券。
-                if (cardOrderMapper.cancelPendingOrder(co.getCardOrderId()) > 0) {
-                    if (co.getCouponId() != null) legacyCouponScopeService.release(co.getOrderNo());
-                    if (co.getMemberCouponId() == null) continue;
-                    int released = mkMemberCouponApiDao.releaseForCardOrder(
-                            co.getMemberCouponId(), co.getCardOrderId());
-                    if (released == 0) {
-                        log.warn("会员卡订单超时取消但营销券释放0行,orderNo=" + co.getOrderNo()
-                                + ",memberCouponId=" + co.getMemberCouponId());
-                    }
+                // 微信订单可能仍可支付；先确认未付并关单，再在独立事务内取消本地订单与放券。
+                // 单笔关单失败保留订单和券，下轮任务重试，不影响其他超时订单。
+                try {
+                    cardOrderCancelService.cancelUnpaid(co.getUserId(), co.getOrderNo());
+                } catch (RuntimeException e) {
+                    log.warn("会员卡超时订单关单失败，保留待支付状态,orderNo=" + co.getOrderNo(), e);
                 }
             }
         }

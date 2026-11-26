@@ -73,6 +73,9 @@ public class PayController extends BaseController{
         if (StringUtils.isBlank(orderNo)){
             return R.reError("订单号不能为空！");
         }
+        if (orderNo.endsWith(ConfigConstant.COUPON_PACK_ORDER_TYPE)) {
+            return R.reError("优惠券包请在微信小程序内支付");
+        }
         if (StringUtils.isBlank(money+"")){
             return  R.reError("金额不能为空！");
         }
@@ -125,6 +128,9 @@ public class PayController extends BaseController{
             return R.reError("参数不能为空");
         }
         try {
+            if (orderNo.endsWith(ConfigConstant.COUPON_PACK_ORDER_TYPE)) {
+                return R.reError("优惠券包请在微信小程序内支付");
+            }
             SortedMap<String, String> map = payService.wxPay(orderNo, money, openId, ConfigConstant.NOTIFY_URL);
             return R.reOk(map);
         } catch (Exception e) {
@@ -163,6 +169,11 @@ public class PayController extends BaseController{
                 String transaction_id = resultMap.get("transaction_id");
                 log.info("-------回调的充值单号------:" + transaction_id);
                 String orderNo = resultMap.get("out_trade_no");
+                // 券包使用独立的小程序验签回调，旧渠道不可提前记账。
+                if (orderNo != null && orderNo.endsWith(ConfigConstant.COUPON_PACK_ORDER_TYPE)) {
+                    response.getWriter().print("FAIL");
+                    return;
+                }
                 log.info("-------回调的商户单号------:"+ orderNo);
                 //添加收支明细
                 int payType = ConfigConstant.WXPAY;
@@ -262,6 +273,11 @@ public class PayController extends BaseController{
                     log.info(">>正式进入支付宝回调=============================================");
                     //商户订单号
                     String orderNo = params.get("out_trade_no");
+                    // 券包使用独立的小程序验签回调，旧渠道不可提前记账。
+                    if (orderNo != null && orderNo.endsWith(ConfigConstant.COUPON_PACK_ORDER_TYPE)) {
+                        response.getWriter().print("FAIL");
+                        return;
+                    }
                     //支付宝流水号
                     String transaction_id = params.get("trade_no");
                     //金额
@@ -341,6 +357,11 @@ public class PayController extends BaseController{
                 String transaction_id = map.get("transaction_id");
                 log.info("-------回调的充值单号------:" + transaction_id);
                 String orderNo = map.get("out_trade_no");
+                // 券包使用独立的小程序验签回调，旧渠道不可提前记账。
+                if (orderNo != null && orderNo.endsWith(ConfigConstant.COUPON_PACK_ORDER_TYPE)) {
+                    response.getWriter().print("FAIL");
+                    return;
+                }
                 log.info("-------回调的商户单号------:"+ orderNo);
                 //添加收支明细
                 int payType = ConfigConstant.WXPAY;

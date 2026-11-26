@@ -2,6 +2,7 @@ package com.dlc.modules.sys.service.impl;
 
 import com.dlc.common.exception.RRException;
 import com.dlc.modules.sys.dao.PtProductTypeDao;
+import com.dlc.modules.sys.dao.PtCoachFeeRuleDao;
 import com.dlc.modules.sys.entity.PtProductTypeEntity;
 import com.dlc.modules.sys.service.SysPtProductTypeService;
 import org.apache.commons.lang.StringUtils;
@@ -22,6 +23,8 @@ public class SysPtProductTypeServiceImpl implements SysPtProductTypeService {
 
     @Autowired
     private PtProductTypeDao ptProductTypeDao;
+    @Autowired
+    private PtCoachFeeRuleDao ptCoachFeeRuleDao;
 
     @Override
     public PtProductTypeEntity queryObject(Long id) {
@@ -82,10 +85,13 @@ public class SysPtProductTypeServiceImpl implements SysPtProductTypeService {
     @Override
     public void deleteBatch(Long[] ids) {
         for (Long id : ids) {
-            PtProductTypeEntity t = ptProductTypeDao.queryObject(id);
+            PtProductTypeEntity t = ptProductTypeDao.queryObjectForUpdate(id);
             if (t == null) { continue; }
             if (ptProductTypeDao.countByTypeIdInProduct(id) > 0) {
                 throw new RRException("该类型下存在商品，不可删除：" + t.getTypeName());
+            }
+            if (ptCoachFeeRuleDao.countByProductType(id, null) > 0) {
+                throw new RRException("该商品类型已配置教练分成规则，不可删除：" + t.getTypeName());
             }
         }
         ptProductTypeDao.deleteBatch(ids);

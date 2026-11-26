@@ -8,6 +8,8 @@ import java.util.Map;
 public interface SysPrivateSettlementDao {
     List<Map<String, Object>> queryOrders(Map<String, Object> params);
     int countOrders(Map<String, Object> params);
+    List<Map<String, Object>> storeIncomeSummary(Map<String, Object> params);
+    Map<String, Object> scopedStore(Map<String, Object> params);
     Map<String, Object> summary(Map<String, Object> params);
     List<Map<String, Object>> lessonDetails(Map<String, Object> params);
     int countLessonDetails(Map<String, Object> params);
@@ -23,5 +25,12 @@ public interface SysPrivateSettlementDao {
     Map<String, Object> scopedCoach(Map<String, Object> params);
     List<Map<String, Object>> coachOptions(Map<String, Object> params);
     Map<String, Object> findIncomeRequest(@Param("requestNo") String requestNo);
+    Map<String, Object> scopedIncome(Map<String, Object> params);
+    Map<String, Object> lockIncome(@Param("id") Long id);
+    Map<String, Object> findIncomeEdit(@Param("requestNo") String requestNo);
+    int updateIncome(Map<String, Object> params);
+    int saveIncomeEdit(Map<String, Object> params);
     int saveIncomeAdjustment(Map<String, Object> params);
+    List<Map<String,Object>> salesDetails(Map<String,Object> params);
+    int countSalesDetails(Map<String,Object> params);
 }

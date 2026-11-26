@@ -59,6 +59,7 @@
 				<view class="detail-main">
 					<view class="detail-title">{{ typeLabel(item) }}</view>
 					<view class="detail-time">{{ item.transactionTime || '-' }}</view>
+					<view class="detail-reason">结算门店：{{ item.storeName || '未指定门店' }}</view>
 					<view class="detail-order" v-if="item.orderNo">订单号：{{ item.orderNo }}</view>
 					<view class="detail-reason" v-if="item.reason">{{ item.reason }}</view>
 				</view>
@@ -310,6 +311,11 @@
 			},
 			typeLabel(item) {
 				const number = String(item.transactionNumber || '');
+				if (item.incomeType === 'lesson') {
+					const direction = Number(item.tradeType) === 2 ? '扣减' : '增加';
+					if (number.indexOf('PT_MONTHLY_ADJUST_') === 0) return '授课提成调整（' + direction + '）';
+					if (/^PT_(LESSON|MONTHLY)_REPAIR_/.test(number)) return '授课提成补差（' + direction + '）';
+				}
 				if (item.incomeType === 'other') {
 					if (number.indexOf('PT_OTHER_SUBSIDY_') === 0) return '补贴';
 					if (number.indexOf('PT_OTHER_VIOLATION_') === 0) return '违规扣款';

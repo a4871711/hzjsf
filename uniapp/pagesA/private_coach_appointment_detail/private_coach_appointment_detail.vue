@@ -10,6 +10,10 @@
 			</view>
 		</view>
 
+		<view class="card" v-if="appointment.id" @click="openTrainingPlan">
+            <view class="section-title">训练计划 ›</view>
+            <view class="row">查看或填写本次预约的训练计划</view>
+        </view>
 		<view class="card">
 			<view class="section-title">预约信息</view>
 			<view class="datetime">
@@ -40,18 +44,39 @@
 		},
 		onLoad(options) {
 			try {
-				const appointment = JSON.parse(decodeURIComponent(options.detail || ''));
+				// 路由可能重复编码参数；限定解码次数，兼容原生跳转和路由跳转。
+				const raw = options && options.detail;
+				let parsed = raw;
+				for (let attempt = 0; typeof parsed === 'string' && attempt < 4; attempt++) {
+					try {
+						parsed = JSON.parse(parsed);
+						break;
+					} catch (err) {
+						if (attempt === 3) throw err;
+						const decoded = decodeURIComponent(parsed);
+						if (decoded === parsed) throw err;
+						parsed = decoded;
+					}
+				}
+				if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+					throw new Error('预约详情必须为对象');
+				}
+				const appointment = { ...parsed };
 				appointment.statusLabel = this.statusText(appointment.appointmentStatus);
 				appointment.statusClassName = this.statusClass(appointment.appointmentStatus);
 				appointment.maskedMobile = this.maskMobile(appointment.memberMobile);
 				this.appointment = appointment;
 			} catch (e) {
+				console.error('预约详情参数解析失败');
 				this.appointment = {};
 				uni.showToast({ title: '预约详情参数不正确', icon: 'none' });
 			}
 			this.loaded = true;
 		},
 		methods: {
+            openTrainingPlan() {
+                uni.navigateTo({ url: '/pagesA/private_training_plan/private_training_plan?appointmentId=' + this.appointment.id });
+            },
 			statusText(status) {
 				return ({ 5: '待确认', 1: '已预约', 2: '已取消', 3: '已签课', 4: '已爽约' })[Number(status)] || '未知状态';
 			},

@@ -11,7 +11,7 @@
         id, coupon_name AS couponName, coupon_type AS couponType,
         discount_amount AS discountAmount, discount_rate AS discountRate,
         max_discount_amount AS maxDiscountAmount, use_threshold_amount AS useThresholdAmount,
-        valid_days AS validDays, scope_type AS scopeType,
+        valid_days AS validDays, sale_price AS salePrice, pack_quantity AS packQuantity, scope_type AS scopeType,
         is_new_user_coupon AS isNewUserCoupon, status
     </sql>
 
@@ -23,12 +23,34 @@
         LIMIT 1
     </select>
 
-    <!-- 可领券列表:上架 + 未删。门店:券无门店配置(不限)或购买门店命中 rel。
+    <select id="selectByIdForUpdate" resultType="com.dlc.modules.api.entity.MkCouponEntity">
+        SELECT <include refid="cols"/> FROM mk_coupon
+        WHERE id = #{couponId} AND deleted = 0 FOR UPDATE
+    </select>
+
+    <select id="selectPackList" resultType="com.dlc.modules.api.entity.MkCouponEntity">
+        SELECT <include refid="cols"/>,
+          (SELECT GROUP_CONCAT(s.storeName SEPARATOR '、') FROM mk_coupon_store_rel r
+             JOIN store s ON s.storeId = r.store_id WHERE r.coupon_id = c.id) AS storeNames,
+          CONCAT_WS('、', (SELECT GROUP_CONCAT(CONCAT('会员卡：', f.cardName) SEPARATOR '、') FROM mk_coupon_product_rel r
+             JOIN fit_card f ON f.fitCardId = r.product_id
+             WHERE r.coupon_id = c.id AND r.biz_type = 2),
+          (SELECT GROUP_CONCAT(CONCAT('私教：', p.product_name) SEPARATOR '、') FROM mk_coupon_product_rel r
+             JOIN pt_product p ON p.id = r.product_id
+             WHERE r.coupon_id = c.id AND r.biz_type = 1)) AS productNames
+        FROM mk_coupon c WHERE c.deleted = 0 AND c.status = 1 AND c.sale_price &gt; 0
+        ORDER BY c.id DESC
+    </select>
+
+    <!-- 可领券列表:上架 + 未删 + 免费。付费券只能通过券包购买或后台发放。门店:券无门店配置(不限)或购买门店命中 rel。
          非新人(newUser=false)排除新人券,避免展示领不了/用不了的券 -->
     <select id="selectCanReceiveList" resultType="com.dlc.modules.api.entity.MkCouponEntity">
         SELECT <include refid="cols"/>
         FROM mk_coupon c
-        WHERE c.deleted = 0 AND c.status = 1
+        WHERE c.deleted = 0 AND c.status = 1 AND c.sale_price = 0
+        AND NOT EXISTS (SELECT 1 FROM mk_invite_tier t WHERE t.coupon_id = c.id)
+        AND NOT EXISTS (SELECT 1 FROM mk_coupon_pack_item i JOIN mk_coupon_pack p ON p.id = i.pack_id
+                        WHERE i.coupon_id = c.id AND p.is_deleted = 0 AND p.coupon_source='mk')
         <if test="newUser == false">
             AND c.is_new_user_coupon = 0
         </if>

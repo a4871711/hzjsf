@@ -26,7 +26,6 @@ import org.apache.commons.lang.ArrayUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
-import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -770,26 +769,7 @@ public class SysUserController extends AbstractController {
                 newMember.getUserId() == null || newMember.getNewValidityDate() == null ){
             return R.error("请求参数缺失");
         }
-        //再查一次会员是不是符合更新条件
-        SysDeviceEntity sysDeviceEntity = sysUserService.canUpdateValidity(newMember.getDeviceId());
-        if( sysDeviceEntity == null ){ return R.error("您更新的记录已不存在！"); }
-        if( sysDeviceEntity.getStatus().equals(3)){
-            return R.error("已转卡，不可更新");
-        }
-        newMember.setStoreId(sysDeviceEntity.getStoreId());
-        //已过期的
-        if(sysDeviceEntity.getStatus().equals(4)){
-            //是否已经在其他门店办了卡
-            int ifCard = sysUserService.queryOtherCard(newMember.getUserId(), sysDeviceEntity.getStoreId());
-            if( ifCard > 0 ){
-                return R.error("该用户在其他门店已有卡，不可更新有效期");
-            }
-            //过期会员更新有效期
-            sysUserService.updateOverMemberValiditys(newMember, sysDeviceEntity.getDeviceNo());
-            return R.ok();
-        }
-        //更新
-        int res = sysUserService.updateMemberValiditys(newMember);
+        sysUserService.updateMemberValiditys(newMember);
         return R.ok();
     }
 
@@ -802,36 +782,7 @@ public class SysUserController extends AbstractController {
                 newMember.getUserId() == null || newMember.getNewStoreAddrId() == null ){
             return R.error("请求参数缺失");
         }
-        SysDeviceEntity device = deviceDao.queryObject(newMember.getDeviceId());
-        
-        ModelMapper modelMapper = new ModelMapper();
-        SysDeviceChangeEntity change = modelMapper.map(device, SysDeviceChangeEntity.class);
-        change.setNewStoreAddressId(newMember.getNewStoreAddrId());
-        change.setSysUserId(ShiroUtils.getUserId());
-        
-        SysDeviceEntity update = new SysDeviceEntity();
-        update.setDeviceId(device.getDeviceId());       
-        update.setStoreId(newMember.getStoreId());
-        update.setStoreAddressId(newMember.getNewStoreAddrId());
-        
-        if(StringUtils.isNotBlank(device.getStoreAddrIds())) {
-        	String[] temp = device.getStoreAddrIds().split(",");
-        	boolean has = false;
-        	for (String s : temp) {
-                if (s.equals(newMember.getNewStoreAddrId() + "")) {
-                	has = true;
-                }
-            }
-            if(!has)update.setStoreAddrIds(device.getStoreAddrIds() + "," + newMember.getNewStoreAddrId());
-        }
-        deviceDao.updateDeviceSelective(update);
-        deviceChangeDao.insertDeviceSelective(change);
-        
-        Map<String, Object> userUp = new HashMap<>();
-        userUp.put("userId", device.getProxyId());
-        userUp.put("nowStoreId", newMember.getNewStoreAddrId());
-        sysUserService.updateUserInfo(userUp);
-        
+        sysUserService.updateMemberChange(newMember, ShiroUtils.getUserId());
         return R.ok();
     }
     /**

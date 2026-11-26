@@ -1,10 +1,12 @@
 <script>
+	import { rememberFriendInvite } from '@/common/utils/friend-invite';
 	export default {
 		globalData: {
 			system: '',
 			capsule: ''
 		},
-		onLaunch: function() {
+		onLaunch: function(options) {
+			rememberFriendInvite(options && options.query && options.query.inviteCode);
 			let token = uni.getStorageSync('token');
 			if (token) {
 				this.$store.commit('token', token)
@@ -23,7 +25,8 @@
 			// console.log('获取胶囊信息==', this.globalData.capsule)
 			
 		},
-		onShow: function() {
+		onShow: function(options) {
+			rememberFriendInvite(options && options.query && options.query.inviteCode);
 
 		},
 		onHide: function() {

@@ -19,16 +19,25 @@ public interface PrivateSettlementDao {
     void startOrder(@Param("orderId") Long orderId, @Param("benefitId") Long benefitId, @Param("startAt") Date startAt, @Param("endAt") Date endAt);
     void finishCycle(@Param("id") Long id, @Param("status") int status);
     int countTrade(@Param("tradeNo") String tradeNo);
-    List<Long> dueBenefitIds();
+    List<Long> dueBenefitIds(@Param("now") Date now);
     void closeOrder(@Param("orderId") Long orderId);
     void cancelAppointments(@Param("orderId") Long orderId);
     void closeBenefits(@Param("orderId") Long orderId);
     void closeInstallments(@Param("orderId") Long orderId);
     void closeInstallmentBills(@Param("orderId") Long orderId);
-    void extendPausedCycles(@Param("benefitIds") List<Long> benefitIds);
+    void extendPausedCycles(@Param("benefitIds") List<Long> benefitIds, @Param("endedAt") String endedAt);
+    void accumulatePreStartPause(@Param("benefitIds") List<Long> benefitIds, @Param("endedAt") String endedAt);
+    List<Map<String,Object>> lockFinalCycleAdjustments(@Param("benefitIds") List<Long> benefitIds);
+    int adjustOrderCycleDays(@Param("benefitIds") List<Long> benefitIds, @Param("offsetDays") int offsetDays);
+    int adjustFinalCycleEnd(@Param("benefitIds") List<Long> benefitIds, @Param("offsetDays") int offsetDays);
     int countMultiCycle(@Param("benefitIds") List<Long> benefitIds);
     void updateReceivedAmount(@Param("orderId") Long orderId, @Param("amount") BigDecimal amount);
     void updatePeriodAmount(@Param("id") Long id, @Param("amount") BigDecimal amount);
-    BigDecimal sumSalesIncome(@Param("coachId") Long coachId, @Param("orderNo") String orderNo);
+    BigDecimal sumSalesIncome(@Param("orderNo") String orderNo);
+    BigDecimal sumSalesReceived(@Param("orderNo") String orderNo);
+    BigDecimal sumSalesReceivedByRate(@Param("orderNo") String orderNo, @Param("coachId") Long coachId,
+                                      @Param("rate") BigDecimal rate);
+    BigDecimal sumSalesIncomeByRate(@Param("orderNo") String orderNo, @Param("coachId") Long coachId,
+                                    @Param("rate") BigDecimal rate);
     Integer paidAccessDays(@Param("orderId") Long orderId);
 }

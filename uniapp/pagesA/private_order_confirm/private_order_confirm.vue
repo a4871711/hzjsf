@@ -60,9 +60,9 @@
 				</view>
 			</picker>
 			<view class="price-row" v-else><text>优惠金额</text><text class="discount">- ¥{{ priceText(displayDiscountAmount) }}</text></view>
-            <picker v-if="isNormalPurchase && legacyCouponOptions.length > 1" :range="legacyCouponOptions" range-key="label"
-                :value="legacyCouponIndex" :disabled="pricingBusy || submitting" @change="onLegacyCouponChange">
-                <view class="price-row clickable"><text>优惠券</text><text class="muted">{{ legacyCouponOptions[legacyCouponIndex].label }} ›</text></view>
+            <picker v-if="isNormalPurchase" :range="couponOptions" range-key="label"
+                :value="couponIndex" :disabled="pricingBusy || submitting" @change="onCouponChange">
+                <view class="price-row clickable"><text>优惠券</text><text class="muted">{{ couponOptions[couponIndex].label }} ›</text></view>
             </picker>
             <view class="price-row" v-if="Number(quote.couponDiscountAmount) > 0"><text>优惠券抵扣</text><text class="discount">- ¥{{ priceText(quote.couponDiscountAmount) }}</text></view>
 			<view class="price-row total no-border"><text>应付金额</text><text>¥{{ priceText(payableAmount) }}</text></view>
@@ -126,10 +126,12 @@
 	import {
 		getPrivateProductDetail,
         getUsableLegacyPrivateCoupons,
+		getUsablePrivateCoupons,
 		getPrivateProductStores,
 		getProductSalespeople,
 		quotePrivateOrder,
 		createPrivateOrder,
+		cancelPrivateOrder,
 		confirmPrivateOrderWechatPay
 	} from '@/api/private-training.js'
 
@@ -138,8 +140,9 @@
 			return {
 				productId: '',
                 legacyCouponId: '',
-                legacyCouponOptions: [{ couponId: '', label: '不使用优惠券' }],
-                legacyCouponIndex: 0,
+                memberCouponId: '',
+                couponOptions: [{ couponId: '', memberCouponId: '', label: '不使用优惠券' }],
+                couponIndex: 0,
                 pricingBusy: false,
                 pricingFailed: false,
                 pricingVersion: 0,
@@ -233,7 +236,8 @@
 			if (!this.loaded || !this.selectedStore) return;
 			// 权益购买成功回来后，重置券并重新按权益价筛选。
             this.legacyCouponId = '';
-            this.legacyCouponIndex = 0;
+            this.memberCouponId = '';
+            this.couponIndex = 0;
 			uni.showLoading({ title: '更新权益价' });
 			this.refreshPricing().then(() => {
 				uni.hideLoading();
@@ -297,6 +301,7 @@
 				};
 				if (this.marketingActivityId) params.marketingActivityId = this.marketingActivityId;
 				if (this.legacyCouponId) params.legacyCouponId = this.legacyCouponId;
+				if (this.memberCouponId) params.memberCouponId = this.memberCouponId;
 				return params;
 			},
             async refreshPricing() {
@@ -307,14 +312,20 @@
                     const res = await quotePrivateOrder(this.baseOrderParams());
                     if (version !== this.pricingVersion) return;
                     const quote = res.data || {};
-                    const coupons = this.isNormalPurchase ? await getUsableLegacyPrivateCoupons({
-                        productId: this.productId, storeId: this.selectedStore.storeId, amount: quote.originalAmount
-                    }) : { data: [] };
+                    const [legacyCoupons, marketingCoupons] = this.isNormalPurchase ? await Promise.all([
+                        getUsableLegacyPrivateCoupons({ productId: this.productId, storeId: this.selectedStore.storeId, amount: quote.originalAmount }),
+                        getUsablePrivateCoupons({ productId: this.productId, productBizType: 1,
+                            storeId: this.selectedStore.storeId, amount: quote.originalAmount, marketingType: this.marketingType })
+                    ]) : [{ data: [] }, { data: [] }];
                     if (version !== this.pricingVersion) return;
-                    this.legacyCouponOptions = [{ couponId: '', label: '不使用优惠券' }].concat((coupons.data || []).map(c => ({
-                        couponId: c.couponId, label: c.couponTitle + '（减 ¥' + this.priceText(c.discountAmount) + '）'
-                    })));
-                    this.legacyCouponIndex = Math.max(0, this.legacyCouponOptions.findIndex(c => String(c.couponId) === String(this.legacyCouponId)));
+                    this.couponOptions = [{ couponId: '', memberCouponId: '', label: '不使用优惠券' }]
+                        .concat((legacyCoupons.data || []).map(c => ({ couponId: c.couponId, memberCouponId: '',
+                            label: c.couponTitle + '（减 ¥' + this.priceText(c.discountAmount) + '）' })))
+                        .concat((marketingCoupons.data || []).map(c => ({ couponId: '', memberCouponId: c.memberCouponId,
+                            label: c.couponName + '（减 ¥' + this.priceText(c.calcDiscountAmount) + '）' })));
+                    this.couponIndex = Math.max(0, this.couponOptions.findIndex(c =>
+                        this.memberCouponId ? String(c.memberCouponId) === String(this.memberCouponId)
+                            : String(c.couponId) === String(this.legacyCouponId) && !c.memberCouponId));
                     this.quote = quote;
                     if (this.payMethod === 4 && !this.installmentAvailable) this.payMethod = 1;
                 } catch (err) {
@@ -324,20 +335,24 @@
                     if (version === this.pricingVersion) this.pricingBusy = false;
                 }
             },
-            onLegacyCouponChange(e) {
-                const oldId = this.legacyCouponId;
-                const oldIndex = this.legacyCouponIndex;
-                this.legacyCouponIndex = Number(e.detail.value || 0);
-                this.legacyCouponId = this.legacyCouponOptions[this.legacyCouponIndex].couponId;
+            onCouponChange(e) {
+                const oldLegacyId = this.legacyCouponId;
+                const oldMemberId = this.memberCouponId;
+                const oldIndex = this.couponIndex;
+                this.couponIndex = Number(e.detail.value || 0);
+                const selected = this.couponOptions[this.couponIndex];
+                this.legacyCouponId = selected.couponId;
+                this.memberCouponId = selected.memberCouponId;
                 this.refreshPricing().catch(err => {
-                    this.legacyCouponId = oldId; this.legacyCouponIndex = oldIndex;
+                    this.legacyCouponId = oldLegacyId; this.memberCouponId = oldMemberId; this.couponIndex = oldIndex;
                     this.config.Toast((err && err.message) || '优惠券试算失败');
                 });
             },
 			onStoreChange(e) {
                 if (this.submitting || this.pricingBusy) return;
                 this.legacyCouponId = '';
-                this.legacyCouponIndex = 0;
+                this.memberCouponId = '';
+                this.couponIndex = 0;
 				this.storeIndex = Number(e.detail.value || 0);
 				this.benefitOptionIndex = 0;
 				this.quote = {};
@@ -396,13 +411,15 @@
 					this.config.Toast('当前商品不支持分期付款');
 					return;
 				}
-				this.submitting = true;
-				const params = this.baseOrderParams();
-				if (this.selectedCoachId) params.coachId = this.selectedCoachId;
-				params.payMethod = this.payMethod;
-				createPrivateOrder(params).then((res) => {
-					const data = res.data || {};
-					if (data.paid) return { paid: true };
+			this.submitting = true;
+			const params = this.baseOrderParams();
+			if (this.selectedCoachId) params.coachId = this.selectedCoachId;
+			params.payMethod = this.payMethod;
+			let pendingOrderNo = '';
+			createPrivateOrder(params).then((res) => {
+				const data = res.data || {};
+				pendingOrderNo = data.orderNo || '';
+				if (data.paid) return { paid: true };
 					return this.requestWechatPay(data.payParams || {}).then(() => {
 						return this.waitForWechatConfirmation(data.orderNo);
 					});
@@ -410,11 +427,19 @@
 					this.submitting = false;
 					this.config.Toast(state && state.paid ? '支付成功' : '支付已提交，订单确认中');
 					setTimeout(() => uni.redirectTo({ url: '/pagesA/private_order/private_order' }), 800);
-				}).catch((e) => {
-					this.submitting = false;
-					const canceled = e && e.errMsg && e.errMsg.indexOf('cancel') !== -1;
-					this.config.Toast(canceled ? '支付已取消，可在私教订单继续支付' : ((e && e.message) || '下单失败'));
-				});
+			}).catch((e) => {
+				const canceled = e && e.errMsg && e.errMsg.indexOf('cancel') !== -1;
+				if (canceled && pendingOrderNo) {
+					cancelPrivateOrder({ orderNo: pendingOrderNo }).then(() => {
+						this.config.Toast('支付已取消，优惠券已退回');
+						this.refreshPricing().catch(() => {});
+					}).catch(err => this.config.Toast((err && err.message) || '订单取消失败，请在私教订单重试'))
+						.finally(() => { this.submitting = false; });
+					return;
+				}
+				this.submitting = false;
+				this.config.Toast((e && e.message) || '下单失败');
+			});
 			},
 			requestWechatPay(params) {
 				return new Promise((resolve, reject) => {

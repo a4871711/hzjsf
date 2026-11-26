@@ -97,7 +97,7 @@ public class SysPrivateAppointmentController extends AbstractController {
 
     /**
      * 代预约会员候选:输入姓名/手机号/ID后远程搜索。
-     * coachId 非空时先校验教练门店权限,再仅返回该教练所属门店会员。
+     * coachId 非空时先校验教练门店权限，再按会员可用权益及可约门店查询。
      */
     @RequestMapping("/memberOptions")
     @RequiresPermissions("sys:privateAppointment:coachBook")
@@ -128,6 +128,15 @@ public class SysPrivateAppointmentController extends AbstractController {
         }
         return R.ok().put("list", sysPrivateAppointmentService.queryProductOptions(
                 coachId, memberId, storeIds));
+    }
+
+    /** 后台代约的实际上课门店，不使用会员当前门店隐式代入。 */
+    @RequestMapping("/bookingStores")
+    @RequiresPermissions("sys:privateAppointment:coachBook")
+    public R bookingStores(@RequestParam("coachId") Long coachId,
+                           @RequestParam("productId") Long productId) {
+        return R.ok().put("list", sysPrivateAppointmentService.queryBookingStores(
+                coachId, productId, ShiroUtils.getUserEntity().getStoreAddrIds()));
     }
 
     /** 完成核销:{appointmentId};仅已预约(1)可完成,已完成幂等返回成功不重复扣课 */
@@ -187,8 +196,8 @@ public class SysPrivateAppointmentController extends AbstractController {
     }
 
     /**
-     * 教练代约课:{coachId, memberId, productId, appointmentDate, startTime, endTime}。
-     * 教练须在管辖门店范围内;"教练只能约自己门店会员"/权益自动匹配/容量护栏在第14步 coachBook 内收口。
+     * 教练代约课:{coachId, memberId, productId, storeId, appointmentDate, startTime, endTime}。
+     * 按实际上课门店校验管理员权限，权益自动匹配和容量护栏由公共预约流程校验。
      */
     @RequestMapping("/coachBook")
     @RequiresPermissions("sys:privateAppointment:coachBook")
@@ -196,19 +205,21 @@ public class SysPrivateAppointmentController extends AbstractController {
         Long coachId = parseLong(params.get("coachId"));
         Long memberId = parseLong(params.get("memberId"));
         Long productId = parseLong(params.get("productId"));
+        Long storeId = parseLong(params.get("storeId"));
         String appointmentDate = params.get("appointmentDate") == null ? null : params.get("appointmentDate").toString();
         String startTime = params.get("startTime") == null ? null : params.get("startTime").toString();
         String endTime = params.get("endTime") == null ? null : params.get("endTime").toString();
-        if (coachId == null || memberId == null || productId == null
+        if (coachId == null || memberId == null || productId == null || storeId == null
                 || appointmentDate == null || startTime == null || endTime == null) {
-            return R.error("缺少参数:coachId/memberId/productId/appointmentDate/startTime/endTime");
+            return R.error("缺少参数:coachId/memberId/productId/storeId/appointmentDate/startTime/endTime");
         }
         // 越权校验:教练必须在管辖门店范围内,否则按不存在处理
         if (!sysPrivateAppointmentService.coachInScope(coachId, ShiroUtils.getUserEntity().getStoreAddrIds())) {
             return R.error(404, "教练不存在");
         }
         Map<String, Object> result = sysPrivateAppointmentService.coachBook(
-                coachId, memberId, productId, appointmentDate, startTime, endTime, getUserId());
+                coachId, memberId, productId, storeId, appointmentDate, startTime, endTime, getUserId(),
+                ShiroUtils.getUserEntity().getStoreAddrIds());
         return R.ok().put("data", result);
     }
 

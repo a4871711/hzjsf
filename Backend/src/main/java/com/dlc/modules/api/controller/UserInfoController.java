@@ -32,6 +32,7 @@ import com.dlc.modules.api.service.StoreDeviceV2Service;
 import com.dlc.modules.api.service.UserInfoService;
 import com.dlc.modules.api.vo.UserInfoVo;
 import com.dlc.modules.qd.utils.*;
+import com.dlc.modules.sys.service.WxMiniLoginLogService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
 
 import io.rong.util.GsonUtil;
@@ -77,6 +78,8 @@ public class UserInfoController extends BaseController {
     private OpenDoorRecordMapper openDoorRecordMapper;
     @Autowired
     private CardPauseRecordMapper cardPauseRecordMapper;
+    @Autowired
+    private WxMiniLoginLogService wxMiniLoginLogService;
 
     @Value("${rpro3_qrcode_path}")
     private String rpro3QrcodePath;
@@ -329,13 +332,21 @@ public class UserInfoController extends BaseController {
         	return R.reError("该手机号已绑定其它微信，请联系客服处理");
         }
                 
+        boolean isFirstLogin = StringUtils.isBlank(userVo.getPhone());
+        String resolvedNickname = userVo.getNickname();
         UserInfo userInfo = new UserInfo();
-        if(StringUtils.isBlank(userVo.getNickname())) {
-        	userInfo.setNickname("SL" + phone.substring(phone.length() - 4));
+        if(StringUtils.isBlank(resolvedNickname)) {
+        	resolvedNickname = "SL" + (phone.length() >= 4 ? phone.substring(phone.length() - 4) : phone);
+        	userInfo.setNickname(resolvedNickname);
         }
         userInfo.setPhone(phone);
         userInfo.setUserId(userVo.getUserId());
         this.userInfoService.updateUserAccount(userInfo);
+        try {
+            this.wxMiniLoginLogService.recordMiniLogin(userVo, phone, resolvedNickname, isFirstLogin, req);
+        } catch (Exception e) {
+            logger.error("记录微信小程序登录日志异常, userId={}", userVo.getUserId(), e);
+        }
         return R.reOk(obj);
     }
 

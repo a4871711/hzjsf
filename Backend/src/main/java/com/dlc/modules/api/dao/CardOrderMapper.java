@@ -33,6 +33,11 @@ public interface CardOrderMapper {
 
     CardOrder selectByOrderNo(String orderNo);
 
+    /** 查询当前会员、卡和门店仍占用优惠券的待支付订单。 */
+    List<CardOrder> selectPendingCouponOrders(@Param("userId") Long userId,
+                                               @Param("cardId") Long cardId,
+                                               @Param("storeAddressId") Long storeAddressId);
+
     /**
      * 支付回调中锁定待处理订单，与超时取消串行，避免优惠券释放后订单又支付成功。
      */

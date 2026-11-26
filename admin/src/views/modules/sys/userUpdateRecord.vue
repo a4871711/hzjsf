@@ -43,7 +43,7 @@ export default {
 				} },
 			],
 			searchHandle: [
-				{ type: 'primary', label: '搜索', handle: e => this.getData() }
+				{ type: 'primary', label: '搜索', handle: e => { this.pagination.offset = 1; this.getData() } }
 				// {type:'primary',label:'重置', handle: e => this.elFormSubmit(),}
 			],
 			searchRules: {
@@ -79,7 +79,7 @@ export default {
 			}, this.searchData, { createdDate : null}))
 			var list = res.page.list || []
 			list.map(item => {
-				item.operType = '后台更改'
+				item.operType = item.operType || '后台更改'
 			})
 			this.tableData = list
 			this.pagination.total = res.page.totalCount

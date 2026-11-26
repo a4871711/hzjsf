@@ -120,6 +120,9 @@ public interface SysUserService {
 
     int updateMemberValiditys(NewMember newMember);
 
+    /** 同步变更会员卡、关联购卡订单与购卡收支的门店。 */
+    void updateMemberChange(NewMember newMember, Long operatorId);
+
 	SysDeviceEntity canUpdateValidity(Long deviceId);
 
     int updateMemberStatusStart(Long[] deviceIds);

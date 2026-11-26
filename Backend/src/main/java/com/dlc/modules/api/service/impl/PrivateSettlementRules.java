@@ -9,6 +9,19 @@ import java.math.BigDecimal;
 /** 配置与下单共用校验，金额百分比使用 BigDecimal，禁止浮点相加判断100%。 */
 public final class PrivateSettlementRules {
     private PrivateSettlementRules() { }
+    /** 商品分类与分成规则共用口径；阿里规约：显式校验，禁止冲突配置流入订单。 */
+    public static int resolveProductMode(Long productTypeId, Integer mode) {
+        int expected = Long.valueOf(3L).equals(productTypeId) ? 2 : 1;
+        int resolved = mode == null ? expected : mode;
+        if (resolved != 1 && resolved != 2) {
+            throw new RRException("课程结算方式不正确");
+        }
+        if (productTypeId != null && resolved != expected) {
+            throw new RRException("商品类型与结算方式不一致：包月课程须按周期结算，其他课程须按节结算");
+        }
+        return resolved;
+    }
+
     public static JSONArray periods(Integer mode, String config, Integer validityDays) {
         JSONArray rows;
         try { rows = config == null || config.trim().isEmpty() ? new JSONArray() : JSON.parseArray(config); }
@@ -24,8 +37,7 @@ public final class PrivateSettlementRules {
         if (rows.isEmpty()) {
             JSONObject row = new JSONObject();
             row.put("days",validityDays); row.put("amountPercent",new BigDecimal("100"));
-            row.put("standardLessonCount",10); row.put("commissionRate",new BigDecimal("40"));
-            row.put("belowStandardLessonFee",new BigDecimal("80")); rows.add(row);
+            rows.add(row);
         }
         if (rows.size()>120) throw new RRException("结算周期最多120期");
         BigDecimal sum = BigDecimal.ZERO;
@@ -33,13 +45,20 @@ public final class PrivateSettlementRules {
         for (int i=0;i<rows.size();i++) {
             JSONObject row = rows.getJSONObject(i);
             if (row==null) throw new RRException("结算周期不能为空");
-            BigDecimal days=row.getBigDecimal("days"), lessons=row.getBigDecimal("standardLessonCount");
-            if(days==null || days.scale()>0 || days.intValue()<=0 || days.compareTo(new BigDecimal("36500"))>0
-                    || lessons==null || lessons.scale()>0 || lessons.intValue()<=0) throw new RRException("周期天数和达标课时必须为正整数");
+            BigDecimal days=row.getBigDecimal("days");
+            if(days==null || days.scale()>0 || days.intValue()<=0 || days.compareTo(new BigDecimal("36500"))>0)
+                throw new RRException("周期天数必须为正整数");
             BigDecimal percent=row.getBigDecimal("amountPercent"), rate=row.getBigDecimal("commissionRate"), fee=row.getBigDecimal("belowStandardLessonFee");
             if(percent==null || percent.compareTo(BigDecimal.ZERO)<=0 || percent.compareTo(new BigDecimal("100"))>0
-                    || percent.scale()>4 || !validRate(rate) || fee==null || fee.compareTo(BigDecimal.ZERO)<0 || fee.scale()>2
-                    || fee.compareTo(new BigDecimal("99999999.99"))>0) throw new RRException("周期金额占比、提成比例或未达标单节金额不正确");
+                    || percent.scale()>4) throw new RRException("周期实付占比不正确");
+            // 旧订单快照保留原有结算参数；新商品只保存天数和占比，结算时匹配教练规则。
+            if (row.containsKey("standardLessonCount") || row.containsKey("commissionRate") || row.containsKey("belowStandardLessonFee")) {
+                BigDecimal lessons=row.getBigDecimal("standardLessonCount");
+                if (lessons==null || lessons.scale()>0 || lessons.intValue()<=0 || !validRate(rate)
+                        || fee==null || fee.compareTo(BigDecimal.ZERO)<0 || fee.scale()>2
+                        || fee.compareTo(new BigDecimal("99999999.99"))>0)
+                    throw new RRException("历史周期分成配置不正确");
+            }
             sum=sum.add(percent); totalDays += days.longValue();
         }
         if(sum.compareTo(new BigDecimal("100"))!=0) throw new RRException("所有周期结算订单金额占比合计必须等于100%");

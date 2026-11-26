@@ -34,6 +34,8 @@ public interface CoachWithdrawalDao {
     /** 必须在事务内调用，读取待审核记录并加行锁。 */
     Map<String, Object> queryForUpdate(@Param("id") Long id);
 
+    Map<String, Object> queryApprovedForUpdate(@Param("id") Long id);
+
     List<Map<String, Object>> queryAdminList(Map<String, Object> params);
 
     int countAdminList(Map<String, Object> params);
@@ -43,4 +45,6 @@ public interface CoachWithdrawalDao {
     int approve(PtCoachWithdrawalEntity entity);
 
     int reject(PtCoachWithdrawalEntity entity);
+
+    int correctApproved(PtCoachWithdrawalEntity entity);
 }

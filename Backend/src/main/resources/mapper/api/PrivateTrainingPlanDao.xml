@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.api.dao.PrivateTrainingPlanDao">
+    <select id="appointment" resultType="map">
+        SELECT a.id, a.appointment_no AS appointmentNo, a.appointment_status AS appointmentStatus,
+               DATE_FORMAT(a.appointment_date, '%Y-%m-%d') AS appointmentDate,
+               DATE_FORMAT(a.start_time, '%H:%i') AS startTime,
+               DATE_FORMAT(a.end_time, '%H:%i') AS endTime,
+               COALESCE(NULLIF(TRIM(cma.alias_name), ''), u.nickname) AS memberName,
+               o.product_name AS productName, c.coach_name AS coachName, s.storeName
+        FROM pt_private_appointment a
+        LEFT JOIN user_info u ON u.userId = a.member_id
+        LEFT JOIN pt_coach_member_alias cma ON cma.coach_id = a.coach_id AND cma.member_id = a.member_id
+        LEFT JOIN pt_private_order o ON o.id = a.order_id
+        LEFT JOIN pt_coach c ON c.id = a.coach_id
+        LEFT JOIN store_address sa ON sa.storeAddrId = a.store_id
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        WHERE a.id = #{id} AND a.deleted = 0
+    </select>
+    <sql id="columns">content, version, DATE_FORMAT(update_time, '%Y-%m-%d %H:%i:%s') AS updatedAt</sql>
+    <select id="find" resultType="map">
+        SELECT <include refid="columns"/> FROM pt_training_plan WHERE appointment_id = #{appointmentId}
+    </select>
+    <select id="lock" resultType="map">
+        SELECT <include refid="columns"/> FROM pt_training_plan WHERE appointment_id = #{appointmentId} FOR UPDATE
+    </select>
+    <insert id="insert">
+        INSERT INTO pt_training_plan (appointment_id, content, version, created_by, updated_by)
+        VALUES (#{appointmentId}, #{content}, 1, #{userId}, #{userId})
+    </insert>
+    <update id="update">
+        UPDATE pt_training_plan SET content = #{content}, version = version + 1,
+            updated_by = #{userId}, update_time = CURRENT_TIMESTAMP
+        WHERE appointment_id = #{appointmentId} AND version = #{version}
+    </update>
+</mapper>

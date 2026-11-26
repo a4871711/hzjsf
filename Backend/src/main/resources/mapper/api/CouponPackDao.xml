@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.api.dao.CouponPackDao">
+    <sql id="cols">p.id, p.coupon_source AS couponSource, p.coupon_name AS couponName, p.sale_price AS salePrice,
+        p.original_price AS originalPrice, p.status,
+        (SELECT COALESCE(SUM(quantity),0) FROM mk_coupon_pack_item WHERE pack_id = p.id) AS packQuantity</sql>
+    <sql id="filter">
+        WHERE p.is_deleted = 0
+        <if test="keyword != null and keyword != ''">AND p.coupon_name LIKE CONCAT(#{keyword}, '%')</if>
+        <if test="status != null and status != ''">AND p.status = #{status}</if>
+        <if test="saleable != null">
+          AND EXISTS (SELECT 1 FROM mk_coupon_pack_item i WHERE i.pack_id = p.id)
+          AND ((p.coupon_source='mk' AND NOT EXISTS (
+            SELECT 1 FROM mk_coupon_pack_item i LEFT JOIN mk_coupon c ON c.id=i.coupon_id
+            WHERE i.pack_id=p.id AND (c.id IS NULL OR c.deleted != 0 OR c.status != 1 OR c.is_new_user_coupon=1)))
+          OR (p.coupon_source='sys' AND NOT EXISTS (
+            SELECT 1 FROM mk_coupon_pack_item i LEFT JOIN sys_coupon c ON c.sysCouponId=i.coupon_id
+            WHERE i.pack_id=p.id AND (c.sysCouponId IS NULL OR COALESCE(c.couponStatus,0) != 1
+              OR COALESCE(c.couponNew,0)=1 OR COALESCE(c.validity,0)&lt;1 OR COALESCE(c.couponPrice,0)&lt;=0))))
+        </if>
+    </sql>
+    <select id="list" resultType="com.dlc.modules.api.entity.CouponPack">
+        SELECT <include refid="cols"/> FROM mk_coupon_pack p <include refid="filter"/>
+        ORDER BY p.id DESC LIMIT #{offset}, #{limit}
+    </select>
+    <select id="count" resultType="int">
+        SELECT COUNT(*) FROM mk_coupon_pack p <include refid="filter"/>
+    </select>
+    <select id="find" resultType="com.dlc.modules.api.entity.CouponPack">
+        SELECT <include refid="cols"/> FROM mk_coupon_pack p WHERE p.id = #{id} AND p.is_deleted = 0
+    </select>
+    <select id="lock" resultType="com.dlc.modules.api.entity.CouponPack">
+        SELECT id, coupon_source AS couponSource, coupon_name AS couponName, sale_price AS salePrice, original_price AS originalPrice, status
+        FROM mk_coupon_pack WHERE id = #{id} AND is_deleted = 0 FOR UPDATE
+    </select>
+    <sql id="couponDetails">
+        c.id AS couponId, c.coupon_name AS couponName, c.coupon_type AS couponType,
+        c.discount_amount AS discountAmount, c.discount_rate AS discountRate,
+        c.max_discount_amount AS maxDiscountAmount, c.use_threshold_amount AS useThresholdAmount,
+        c.valid_days AS validDays, c.scope_type AS scopeType, c.status,
+        (SELECT GROUP_CONCAT(s.storeName SEPARATOR '、') FROM mk_coupon_store_rel r
+          JOIN store s ON s.storeId = r.store_id WHERE r.coupon_id = c.id) AS storeNames,
+        CONCAT_WS('、', (SELECT GROUP_CONCAT(CONCAT('会员卡：', f.cardName) SEPARATOR '、')
+          FROM mk_coupon_product_rel r JOIN fit_card f ON f.fitCardId = r.product_id
+          WHERE r.coupon_id = c.id AND r.biz_type = 2),
+          (SELECT GROUP_CONCAT(CONCAT('私教：', p.product_name) SEPARATOR '、')
+          FROM mk_coupon_product_rel r JOIN pt_product p ON p.id = r.product_id
+          WHERE r.coupon_id = c.id AND r.biz_type = 1)) AS productNames
+    </sql>
+    <sql id="sysCouponDetails">c.sysCouponId AS couponId,c.couponTitle AS couponName,1 AS couponType,
+        c.couponPrice AS discountAmount,NULL AS discountRate,NULL AS maxDiscountAmount,c.limitPrice AS useThresholdAmount,
+        c.validity AS validDays,2 AS scopeType,c.couponStatus AS status,
+        (SELECT GROUP_CONCAT(s.storeName SEPARATOR '、') FROM store_address s WHERE FIND_IN_SET(s.storeAddrId,c.storeAddrIds)) AS storeNames,
+        CASE WHEN COALESCE(c.fitCardIds,'')='' AND COALESCE(c.private_product_ids,'')='' THEN '会员卡'
+        ELSE CONCAT_WS('、',
+          (SELECT GROUP_CONCAT(CONCAT('会员卡：',f.cardName) SEPARATOR '、') FROM fit_card f WHERE FIND_IN_SET(f.fitCardId,c.fitCardIds)),
+          (SELECT GROUP_CONCAT(CONCAT('体验课：',t.product_name) SEPARATOR '、') FROM pt_product t WHERE FIND_IN_SET(t.id,c.private_product_ids))) END AS productNames</sql>
+    <select id="items" resultType="com.dlc.modules.api.entity.CouponPackItem">
+        SELECT i.pack_id AS packId,i.quantity,'mk' AS couponSource,<include refid="couponDetails"/>
+        FROM mk_coupon_pack_item i JOIN mk_coupon_pack p ON p.id=i.pack_id AND p.coupon_source='mk'
+        JOIN mk_coupon c ON c.id=i.coupon_id
+        WHERE i.pack_id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        UNION ALL
+        SELECT i.pack_id AS packId,i.quantity,'sys' AS couponSource,<include refid="sysCouponDetails"/>
+        FROM mk_coupon_pack_item i JOIN mk_coupon_pack p ON p.id=i.pack_id AND p.coupon_source='sys'
+        LEFT JOIN sys_coupon c ON c.sysCouponId=i.coupon_id
+        WHERE i.pack_id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY packId,couponId
+    </select>
+    <select id="sysOptions" resultType="com.dlc.modules.api.entity.CouponPackItem">
+        SELECT 'sys' AS couponSource,<include refid="sysCouponDetails"/> FROM sys_coupon c
+        WHERE c.couponStatus=1 AND COALESCE(c.couponNew,0)=0 AND c.validity&gt;0 AND c.couponPrice&gt;0
+        <if test="keyword != null and keyword != ''">AND c.couponTitle LIKE CONCAT('%',#{keyword},'%')</if>
+        ORDER BY c.sysCouponId DESC LIMIT 100
+    </select>
+    <select id="lockSysCoupon" resultType="com.dlc.modules.sys.entity.SysCouponEntity">
+        SELECT sysCouponId,couponStatus,validity,couponPrice,limitPrice,couponTitle,couponNew,storeAddrIds,fitCardIds,
+          private_product_ids AS privateProductIds FROM sys_coupon WHERE sysCouponId=#{id} FOR UPDATE
+    </select>
+    <select id="options" resultType="com.dlc.modules.api.entity.CouponPackItem">
+        SELECT <include refid="couponDetails"/> FROM mk_coupon c
+        WHERE c.deleted = 0 AND c.status = 1 AND c.is_new_user_coupon = 0
+        <if test="keyword != null and keyword != ''">AND c.coupon_name LIKE CONCAT(#{keyword}, '%')</if>
+        ORDER BY c.id DESC LIMIT 100
+    </select>
+    <insert id="save" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO mk_coupon_pack (coupon_name, sale_price, original_price, status, coupon_source)
+        VALUES (#{couponName}, #{salePrice}, #{originalPrice}, #{status}, #{couponSource})
+    </insert>
+    <update id="update">
+        UPDATE mk_coupon_pack SET coupon_name = #{couponName}, sale_price = #{salePrice},
+          original_price = #{originalPrice}, status = #{status} WHERE id = #{id} AND is_deleted = 0
+    </update>
+    <update id="changeStatus">UPDATE mk_coupon_pack SET status = #{status} WHERE id = #{id} AND is_deleted = 0</update>
+    <update id="delete">UPDATE mk_coupon_pack SET is_deleted = 1, status = 2 WHERE id = #{id}</update>
+    <select id="countOrders" resultType="int">SELECT COUNT(*) FROM mk_coupon_pack_order WHERE pack_id = #{id}</select>
+    <select id="countReferences" resultType="int">
+        SELECT (SELECT COUNT(*) FROM mk_coupon_pack_item i JOIN mk_coupon_pack p ON p.id = i.pack_id
+        WHERE i.coupon_id = #{couponId} AND p.is_deleted = 0 AND p.coupon_source='mk')
+        + (SELECT COUNT(*) FROM mk_invite_tier WHERE coupon_id = #{couponId} AND coupon_source='mk')
+    </select>
+    <!-- 配置关系沿用项目全删全插方式；购买快照保存在独立订单明细中，不随配置删除。 -->
+    <delete id="clearItems">DELETE FROM mk_coupon_pack_item WHERE pack_id = #{id}</delete>
+    <insert id="saveItem">
+        INSERT INTO mk_coupon_pack_item (pack_id, coupon_id, quantity) VALUES (#{packId}, #{item.couponId}, #{item.quantity})
+    </insert>
+</mapper>

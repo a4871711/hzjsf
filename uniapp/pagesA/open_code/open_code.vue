@@ -2,16 +2,15 @@
 	<view class="open-code">
 		<view class="state-card" v-if="loaded && !granted">
 			<view class="state-title">{{ deniedTitle }}</view>
-			<view class="state-message">{{ message }}</view>
+			<view class="state-message" v-if="!showBuyCard">{{ message }}</view>
 			<view class="appointment-info" v-if="appointment">
 				<view>{{ appointment.productName || '私教课程' }}</view>
 				<view>{{ appointment.date }} {{ appointment.startTime }}-{{ appointment.endTime }}</view>
 				<view>{{ appointment.storeName || '--' }} · {{ appointment.coachName || '--' }}</view>
 			</view>
 			<view class="next-time" v-if="nextAccessTime">开门码开放时间：{{ nextAccessTime }}</view>
-			<view class="state-btn" v-if="reason === 'APPOINTMENT_REQUIRED'" @click="goBenefits">请先预约课程</view>
+			<view class="state-btn" v-if="showBuyCard" @click="goBuyCard">立即购卡</view>
 			<view class="state-btn" v-else-if="reason === 'APPOINTMENT_TOO_EARLY' || reason === 'APPOINTMENT_WINDOW_EXPIRED'" @click="goAppointments">查看我的预约</view>
-			<view class="state-btn" v-else-if="reason === 'MEMBERSHIP_REQUIRED'" @click="goBuyCard">立即购卡</view>
 		</view>
 
 		<view class="appointment-mode" v-if="granted && accessMode === 'APPOINTMENT'">
@@ -26,7 +25,8 @@
 				<ikun-qrcode v-if="qrcodeUrl" width="400" height="400" unit="rpx" color="#000000" :data="qrcodeUrl"></ikun-qrcode>
 			</view>
 			<view class="tips">
-				<view>二维码4秒刷新一次</view>
+				<view>开课前30分钟开放，有效窗口共2小时</view>
+				<view>页面自动刷新，二维码在本次有效窗口内可重复使用</view>
 				<view>仅限本次预约门店使用，请勿分享</view>
 			</view>
 		</view>
@@ -98,11 +98,13 @@
 			}
 		},
 		computed: {
+			showBuyCard() {
+				return this.reason === 'MEMBERSHIP_REQUIRED' || this.reason === 'APPOINTMENT_REQUIRED';
+			},
 			deniedTitle() {
+				if (this.showBuyCard) return '请先成为会员';
 				return ({
 					CARD_PAUSED: '会员卡暂停中',
-					MEMBERSHIP_REQUIRED: '需要会籍卡',
-					APPOINTMENT_REQUIRED: '暂无可用预约',
 					APPOINTMENT_TOO_EARLY: '尚未到开放时间',
 					APPOINTMENT_WINDOW_EXPIRED: '预约开门已失效'
 				})[this.reason] || '暂不可开门';
@@ -185,9 +187,6 @@
 				this.appointment = res.appointment || null;
 				if (this.reason === 'APPOINTMENT_TOO_EARLY') this.ensureInterval();
 				else this.clearInterval();
-			},
-			goBenefits() {
-				uni.navigateTo({ url: '/pagesA/private_benefit/private_benefit' });
 			},
 			goAppointments() {
 				uni.navigateTo({ url: '/pagesA/private_appointment/private_appointment' });

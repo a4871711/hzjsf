@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.api.dao.CouponPackOrderDao">
+    <sql id="cols">
+        id, pack_id AS packId, order_no AS orderNo, member_id AS memberId, coupon_id AS couponId,
+        purchase_store_addr_id AS purchaseStoreAddrId,
+        (SELECT storeName FROM store_address WHERE storeAddrId = purchase_store_addr_id) AS purchaseStoreName,
+        coupon_name AS couponName, coupon_type AS couponType, valid_days AS validDays,
+        pack_quantity AS packQuantity, payable_amount AS payableAmount,
+        order_status AS orderStatus, transaction_id AS transactionId,
+        DATE_FORMAT(paid_time, '%Y-%m-%d %H:%i:%s') AS paidTime,
+        DATE_FORMAT(create_time, '%Y-%m-%d %H:%i:%s') AS createTime
+    </sql>
+    <insert id="save" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO mk_coupon_pack_order
+          (pack_id, order_no, member_id, purchase_store_addr_id, coupon_id, coupon_name, coupon_type, valid_days, pack_quantity, payable_amount)
+        VALUES (#{packId}, #{orderNo}, #{memberId}, #{purchaseStoreAddrId,jdbcType=BIGINT}, #{couponId}, #{couponName}, #{couponType},
+                #{validDays}, #{packQuantity}, #{payableAmount})
+    </insert>
+    <select id="selectByOrderNo" resultType="com.dlc.modules.api.entity.CouponPackOrder">
+        SELECT <include refid="cols"/> FROM mk_coupon_pack_order WHERE order_no = #{orderNo}
+    </select>
+    <select id="selectByOrderNoForUpdate" resultType="com.dlc.modules.api.entity.CouponPackOrder">
+        SELECT <include refid="cols"/> FROM mk_coupon_pack_order WHERE order_no = #{orderNo} FOR UPDATE
+    </select>
+    <select id="selectPending" resultType="com.dlc.modules.api.entity.CouponPackOrder">
+        SELECT <include refid="cols"/> FROM mk_coupon_pack_order
+        WHERE member_id = #{memberId} AND pack_id = #{packId} AND order_status = 0
+          AND purchase_store_addr_id &lt;=&gt; #{purchaseStoreAddrId,jdbcType=BIGINT}
+        ORDER BY id DESC LIMIT 1
+    </select>
+    <select id="purchaseStores" resultType="map">
+        SELECT storeAddrId, storeName FROM store_address ORDER BY storeAddrId
+    </select>
+    <select id="purchaseStoreId" resultType="long">
+        SELECT storeId FROM store_address WHERE storeAddrId = #{storeAddrId}
+    </select>
+    <select id="myOrders" resultType="com.dlc.modules.api.entity.CouponPackOrder">
+        SELECT <include refid="cols"/> FROM mk_coupon_pack_order
+        WHERE member_id = #{memberId} AND order_status = 1 ORDER BY id DESC LIMIT 50
+    </select>
+    <update id="markPaid">
+        UPDATE mk_coupon_pack_order SET order_status = 1, transaction_id = #{transactionId}, paid_time = NOW()
+        WHERE id = #{id} AND order_status = 0
+    </update>
+    <insert id="grantCoupon">
+        INSERT INTO mk_member_coupon
+          (member_id, coupon_id, purchase_order_id, purchase_seq, coupon_name, coupon_type,
+           receive_time, expire_time, use_status)
+        VALUES (#{order.memberId}, #{order.couponId}, #{order.id}, #{seq}, #{order.couponName},
+                #{order.couponType}, NOW(), DATE_ADD(NOW(), INTERVAL #{order.validDays} DAY), 0)
+    </insert>
+    <insert id="saveItem">
+        INSERT INTO mk_coupon_pack_order_item (order_id, coupon_id, coupon_name, coupon_type, valid_days, quantity, coupon_source, legacy_snapshot)
+        VALUES (#{orderId}, #{item.couponId}, #{item.couponName}, #{item.couponType}, #{item.validDays}, #{item.quantity}, #{item.couponSource}, #{item.legacySnapshot,jdbcType=LONGVARCHAR})
+    </insert>
+    <select id="items" resultType="com.dlc.modules.api.entity.CouponPackItem">
+        SELECT order_id AS orderId, coupon_id AS couponId, coupon_name AS couponName,
+          coupon_type AS couponType, valid_days AS validDays, quantity, coupon_source AS couponSource, legacy_snapshot AS legacySnapshot
+        FROM mk_coupon_pack_order_item WHERE order_id IN
+        <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY order_id, id
+    </select>
+    <insert id="grantSysCoupon">
+        INSERT INTO coupon (userId,sysCouponId,couponTitle,couponPrice,limitPrice,couponType,couponNew,
+          storeAddrIds,fitCardIds,private_product_ids,couponStatus,createdDate,validityTime,purchase_order_id,purchase_seq)
+        VALUES (#{order.memberId},#{order.couponId},#{coupon.couponTitle},#{coupon.couponPrice},#{coupon.limitPrice,jdbcType=DECIMAL},
+          0,#{coupon.couponNew,jdbcType=BIGINT},#{coupon.storeAddrIds,jdbcType=VARCHAR},#{coupon.fitCardIds,jdbcType=VARCHAR},
+          #{coupon.privateProductIds,jdbcType=VARCHAR},0,NOW(),DATE_ADD(NOW(),INTERVAL #{order.validDays} DAY),#{order.id},#{seq})
+    </insert>
+</mapper>

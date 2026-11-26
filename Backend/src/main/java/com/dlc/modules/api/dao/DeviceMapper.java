@@ -57,4 +57,5 @@ public interface DeviceMapper {
 	int updateStoreScope(@Param("deviceId") Long deviceId,
 	                     @Param("storeId") Long storeId,
 	                     @Param("storeAddrIds") String storeAddrIds);
+    int updateStudentBasePrice(@Param("deviceId") Long deviceId, @Param("price") java.math.BigDecimal price);
 }

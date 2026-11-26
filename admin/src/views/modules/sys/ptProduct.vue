@@ -175,8 +175,8 @@
           <el-row :gutter="16">
             <el-col :span="24">
               <el-form-item label="结算方式">
-                <el-radio-group v-model="form.settlementMode" @change="onSettlementModeChange"><el-radio :label="1">按节结算</el-radio><el-radio :label="2">包月/包多月按周期结算</el-radio></el-radio-group>
-                <div class="tip">按节：实际授课教练等级比例 × 单节实付金额；按周期：按该周期实际上课量计算。</div>
+                <el-radio-group v-model="form.settlementMode" @change="onSettlementModeChange"><el-radio :label="1" :disabled="Number(form.productTypeId) === 3">按节结算</el-radio><el-radio :label="2" :disabled="Number(form.productTypeId) !== 3">包月/包多月按周期结算</el-radio></el-radio-group>
+                <div class="tip">新按节结算：单节实付金额 ×（课程分成比例＋实际授课教练等级比例），课程规则按上课门店匹配；按周期：按该周期实际上课量计算。</div>
               </el-form-item>
             </el-col>
             <el-col :span="24" v-if="Number(form.settlementMode) === 2">
@@ -220,20 +220,17 @@
             <el-col :span="24" v-if="Number(form.settlementMode) === 2">
               <el-form-item label="结算周期">
                 <el-radio-group v-model="form.customSettlementCycles"><el-radio :label="0">单周期（整个有效期）</el-radio><el-radio :label="1">自定义多周期</el-radio></el-radio-group>
-                <div v-if="!form.customSettlementCycles" class="tip">有效期结束统一结算；满 10 节按本期实付金额的 40% 分配，未满按 80 元/节计算。</div>
+                <div v-if="!form.customSettlementCycles" class="tip">整个有效期为一期，按实际授课教练匹配包月课时分成规则。</div>
               </el-form-item>
               <div v-if="form.customSettlementCycles" style="margin:0 12px 18px">
                 <el-table :data="form.settlementCycles" border size="mini">
                   <el-table-column label="期次" width="50"><template slot-scope="scope">{{ scope.$index + 1 }}</template></el-table-column>
                   <el-table-column label="天数" min-width="76"><template slot-scope="scope"><el-input v-model="scope.row.days" /></template></el-table-column>
                   <el-table-column label="实付占比%" min-width="90"><template slot-scope="scope"><el-input v-model="scope.row.amountPercent" /></template></el-table-column>
-                  <el-table-column label="达标节数" min-width="85"><template slot-scope="scope"><el-input v-model="scope.row.standardLessonCount" /></template></el-table-column>
-                  <el-table-column label="达标提成%" min-width="90"><template slot-scope="scope"><el-input v-model="scope.row.commissionRate" /></template></el-table-column>
-                  <el-table-column label="未达标元/节" min-width="100"><template slot-scope="scope"><el-input v-model="scope.row.belowStandardLessonFee" /></template></el-table-column>
                   <el-table-column width="55"><template slot-scope="scope"><el-button type="text" @click="form.settlementCycles.splice(scope.$index, 1)">删除</el-button></template></el-table-column>
                 </el-table>
                 <el-button size="mini" plain type="primary" style="margin-top:10px" @click="addSettlementCycle">增加周期</el-button>
-                <div class="tip">各期天数合计须等于商品有效期，实付占比合计为 100%。结算周期从合同生效日起计算；分期付款日期另行配置。保存商品不改写已购买订单的结算快照。</div>
+                <div class="tip">各期天数合计须等于商品有效期，实付占比合计为 100%。最后一期承接有效期调整；各期分成按实际授课教练的包月课时规则计算。保存商品不改写已购买订单的结算快照。</div>
               </div>
             </el-col>
             <el-col :span="12">
@@ -273,14 +270,21 @@
                 <el-input v-model="form.bookingCapacity" :disabled="form.serviceType === 1" placeholder="一对一固定为 1" />
               </el-form-item>
             </el-col>
-            <el-col :span="12">
+            <el-col :span="24">
               <el-form-item label="上课频次限制">
                 <div class="lesson-limit-setting">
-                  <span>每</span>
-                  <el-input v-model="form.lessonLimitPeriodDays" placeholder="1" />
-                  <span>天最多上</span>
-                  <el-input v-model="form.dailyLessonLimit" placeholder="1" />
-                  <span>节</span>
+                  <div class="lesson-limit-group">
+                    <span>每</span>
+                    <el-input v-model="form.lessonLimitPeriodDays" placeholder="1" />
+                    <span>天最多上</span>
+                    <el-input v-model="form.dailyLessonLimit" placeholder="1" />
+                    <span>节</span>
+                  </div>
+                  <div class="lesson-limit-group">
+                    <span>每天最多上</span>
+                    <el-input v-model="form.maxLessonsPerDay" placeholder="1" />
+                    <span>节</span>
+                  </div>
                 </div>
                 <span class="tip">从每份权益生效日起按固定周期计算，已取消预约不占额度</span>
               </el-form-item>
@@ -586,6 +590,9 @@ export default {
         dailyLessonLimit: [
           { required: true, message: '请输入周期预约上限', trigger: 'blur' }
         ],
+        maxLessonsPerDay: [
+          { required: true, message: '请输入每日预约上限', trigger: 'blur' }
+        ],
         lessonLimitPeriodDays: [
           { required: true, message: '请输入预约周期天数', trigger: 'blur' }
         ],
@@ -634,20 +641,22 @@ export default {
   },
   methods: {
     onProductTypeChange () {
-      if (Number(this.form.productTypeId) === 3) {
-        this.form.settlementMode = 2
-        this.onSettlementModeChange()
-      }
+      this.form.settlementMode = Number(this.form.productTypeId) === 3 ? 2 : 1
+      this.onSettlementModeChange()
     },
     onSettlementModeChange () {
       if (Number(this.form.settlementMode) === 1) this.form.lessonLimitType = 1
       if (Number(this.form.settlementMode) === 2) this.form.validityLong = 0
     },
     addSettlementCycle () {
-      this.form.settlementCycles.push({ days: 30, amountPercent: '', standardLessonCount: 10, commissionRate: 40, belowStandardLessonFee: 80 })
+      this.form.settlementCycles.push({ days: 30, amountPercent: '' })
     },
     validateSettlement () {
       const f = this.form
+      if (Number(f.settlementMode) !== (Number(f.productTypeId) === 3 ? 2 : 1)) {
+        this.$message.warning('商品类型与结算方式不一致：包月课程须按周期结算，其他课程须按节结算')
+        return false
+      }
       if (Number(f.settlementMode) !== 2) return true
       if (f.validityLong === 1 || !Number.isInteger(Number(f.validityDays)) || Number(f.validityDays) < 1) {
         this.$message.warning('按周期结算须设置明确的有效期天数')
@@ -661,11 +670,9 @@ export default {
       }
       for (let i = 0; i < cycles.length; i++) {
         const item = cycles[i]
-        if (!Number.isInteger(Number(item.days)) || Number(item.days) < 1 || !Number.isInteger(Number(item.standardLessonCount)) || Number(item.standardLessonCount) < 1 ||
-          !/^\d+(\.\d{1,2})?$/.test(String(item.amountPercent)) || Number(item.amountPercent) <= 0 || Number(item.amountPercent) > 100 ||
-          !/^\d+(\.\d{1,2})?$/.test(String(item.commissionRate)) || Number(item.commissionRate) > 100 ||
-          !/^\d+(\.\d{1,2})?$/.test(String(item.belowStandardLessonFee))) {
-          this.$message.warning('第 ' + (i + 1) + ' 期配置无效：天数与达标节数为正整数，比例在 0-100% 内，金额不得为负')
+        if (!Number.isInteger(Number(item.days)) || Number(item.days) < 1 ||
+          !/^\d+(\.\d{1,2})?$/.test(String(item.amountPercent)) || Number(item.amountPercent) <= 0 || Number(item.amountPercent) > 100) {
+          this.$message.warning('第 ' + (i + 1) + ' 期配置无效：天数须为正整数，实付占比须在 0-100% 内')
           return false
         }
       }
@@ -717,6 +724,7 @@ export default {
         bookingCapacity: 1,
         lessonLimitPeriodDays: 1,
         dailyLessonLimit: 1,
+        maxLessonsPerDay: 1,
         latestBookingHours: 2,
         latestFreeCancelHours: 2,
         noShowDeduct: 1,
@@ -1034,7 +1042,7 @@ export default {
       data.settlementMode = Number(f.settlementMode)
       data.lessonLimitType = data.settlementMode === 2 ? Number(f.lessonLimitType) : 1
       if (data.lessonLimitType === 2) data.lessonCount = 0
-      data.settlementCycleConfig = data.settlementMode === 2 && f.customSettlementCycles ? JSON.stringify(f.settlementCycles.map(item => ({ days: Number(item.days), amountPercent: Number(item.amountPercent), standardLessonCount: Number(item.standardLessonCount), commissionRate: Number(item.commissionRate), belowStandardLessonFee: Number(item.belowStandardLessonFee) }))) : null
+      data.settlementCycleConfig = data.settlementMode === 2 && f.customSettlementCycles ? JSON.stringify(f.settlementCycles.map(item => ({ days: Number(item.days), amountPercent: Number(item.amountPercent) }))) : null
       // 有效期
       data.validityDays = f.validityLong === 1 ? -1 : (f.validityDays === '' ? '' : Number(f.validityDays))
       // visible_groups 是 MySQL JSON 字段，空选项也必须提交合法 JSON 数组 []，不能传空串。
@@ -1043,6 +1051,7 @@ export default {
       if (Number(f.serviceType) === 1) data.bookingCapacity = 1
       data.lessonLimitPeriodDays = f.lessonLimitPeriodDays === '' ? '' : Number(f.lessonLimitPeriodDays)
       data.dailyLessonLimit = f.dailyLessonLimit === '' ? '' : Number(f.dailyLessonLimit)
+      data.maxLessonsPerDay = f.maxLessonsPerDay === '' ? '' : Number(f.maxLessonsPerDay)
       data.memberPrice = null
       data.benefitPrices = (f.benefitPrices || []).map(function (item) {
         return {
@@ -1107,6 +1116,11 @@ export default {
         var dailyLessonLimit = Number(f.dailyLessonLimit)
         if (dailyLessonLimit % 1 !== 0 || dailyLessonLimit < 1 || dailyLessonLimit > 99) {
           this.$message.error('周期预约上限必须为 1-99 之间的整数')
+          return
+        }
+        var maxLessonsPerDay = Number(f.maxLessonsPerDay)
+        if (maxLessonsPerDay % 1 !== 0 || maxLessonsPerDay < 1 || maxLessonsPerDay > 99) {
+          this.$message.error('每日预约上限必须为 1-99 之间的整数')
           return
         }
         if (f.installmentEnabled === 1) {
@@ -1409,11 +1423,20 @@ export default {
 }
 .lesson-limit-setting {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  color: #606266;
+}
+.lesson-limit-group {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  color: #606266;
+  max-width: 100%;
   white-space: nowrap;
   .el-input {
+    flex: 0 0 78px;
     width: 78px;
   }
 }

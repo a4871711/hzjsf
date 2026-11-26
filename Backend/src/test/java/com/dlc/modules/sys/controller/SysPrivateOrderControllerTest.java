@@ -43,11 +43,12 @@ public class SysPrivateOrderControllerTest {
         row.put("serviceType", 1);
         row.put("storeName", "城市风景店");
         row.put("marketingType", 0);
-        row.put("payMethod", 1);
+        row.put("payMethod", 4);
         row.put("originalAmount", "3000.00");
         row.put("discountAmount", "100.00");
         row.put("payableAmount", "2900.00");
         row.put("paidAmount", "2900.00");
+        row.put("recordPaidAmount", "1000.00");
         row.put("refundAmount", "0.00");
         row.put("benefitId", 1L);
         row.put("remainingLessons", 9);
@@ -56,16 +57,24 @@ public class SysPrivateOrderControllerTest {
         row.put("orderStatus", 2);
         row.put("createdAt", "2026-08-18 10:00:00");
         row.put("paidAt", "2026-08-18 10:01:00");
+        row.put("recordPurchasedAt", "2026-09-18 10:00:00");
+        row.put("recordPaidAt", "2026-09-18 10:01:00");
         row.put("settledAt", "2026-08-18 10:02:00");
         row.put("refundAt", null);
+        row.put("sourceName", "微信支付");
+        row.put("salesCoachName", "李教练");
+        row.put("remark", "分期第二期");
+        row.put("installmentPeriod", 2);
+        row.put("paymentOrderNo", "PTPAY202609180001");
 
         String[][] values = SysPrivateOrderController.buildExportValues(java.util.Collections.singletonList(row));
 
         assertArrayEquals(new String[] {
                 "PT202608180001", "张三", "13800000000", "私教体验课", "私教商品", "一对一",
-                "城市风景店", "普通", "微信", "3000.00", "100.00", "2900.00", "2900.00", "0.00",
-                "9/10", "2027-08-18 23:59:59", "已结清", "2026-08-18 10:00:00",
-                "2026-08-18 10:01:00", "2026-08-18 10:02:00", ""
+                "城市风景店", "普通", "微信", "3000.00", "100.00", "2900.00", "1000.00", "0.00",
+                "9/10", "2027-08-18 23:59:59", "已结清", "2026-09-18 10:00:00",
+                "2026-09-18 10:01:00", "2026-08-18 10:02:00", "", "微信支付", "李教练",
+                "分期第二期", "第2期", "PTPAY202609180001"
         }, values[0]);
     }
 }

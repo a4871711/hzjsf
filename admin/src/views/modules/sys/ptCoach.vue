@@ -91,7 +91,8 @@ export default {
         { type: 'select', placeholder: '所属门店', prop: 'storeId', width: 180, options: [] },
         { type: 'select', placeholder: '教练类型', prop: 'coachType', width: 140, options: [
           { value: 1, label: '私教' },
-          { value: 2, label: '自由教练' }
+          { value: 2, label: '自由教练' },
+          { value: 3, label: '伴练' }
         ] },
         { type: 'select',
           placeholder: '教练状态',
@@ -150,7 +151,8 @@ export default {
         { type: 'input', label: '手机号', width: 320, prop: 'mobile' },
         { type: 'radio', label: '教练类型', prop: 'coachType', radios: [
           { value: 1, label: '私教' },
-          { value: 2, label: '自由教练' }
+          { value: 2, label: '自由教练' },
+          { value: 3, label: '伴练' }
         ] },
         { type: 'radio',
           label: '性别',
@@ -165,6 +167,8 @@ export default {
         { type: 'select', label: '所属门店', width: 320, prop: 'storeIds', multiple: true, options: [] },
         { type: 'textarea', label: '简介', width: 320, prop: 'intro' },
         { type: 'uploadList', label: '资格证书', width: 400, prop: 'certificateUrls', placeholder: '可上传多张证书图片' },
+        { type: 'input', label: '累计课次基础值', width: 320, prop: 'lessonCountBase', placeholder: '与实际完成课次相加展示' },
+        { type: 'textarea', label: '学员案例', width: 520, prop: 'studentCasesJson', placeholder: 'JSON数组，例如 [{"beforeUrl":"训前图","afterUrl":"训后图","description":"说明"}]' },
         { type: 'input', label: '排序权重', width: 320, prop: 'sortNo', placeholder: '越大越靠前' },
         { type: 'radio',
           label: '教练状态',
@@ -232,6 +236,8 @@ export default {
         storeIds: [],
         intro: '',
         certificateUrls: '[]',
+        lessonCountBase: 0,
+        studentCasesJson: '[]',
         sortNo: 0,
         status: 1,
         disableReason: ''
@@ -242,7 +248,7 @@ export default {
       return s === 1 ? '正常' : s === 2 ? '停用' : s === 3 ? '离职' : '-'
     },
     coachTypeText (type) {
-      return Number(type) === 2 ? '自由教练' : Number(type) === 1 ? '私教' : '-'
+      return Number(type) === 3 ? '伴练' : Number(type) === 2 ? '自由教练' : Number(type) === 1 ? '私教' : '-'
     },
     statusTheme (s) {
       return s === 1 ? 'success' : s === 2 ? 'info' : 'danger'

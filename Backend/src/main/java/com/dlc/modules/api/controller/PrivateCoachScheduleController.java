@@ -24,6 +24,12 @@ public class PrivateCoachScheduleController extends BaseController {
         return R.reOk(privateCoachScheduleService.list(getUserId(request)));
     }
 
+    /** 仅允许登录教练为本人所属门店生成会员扫码签课的动态码。 */
+    @RequestMapping("/signCode")
+    public R signCode(Long storeId, HttpServletRequest request) {
+        return R.reOk(privateCoachScheduleService.issueSignCode(getUserId(request), storeId));
+    }
+
     /** 新增一个星期、一个门店下的排班段。 */
     @RequestMapping("/save")
     public R save(Long storeId, Integer weekday, String startTime, String endTime,

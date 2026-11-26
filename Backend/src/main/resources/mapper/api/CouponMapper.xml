@@ -189,7 +189,7 @@
 
     <!--LXK优惠卷列表ByUserId-->
     <select id="selectByUserId" resultType="map">
-        select couponId, userId, goodsId, couponStatus,  concat(couponPrice,'') as couponPrice, createdDate,
+        select couponId, userId, goodsId, CASE WHEN couponStatus=3 THEN 0 ELSE couponStatus END AS couponStatus,  concat(couponPrice,'') as couponPrice, createdDate,
         date_format(validityTime, '%Y-%m-%d') as validityTime, limitPrice, couponType, couponNew, storeAddrIds, couponTitle,fitCardIds
         from coupon
         <where>
@@ -197,7 +197,7 @@
               AND userId = #{userId}
             </if>
             <if test="couponStatus!=null">
-                AND couponStatus = #{couponStatus}
+                AND (couponStatus = #{couponStatus} OR (#{couponStatus}=0 AND couponStatus=3))
             </if>
             <if test="storeAddrId!=null and storeAddrId != ''">
                 AND (storeAddrIds is null or storeAddrIds = '' or find_in_set(#{storeAddrId}, storeAddrIds))
@@ -229,7 +229,7 @@
     <!--查询我的全部优惠券列表-->
     <select id="queryCouponByUserId" parameterType="java.util.Map" resultType="java.util.Map">
         select
-         couponStatus,
+         CASE WHEN couponStatus=3 THEN 0 ELSE couponStatus END AS couponStatus,
          date_format(validityTime, '%Y-%m-%d') as validityTime,
          concat(couponPrice,'') as couponPrice, limitPrice, couponType, couponNew, storeAddrIds, couponTitle,fitCardIds
         from coupon
@@ -268,11 +268,11 @@
           )
     </select>
 
-    <!--查询所有的优惠券-->
+    <!-- 只扫描未关联待支付订单的券；关联券由支付核销或关单释放后再处理过期。 -->
     <select id="selectAllCoupons" resultType="com.dlc.modules.api.entity.Coupon">
         SELECT couponId, userId, goodsId, couponStatus, validityTime, couponPrice, createdDate, limitPrice, 
         couponType, couponNew, storeAddrIds, couponTitle,fitCardIds
         FROM coupon
-        WHERE couponStatus = 0
+        WHERE couponStatus = 0 AND reserved_order_no IS NULL
     </select>
 </mapper>

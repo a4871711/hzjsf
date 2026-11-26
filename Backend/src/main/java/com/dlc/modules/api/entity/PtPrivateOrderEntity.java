@@ -43,6 +43,8 @@ public class PtPrivateOrderEntity implements Serializable {
     private Integer durationMinutes;
     /** 有效期天数快照;-1 长期 */
     private Integer validityDays;
+    private Integer settlementAdjustDays;
+    private Long settlementPauseSeconds;
     /** 下单时命中的 VIP 权益卡；普通价/活动价订单为空。 */
     private Long benefitVipCardId;
     /** 下单时命中的权益价；普通价/活动价订单为空。 */
@@ -148,6 +150,10 @@ public class PtPrivateOrderEntity implements Serializable {
 
     public Integer getValidityDays() { return validityDays; }
     public void setValidityDays(Integer validityDays) { this.validityDays = validityDays; }
+    public Integer getSettlementAdjustDays() { return settlementAdjustDays; }
+    public void setSettlementAdjustDays(Integer settlementAdjustDays) { this.settlementAdjustDays = settlementAdjustDays; }
+    public Long getSettlementPauseSeconds() { return settlementPauseSeconds; }
+    public void setSettlementPauseSeconds(Long settlementPauseSeconds) { this.settlementPauseSeconds = settlementPauseSeconds; }
 
     public Long getBenefitVipCardId() { return benefitVipCardId; }
     public void setBenefitVipCardId(Long benefitVipCardId) { this.benefitVipCardId = benefitVipCardId; }

@@ -44,7 +44,7 @@
 						<!-- <view class="item-title">{{item.autoPay != 0 ?'连续包':''}}{{item.ctName}}</view> -->
 						<view class="item-title">{{item.cardName||'--'}}</view>
 						<view class="price">
-							<text class="text">¥</text>{{item.isNewUser==1?(item.newUserPrice || item.cardPrice):item.cardPrice }}
+							<text class="text">¥</text>{{cardSalePrice(item) }}<text v-if="item.studentPriceApplied" style="font-size: 22rpx; margin-left: 8rpx;">学生价</text>
 						</view>
 
 						<view class="btn flex_1" v-if="item.cardType != 10">{{item.validity}}天</view>
@@ -94,8 +94,9 @@
 		</view>
 		<view style="height: 300rpx;"></view>
 		<!-- 立即购买弹窗 -->
-		<package-details :show="show" @handleClose="handleClose" :couponId="couponId"
+		<package-details @couponReleased="clearSelectedCoupon" :show="show" @handleClose="handleClose" :couponId="couponId"
 			:memberCouponId="memberCouponId" :price="noCouponPrice"
+			:pendingOrderNo="couponInfo && couponInfo.pendingOrderNo"
 			:storeAddrId="myStore.storeAddrId" :fitCardId="fitCardId"></package-details>
 
 		<!-- 切换门店 -->
@@ -119,6 +120,8 @@
 	import {
 		getOpenDoorQR,
 		createOrder,
+		cancelUnpaidCardOrder,
+		getPendingCardCouponOrders,
 		Wxpay
 	} from '@/api/my.js'
 	export default {
@@ -201,6 +204,9 @@
 			this.getUserVipInfo();
 		},
 		methods: {
+            cardSalePrice(item) {
+                return item.salePrice != null ? item.salePrice : (item.isNewUser == 1 ? (item.newUserPrice || item.cardPrice) : item.cardPrice);
+            },
 			// 跳转优惠券
 			jumpPageCoupons() {
 				console.log(this.myStore, 'llllllll')
@@ -262,12 +268,21 @@
 					// this.couponPrice = parseInt(this.couponInfo.couponPrice.replace(/0*$/, ''), 10);
 					this.couponPrice = Number(this.couponInfo.couponPrice);
 					console.log(this.couponInfo, 'this.couponInfo')
-					this.price = (this.price - this.couponPrice <= 0) ? 0 : this.price - this.couponPrice;
+					this.price = this.couponInfo.pendingOrderNo
+						? Number(this.couponInfo.pendingPaySum)
+						: Math.max(0, Number(this.noCouponPrice) - this.couponPrice);
 					console.log(this.price, 'this.price')
 				} else {
 					this.couponId = '';
 					this.memberCouponId = '';
+					this.couponPrice = null;
+					this.price = Number(this.noCouponPrice);
 				}
+			},
+			clearSelectedCoupon() {
+				uni.setStorageSync('coupon_info', null);
+				this.couponInfo = null;
+				this.checkCoupon();
 			},
 			// 立即购买
 			hanleBuy() {
@@ -298,10 +313,20 @@
 							memberCouponId: this.memberCouponId,
 							storeAddressId: this.myStore.storeAddrId
 						};
-						createOrder(data).then((res) => {
+						const pendingNo = this.couponInfo && this.couponInfo.pendingOrderNo;
+						const orderRequest = pendingNo
+							? getPendingCardCouponOrders({ fitCardId: this.fitCardId, storeAddrId: this.myStore.storeAddrId })
+								.then((result) => {
+									const pending = (result.data || []).find((item) => item.pendingOrderNo === pendingNo);
+									if (!pending) throw new Error('待支付订单已失效，请重新选择优惠券');
+									return { code: 1, data: { orderNo: pending.pendingOrderNo, paySum: pending.pendingPaySum } };
+								})
+							: createOrder(data);
+						orderRequest.then((res) => {
 							if (res.code == 1) {
+								const orderNo = res.data.orderNo;
 								Wxpay({
-									orderNo: res.data.orderNo,
+									orderNo: orderNo,
 									// paySum:0.01,
 									paySum: res.data.paySum
 								}).then((r) => {
@@ -324,13 +349,25 @@
 												}, 1000)
 											},
 											fail: err => {
-												console.log('微信支付失败')
+												if (err && err.errMsg && err.errMsg.indexOf('cancel') !== -1) {
+													cancelUnpaidCardOrder({ orderNo }).then(() => {
+														this.clearSelectedCoupon();
+														this.config.Toast('支付已取消，优惠券已退回');
+													}).catch(() => this.config.Toast('支付已取消，优惠券保留在待支付订单，可继续支付'));
+												} else {
+													this.config.Toast('支付结果未确认，请查看订单');
+												}
 											}
 										})
 									} else {
-										that.config.Toast(r.msg)
+										cancelUnpaidCardOrder({ orderNo }).then(() => {
+											that.clearSelectedCoupon();
+												that.config.Toast('微信预支付失败，优惠券已退回');
+										}).catch(() => that.config.Toast('订单仍待支付，优惠券保留在原订单'));
 									}
 
+								}).catch(() => {
+									that.config.Toast('微信预支付结果未确认，请查看订单');
 								})
 							}
 						}).catch((e) => {
@@ -347,14 +384,15 @@
 			// 切换选择套餐
 			handleSelect(item, index) {
 				console.log(item.newUserPrice, item.cardPrice, '11')
+				uni.setStorageSync('coupon_info', null);
 				this.couponId = '';
 				this.memberCouponId = '';
 				this.couponInfo = null;
 				this.couponPrice = null;
-				this.noCouponPrice = item.isNewUser == 1 ? (item.newUserPrice || item.cardPrice) : item.cardPrice;
+				this.noCouponPrice = this.cardSalePrice(item);
 				this.fitCardRow = item;
 				this.package = index;
-				this.price = item.isNewUser == 1 ? (item.newUserPrice || item.cardPrice) : item.cardPrice;
+				this.price = this.cardSalePrice(item);
 				this.fitCardId = item.fitCardId;
 				this.cardType = item.cardType; //当前卡片类型
 				//这是防止选优惠券后重置进来的选择
@@ -432,24 +470,27 @@
 					this.fitCardRow = this.cardList.find((item) => {
 						return item.fitCardId == this.fitCardId;
 					}) || row;
-					this.noCouponPrice = this.fitCardRow.isNewUser == 1 ? (this.fitCardRow.newUserPrice || this
-						.fitCardRow.cardPrice) : this.fitCardRow.cardPrice
-					this.price = this.fitCardRow.isNewUser == 1 ? (this.fitCardRow.newUserPrice || this
-						.fitCardRow.cardPrice) : this.fitCardRow.cardPrice;
+					this.noCouponPrice = this.cardSalePrice(this.fitCardRow)
+					this.price = this.cardSalePrice(this.fitCardRow);
 					console.log(this.fitCardRow, 'this.fitCardRow')
 				} else {
 
 					// 页面初始化价格
-					this.price = row.isNewUser == 1 ? (row.newUserPrice || row.cardPrice) : row.cardPrice;
+					this.price = this.cardSalePrice(row);
 					this.fitCardId = row.fitCardId;
-					this.noCouponPrice = row.isNewUser == 1 ? (row.newUserPrice || row.cardPrice) : row
-						.cardPrice
+					this.noCouponPrice = this.cardSalePrice(row)
 					this.fitCardRow = row
 
 				}
 
-				// 查询优惠券
-				this.checkCoupon();
+				// 返回页面时套餐或门店已变，不能沿用上一订单占用的券和金额。
+				if (this.couponInfo && (String(this.couponInfo.fitCardId) !== String(this.fitCardId)
+					|| (this.couponInfo.pendingOrderNo
+						&& String(this.couponInfo.storeAddrId) !== String(this.myStore.storeAddrId)))) {
+					this.clearSelectedCoupon();
+				} else {
+					this.checkCoupon();
+				}
 			},
 			// 跳门店
 			switchTab() {

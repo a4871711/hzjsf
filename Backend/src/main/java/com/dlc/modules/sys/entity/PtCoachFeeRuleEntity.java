@@ -15,8 +15,8 @@ public class PtCoachFeeRuleEntity implements Serializable {
 
     private Long id;
     private Long coachId;
-    /** 私教商品ID，0=不限 */
-    private Long productId;
+    /** 商品类型ID，0=不限 */
+    private Long productTypeId;
     /** 适用门店ID，0=全部门店 */
     private Long storeId;
     private String ruleName;
@@ -41,32 +41,32 @@ public class PtCoachFeeRuleEntity implements Serializable {
 
     /** 非持久字段：整组编辑、启停、删除时对应的数据库明细ID */
     private List<Long> ids;
-    /** 非持久字段：保存时按教练×门店×课程笛卡尔展开 */
+    /** 非持久字段：保存时按教练×门店×商品类型笛卡尔展开 */
     private List<Long> coachIds;
-    /** 非持久字段：保存时按教练×门店×课程笛卡尔展开 */
+    /** 非持久字段：保存时按教练×门店×商品类型笛卡尔展开 */
     private List<Long> storeIds;
-    /** 非持久字段：保存时按教练×门店×课程笛卡尔展开 */
-    private List<Long> productIds;
+    /** 非持久字段：保存时按教练×门店×商品类型笛卡尔展开 */
+    private List<Long> productTypeIds;
     /** 非持久字段：合并列表中的数据库明细ID，逗号分隔 */
     private String idCsv;
     /** 非持久字段：合并列表中的教练ID，逗号分隔 */
     private String coachIdCsv;
     /** 非持久字段：合并列表中的门店ID，逗号分隔 */
     private String storeIdCsv;
-    /** 非持久字段：合并列表中的课程ID，逗号分隔 */
-    private String productIdCsv;
+    /** 非持久字段：合并列表中的商品类型ID，逗号分隔 */
+    private String productTypeIdCsv;
     /** 非持久字段：合并列表展示用教练名 */
     private String coachNameCsv;
     /** 非持久字段：合并列表展示用门店名 */
     private String storeNameCsv;
-    /** 非持久字段：合并列表展示用课程名 */
-    private String productNameCsv;
+    /** 非持久字段：合并列表展示用商品类型名 */
+    private String productTypeNameCsv;
     /** 非持久字段：列表展示用教练名 */
     private String coachName;
     /** 非持久字段：列表展示用门店名 */
     private String storeName;
-    /** 非持久字段：列表展示用课程名 */
-    private String productName;
+    /** 非持久字段：列表展示用商品类型名 */
+    private String productTypeName;
     /** 非持久字段：同一作用域内已启用的另一种提成方式数量 */
     private Integer conflictCount;
 
@@ -76,8 +76,8 @@ public class PtCoachFeeRuleEntity implements Serializable {
     public Long getCoachId() { return coachId; }
     public void setCoachId(Long coachId) { this.coachId = coachId; }
 
-    public Long getProductId() { return productId; }
-    public void setProductId(Long productId) { this.productId = productId; }
+    public Long getProductTypeId() { return productTypeId; }
+    public void setProductTypeId(Long productTypeId) { this.productTypeId = productTypeId; }
 
     public Long getStoreId() { return storeId; }
     public void setStoreId(Long storeId) { this.storeId = storeId; }
@@ -127,8 +127,8 @@ public class PtCoachFeeRuleEntity implements Serializable {
     public List<Long> getStoreIds() { return storeIds; }
     public void setStoreIds(List<Long> storeIds) { this.storeIds = storeIds; }
 
-    public List<Long> getProductIds() { return productIds; }
-    public void setProductIds(List<Long> productIds) { this.productIds = productIds; }
+    public List<Long> getProductTypeIds() { return productTypeIds; }
+    public void setProductTypeIds(List<Long> productTypeIds) { this.productTypeIds = productTypeIds; }
 
     public String getIdCsv() { return idCsv; }
     public void setIdCsv(String idCsv) { this.idCsv = idCsv; }
@@ -139,8 +139,8 @@ public class PtCoachFeeRuleEntity implements Serializable {
     public String getStoreIdCsv() { return storeIdCsv; }
     public void setStoreIdCsv(String storeIdCsv) { this.storeIdCsv = storeIdCsv; }
 
-    public String getProductIdCsv() { return productIdCsv; }
-    public void setProductIdCsv(String productIdCsv) { this.productIdCsv = productIdCsv; }
+    public String getProductTypeIdCsv() { return productTypeIdCsv; }
+    public void setProductTypeIdCsv(String productTypeIdCsv) { this.productTypeIdCsv = productTypeIdCsv; }
 
     public String getCoachNameCsv() { return coachNameCsv; }
     public void setCoachNameCsv(String coachNameCsv) { this.coachNameCsv = coachNameCsv; }
@@ -148,8 +148,8 @@ public class PtCoachFeeRuleEntity implements Serializable {
     public String getStoreNameCsv() { return storeNameCsv; }
     public void setStoreNameCsv(String storeNameCsv) { this.storeNameCsv = storeNameCsv; }
 
-    public String getProductNameCsv() { return productNameCsv; }
-    public void setProductNameCsv(String productNameCsv) { this.productNameCsv = productNameCsv; }
+    public String getProductTypeNameCsv() { return productTypeNameCsv; }
+    public void setProductTypeNameCsv(String productTypeNameCsv) { this.productTypeNameCsv = productTypeNameCsv; }
 
     public String getCoachName() { return coachName; }
     public void setCoachName(String coachName) { this.coachName = coachName; }
@@ -157,8 +157,8 @@ public class PtCoachFeeRuleEntity implements Serializable {
     public String getStoreName() { return storeName; }
     public void setStoreName(String storeName) { this.storeName = storeName; }
 
-    public String getProductName() { return productName; }
-    public void setProductName(String productName) { this.productName = productName; }
+    public String getProductTypeName() { return productTypeName; }
+    public void setProductTypeName(String productTypeName) { this.productTypeName = productTypeName; }
 
     public Integer getConflictCount() { return conflictCount; }
     public void setConflictCount(Integer conflictCount) { this.conflictCount = conflictCount; }

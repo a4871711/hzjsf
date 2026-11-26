@@ -17,6 +17,7 @@
 				<text v-if="Number(product.lessonLimitType) === 2">不限总课次 · </text><text v-else-if="isLessonCountVisible">{{ product.lessonCount || 0 }} 课时 · </text>{{ validityText(product.validityDays) }}有效
 			</view>
 			<view class="discount" v-if="Number(quote.discountAmount) > 0">已优惠 ¥{{ priceText(quote.discountAmount) }}</view>
+			<view class="benefit-offer" v-if="showBenefitOffer">持有对应权益卡可享权益价 ¥{{ priceText(product.benefitPrice) }}</view>
 		</view>
 
 		<view class="course-summary">
@@ -135,6 +136,11 @@
 					return this.quote.payableAmount;
 				}
 				return this.product.salePrice || 0;
+			},
+			showBenefitOffer() {
+				const price = this.product.benefitPrice;
+				return price !== null && price !== undefined && String(price).trim() !== '' &&
+					!isNaN(Number(price)) && Number(this.currentPrice) > Number(price);
 			},
 			isUpcoming() {
 				if (!this.product.listingAt) return false;
@@ -270,6 +276,7 @@
 	.price-meta { position: absolute; right: 28rpx; top: 42rpx; color: #72747C; font-size: 23rpx; }
 	.origin { margin-left: 16rpx; color: #A3A5AD; font-size: 22rpx; text-decoration: line-through; }
 	.discount { margin-top: 8rpx; color: #FF571A; font-size: 22rpx; }
+	.benefit-offer { margin-top: 8rpx; color: #E15B00; font-size: 22rpx; }
 	.course-summary { padding: 36rpx 30rpx 12rpx; }
 	.title { font-size: 38rpx; line-height: 52rpx; color: #202124; font-weight: 900; }
 	.subtitle { margin-top: 12rpx; color: #7E8089; font-size: 25rpx; line-height: 38rpx; }

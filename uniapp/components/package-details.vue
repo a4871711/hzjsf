@@ -49,8 +49,8 @@
 					</view>
 				</view>
 				<view class="custom-box">
-					<button class="custom-btn custom-qx-style" @click="close">取消支付</button>
-					<button class="custom-btn custom-kt-style" @click="handleCeateOrder">开通并购买</button>
+					<button class="custom-btn custom-qx-style"  :disabled="submitting" @click="close">取消支付</button>
+					<button class="custom-btn custom-kt-style" :loading="submitting" :disabled="submitting" @click="handleCeateOrder">开通并购买</button>
 				</view>
 			</view>
 		</u-popup>
@@ -63,13 +63,17 @@
 	} from '@/api/index'
 	import {
 		createOrder,
+		cancelUnpaidCardOrder,
+		getPendingCardCouponOrders,
 		getWxpayData
 	} from '@/api/my.js'
 	export default {
 		name: "package-details",
 		data() {
 			return {
-				detailInfo: {}
+				detailInfo: {},
+				submitting: false,
+				activeOrderNo: ''
 			};
 		},
 		props: {
@@ -96,6 +100,10 @@
 			memberCouponId: {
 				type: [String, Number],
 				default: ''
+			},
+			pendingOrderNo: {
+				type: String,
+				default: ''
 			}
 		},
 		watch: {
@@ -119,52 +127,93 @@
 			open() {
 				console.log('open');
 			},
-			close() {
-				this.$emit('handleClose')
-				console.log('close');
+			async releaseUnpaidOrder() {
+				const orderNo = this.activeOrderNo || this.pendingOrderNo;
+				if (!orderNo) return;
+				await cancelUnpaidCardOrder({ orderNo });
+				this.activeOrderNo = '';
+				this.$emit('couponReleased');
+			},
+			async close() {
+				if (this.submitting) return;
+				this.submitting = true;
+				try {
+					await this.releaseUnpaidOrder();
+					this.$emit('handleClose');
+				} catch (e) {
+					uni.showModal({ title: '取消未完成', content: e.message || '请稍后重试', showCancel: false });
+				} finally {
+					this.submitting = false;
+				}
 			},
 			// 创建购买订单
-			handleCeateOrder() {
-				let data = {
-					paySum: this.price,
-					fitCardId: this.fitCardId,
-					couponId: this.couponId,
-					memberCouponId: this.memberCouponId,
-					storeAddressId: this.storeAddrId
-				}
-				createOrder(data).then((res) => {
-					if (res.code == 1) {
-						this.config.Toast('订单创建成功，准备签约')
-						getWxpayData({
-							orderNo: res.data.orderNo
-						}).then((r) => {
-							r.params.timestamp = r.params.timestamp * 1
-							r.params.request_serial = r.params.request_serial * 1
-							console.log('r.params====', r.params)
-							uni.navigateToMiniProgram({
-								appId: "wxbd687630cd02ce1d",
-								path: 'pages/index/index',
-								extraData: r.params,
-								success(res) {
-									console.log('res===', res);
-									setTimeout(() => {
-										uni.switchTab({
-											url: '/pages/my/my'
-										})
-									}, 1000)
-
-								},
-								fail(e) {
-									console.log('e===', e);
-								}
-							})
-
+			async handleCeateOrder() {
+				if (this.submitting) return;
+				this.submitting = true;
+				try {
+					let orderNo = '';
+					// 签约失败或返回后，券仍由原订单占用；主动查原单，不能依赖选券时的旧快照。
+					if (this.couponId || this.memberCouponId || this.pendingOrderNo) {
+						const result = await getPendingCardCouponOrders({
+							fitCardId: this.fitCardId, storeAddrId: this.storeAddrId
 						});
+						const pending = (result.data || []).find((item) => {
+							if (String(item.fitCardId) !== String(this.fitCardId)
+								|| String(item.storeAddrId) !== String(this.storeAddrId)) return false;
+							if (this.pendingOrderNo && item.pendingOrderNo !== this.pendingOrderNo) return false;
+							return this.memberCouponId
+								? item.couponSource === 'marketing' && String(item.memberCouponId) === String(this.memberCouponId)
+								: item.couponSource === 'legacy' && String(item.couponId) === String(this.couponId);
+						});
+						if (pending) orderNo = pending.pendingOrderNo;
+						if (this.pendingOrderNo && !orderNo) {
+							throw new Error('待支付订单已失效，请重新选择优惠券');
+						}
 					}
-				}).catch((e) => {
-					// -38 须先购买权益卡等业务码:createOrder 封装对 code!=1 一律 reject,必须接住提示
-					this.config.Toast((e && e.message) || '下单失败');
-				});
+					if (!orderNo) {
+						const res = await createOrder({
+							paySum: this.price,
+								fitCardId: this.fitCardId,
+							couponId: this.couponId,
+							memberCouponId: this.memberCouponId,
+							storeAddressId: this.storeAddrId
+						});
+						orderNo = res.data.orderNo;
+					}
+					this.activeOrderNo = orderNo;
+					const r = await getWxpayData({ orderNo });
+					if (!r.params) throw new Error('获取签约信息失败，请重试');
+					r.params.timestamp = Number(r.params.timestamp);
+					r.params.request_serial = Number(r.params.request_serial);
+					await new Promise((resolve, reject) => {
+						uni.navigateToMiniProgram({
+							appId: "wxbd687630cd02ce1d",
+							path: 'pages/index/index',
+							extraData: r.params,
+							success: resolve,
+							fail: () => reject(new Error('未完成签约'))
+						});
+					});
+					this.activeOrderNo = '';
+					this.$emit('handleClose');
+				} catch (e) {
+					let message = (e && e.message) || '请求失败，请重试';
+					if (this.activeOrderNo) {
+						try {
+							await this.releaseUnpaidOrder();
+							message += '。订单已取消，优惠券占用已解除';
+						} catch (cancelError) {
+							message += '。' + (cancelError.message || '取消订单失败，请稍后重试');
+						}
+					}
+					uni.showModal({
+						title: '未完成购买',
+						content: message,
+						showCancel: false
+					});
+				} finally {
+					this.submitting = false;
+				}
 			}
 		}
 	}

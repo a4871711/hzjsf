@@ -3,7 +3,7 @@
     <!-- 顶部标题 + 副标题 -->
     <div class="page-head">
       <div class="page-title">限时秒杀</div>
-      <div class="page-desc">配置限时秒杀（会员卡 / 权益卡）：可一次挑选多个商品，分别设置秒杀价与库存；支持单次生效或按周循环投放，可配预热倒计时、单用户限购、售罄后处理策略。上架后立即在会员端展示，下架则保存为草稿不投放。</div>
+      <div class="page-desc">配置限时秒杀（会员卡 / 权益卡 / 私教课）：可一次挑选多个商品，分别设置秒杀价与库存；支持单次生效或按周循环投放，可配预热倒计时、单用户限购、售罄后处理策略。上架后立即在会员端展示，下架则保存为草稿不投放。</div>
     </div>
 
     <r-search ref="search" :searchData="searchData" :searchForm="searchForm" :searchHandle="searchHandle" />
@@ -57,6 +57,7 @@
           <el-radio-group v-model="form.bizType" @change="onBizTypeChange">
             <el-radio :label="2">会员卡</el-radio>
             <el-radio :label="3">权益卡</el-radio>
+            <el-radio :label="1">私教课</el-radio>
           </el-radio-group>
         </el-form-item>
 
@@ -293,7 +294,8 @@ export default {
         { type: 'input', placeholder: '活动名称', prop: 'activityName', width: 180 },
         { type: 'select', placeholder: '商品类型', prop: 'bizType', width: 150, options: [
           { value: 2, label: '会员卡' },
-          { value: 3, label: '权益卡' }
+          { value: 3, label: '权益卡' },
+          { value: 1, label: '私教课' }
         ] },
         { type: 'select', placeholder: '状态', prop: 'status', width: 130, options: [
           { value: 1, label: '上架' },
@@ -397,7 +399,7 @@ export default {
     },
     // 商品类型：1私教商品 / 2会员卡 / 3权益卡
     bizTypeText(v) {
-      var map = { 1: '私教商品', 2: '会员卡', 3: '权益卡' };
+      var map = { 1: '私教课', 2: '会员卡', 3: '权益卡' };
       return map[v] || (v == null || v === '' ? '-' : v);
     },
     deliveryText(v) {
@@ -460,11 +462,16 @@ export default {
       this.selection = rows || [];
     },
     // ===== 商品数据源（按类型加载，复用现有 sys 列表接口）=====
-    // bizType: 2会员卡 / 3权益卡
+    // bizType: 1私教课 / 2会员卡 / 3权益卡
     async loadProducts(bizType) {
+      var requestId = (this.productLoadRequestId || 0) + 1;
+      this.productLoadRequestId = requestId;
       var req, mapper;
-      // 只取已上架商品(status=1)：下架的会员卡/权益卡不可配秒杀，与后端 queryProductBrief 校验口径一致
-      if (Number(bizType) === 3) {
+      // 只取已上架商品(status=1)：下架商品不可配秒杀，与后端 queryProductBrief 校验口径一致
+      if (Number(bizType) === 1) {
+        req = this.apis.ptProduct_list({ page: 1, limit: 999, listingStatus: 1 });
+        mapper = function (item) { return { id: item.id, name: item.productName, price: item.salePrice }; };
+      } else if (Number(bizType) === 3) {
         req = this.apis.vipCard_list({ page: 1, limit: 999, status: 1 });
         mapper = function (item) {
           return { id: item.vipCardId, name: item.cardName, price: (item.currentPrice === 0 || item.currentPrice) ? item.currentPrice : item.price };
@@ -474,6 +481,8 @@ export default {
         mapper = function (item) { return { id: item.fitCardId, name: item.cardName, price: item.cardPrice }; };
       }
       var res = await req;
+      // 快速切换类型时，忽略旧请求，避免把其他类型的商品带入当前活动。
+      if (this.productLoadRequestId !== requestId) return;
       var list = (res.pages && res.pages.list) || (res.page && res.page.list) || [];
       var priceMap = {};
       var nameMap = {};
@@ -490,6 +499,7 @@ export default {
     // 切换商品类型：清空已选商品并重载可选商品
     async onBizTypeChange(val) {
       this.form.products = [];
+      this.productOptions = [];
       await this.loadProducts(val);
     },
     // ===== 选择商品弹窗 =====

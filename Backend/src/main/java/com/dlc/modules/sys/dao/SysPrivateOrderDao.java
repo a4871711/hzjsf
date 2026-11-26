@@ -110,6 +110,8 @@ public interface SysPrivateOrderDao {
 
     int deleteInstallmentPlan(@Param("orderId") Long orderId);
 
+    int deleteBenefitServiceCoaches(@Param("orderId") Long orderId);
+
     int deletePrivateBenefit(@Param("orderId") Long orderId);
 
     int decreaseProductSoldCount(@Param("productId") Long productId);

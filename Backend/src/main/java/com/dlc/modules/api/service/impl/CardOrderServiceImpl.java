@@ -9,6 +9,10 @@ import com.dlc.common.utils.Query;
 import com.dlc.modules.api.dao.*;
 import com.dlc.modules.api.entity.*;
 import com.dlc.modules.api.service.CardOrderService;
+import com.dlc.modules.api.dao.FriendInviteDao;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import com.dlc.modules.api.service.StoreAddressService;
 import com.dlc.modules.api.service.VipBenefitService;
 import com.dlc.modules.api.vo.UserInfoVo;
@@ -38,6 +42,10 @@ import java.util.Map;
 @Service
 @Transactional
 public class CardOrderServiceImpl implements CardOrderService {
+    @Autowired
+    private FriendInviteDao friendInviteDao;
+    private static final DateTimeFormatter INVITE_EXPIRY_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+
     static final int AUTO_PAY_SETTLEMENT_REJECTED = 0;
     static final int AUTO_PAY_SETTLEMENT_APPLIED = 1;
     static final int AUTO_PAY_SETTLEMENT_IDEMPOTENT = 2;
@@ -47,6 +55,8 @@ public class CardOrderServiceImpl implements CardOrderService {
 
     @Autowired
     private CardOrderMapper cardOrderMapper;
+    @Autowired
+    private com.dlc.modules.api.service.CardOrderCancelService cardOrderCancelService;
     @Autowired
     private UserInfoMapper userInfoMapper;
     @Autowired
@@ -100,6 +110,8 @@ public class CardOrderServiceImpl implements CardOrderService {
      */
     @Override
     public Map<String,Object> createFitCardOrder(UserInfoVo user, Map<String, Object> params, int flag) {
+        // 与邀请延期按参与记录串行，避免读到延期前的日期后再覆盖奖励。
+        friendInviteDao.lockMemberActivities(user.getUserId());
         log.info("创建订单params："+ params +"========================");
         Long fitCardId = Long.valueOf(String.valueOf(params.get("fitCardId")));
         // 权益类型会员卡(cardNature=1)须持有明确绑定当前会员卡的有效权益才能购买/续费。校验放在本方法(手动下单与
@@ -161,6 +173,9 @@ public class CardOrderServiceImpl implements CardOrderService {
         //总价
         BigDecimal paySum = new BigDecimal(String.valueOf(params.get("paySum")));
         cardOrder.setPaySum(paySum);
+        if (params.get("studentBasePrice") != null) {
+            cardOrder.setStudentBasePrice(new BigDecimal(String.valueOf(params.get("studentBasePrice"))));
+        }
         cardOrder.setBuyCount(Integer.parseInt(String.valueOf(params.get("buyCount"))));
         if (purchaseBenefit != null) {
             // validityDate 是本次下单完成后的会员卡到期日；validity 是单张月卡天数；buyCount 是本次购买张数。
@@ -253,6 +268,24 @@ public class CardOrderServiceImpl implements CardOrderService {
                 && StringUtils.isNotBlank(String.valueOf(params.get("flashSaleActivityId")))) {
             cardOrder.setFlashSaleActivityId(Long.valueOf(String.valueOf(params.get("flashSaleActivityId"))));
         }
+        if (cardOrder.getDeviceId() != null && cardOrder.getOldValidityDate() != null
+                && cardOrder.getValidityDate() != null && cardOrder.getType() != null && cardOrder.getType() <= 3
+                && friendInviteDao.hasDayRewards(user.getUserId()) > 0) {
+            Map<String,Object> current = friendInviteDao.lockDevice(cardOrder.getDeviceId(), user.getUserId());
+            if (current != null) {
+                LocalDateTime expiry = LocalDateTime.parse(String.valueOf(current.get("expiry")),
+                        INVITE_EXPIRY_FORMAT);
+                Date currentExpiry = Date.from(expiry.atZone(ZoneId.systemDefault()).toInstant());
+                long added = currentExpiry.getTime() - cardOrder.getOldValidityDate().getTime();
+                if (added > 0) {
+                    cardOrder.setValidityDate(Date.from(cardOrder.getValidityDate().toInstant().plusMillis(added)));
+                    cardOrder.setOldValidityDate(currentExpiry);
+                }
+            }
+        }
+        // 同券取消后立刻重试时，微信原单可能尚不能关闭；锁定并复用原单，避免重复占券。
+        Map<String, Object> pendingCouponOrder = cardOrderCancelService.reusePendingCouponOrder(cardOrder);
+        if (pendingCouponOrder != null) return pendingCouponOrder;
         log.info("插入card_order订单信息:" + cardOrder);
         int result = cardOrderMapper.insertSelective(cardOrder);
         log.info("插入card_order订单信息是否成功:" + result);
@@ -424,10 +457,10 @@ public class CardOrderServiceImpl implements CardOrderService {
         //扣除优惠券
         if (cardOrder.getCouponId() != null){
             Coupon coupon = couponMapper.selectByCouponId(cardOrder.getCouponId());
-            if (Integer.valueOf(3).equals(coupon.getCouponStatus())) {
+            if (StringUtils.isNotBlank(coupon.getReservedOrderNo())) {
                 legacyCouponScopeService.use(orderNo);
             } else {
-                // 历史未采用占用机制的会员卡订单保留原核销行为。
+                // 历史未关联订单号的会员卡订单保留原核销行为。
                 coupon.setCouponStatus(1);
                 couponMapper.updateByPrimaryKeySelective(coupon);
             }
@@ -503,6 +536,7 @@ public class CardOrderServiceImpl implements CardOrderService {
                         log.info("第一次买卡，更新用户信息:" +  cardOrder );
                         deviceMapper.insertSelective(device);
                         syncDeviceStoreScope(device.getDeviceId(), device);
+                        deviceMapper.updateStudentBasePrice(device.getDeviceId(), cardOrder.getStudentBasePrice());
 
                         cardOrder.setDeviceId(device.getDeviceId());
 
@@ -541,6 +575,7 @@ public class CardOrderServiceImpl implements CardOrderService {
                         oldDevice.setBuyCount(cardOrder.getBuyCount());
                         deviceMapper.updateByPrimaryKeySelective(oldDevice);
                         syncDeviceStoreScope(myDevice.getDeviceId(), oldDevice);
+                        deviceMapper.updateStudentBasePrice(myDevice.getDeviceId(), cardOrder.getStudentBasePrice());
                         log.info("前买此门店的卡，更新oldDevice:" + isValidity + " => " +  oldDevice );
                     }
 

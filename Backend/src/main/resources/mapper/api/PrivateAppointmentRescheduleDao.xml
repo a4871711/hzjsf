@@ -17,12 +17,12 @@
           AND appointment_status IN (1, 5) AND deleted = 0 AND id != #{appointmentId}
         FOR UPDATE
     </select>
-    <!-- 只改时间与占位，不改商品、订单、权益、课时和确认状态，也不产生第二次冻结。 -->
+    <!-- 只改时间与占位，不改商品、订单、权益、课时和确认状态，也不产生第二次冻结。
+         原时段已过仍可改签，保留状态条件防止已签课/取消后改签；目标时段由 Service 校验。 -->
     <update id="updateTime" parameterType="com.dlc.modules.api.entity.PtPrivateAppointmentEntity">
         UPDATE pt_private_appointment
         SET appointment_date = #{appointmentDate}, start_time = #{startTime}, end_time = #{endTime},
             slot_key = #{slotKey}, updated_by = #{updatedBy}, updated_at = NOW()
         WHERE id = #{id} AND deleted = 0 AND appointment_status IN (1, 5)
-          AND TIMESTAMP(appointment_date, start_time) &gt; NOW()
     </update>
 </mapper>

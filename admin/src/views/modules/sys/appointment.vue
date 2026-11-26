@@ -69,8 +69,8 @@
       <div style="text-align:center;min-height:300px" v-loading="signLoading">
         <vue-qr v-if="signCode" :text="signCode" :size="280" :margin="10" />
         <p v-else>{{ signError || '请选择上课门店' }}</p>
-        <p>请会员在“我的预约”中点击“扫码签课”。</p>
-        <p style="color:#909399">二维码每45秒刷新，请使用当前显示的二维码。</p>
+        <p>请会员在“我的”中点击“扫码签课”。</p>
+        <p style="color:#909399">二维码有效期3秒，页面会自动刷新，请使用当前显示的二维码。</p>
         <el-button @click="refreshSignCode" :disabled="signLoading">刷新上课码</el-button>
       </div>
     </el-dialog>
@@ -81,6 +81,9 @@
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">预约编号</span>{{ detail.appointmentNo || '—' }}</el-col>
           <el-col :span="12"><span class="lab">预约状态</span><span v-html="statusTag(detail.appointmentStatus)"></span></el-col>
+        </el-row>
+        <el-row class="detail-row">
+          <el-col :span="24"><span class="lab">订单编号</span>{{ detail.orderNo || '—' }}</el-col>
         </el-row>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">会员</span>{{ detail.memberName || '—' }}</el-col>
@@ -99,20 +102,48 @@
           <el-col :span="12"><span class="lab">上课时间</span>{{ detail.startTime }}–{{ detail.endTime }}</el-col>
         </el-row>
         <el-row class="detail-row">
-          <el-col :span="12"><span class="lab">消耗课时</span>{{ detail.lessonCount }}</el-col>
-          <el-col :span="12"><span class="lab">预约来源</span>{{ detail.proxyBook == 1 ? '代约' : '自约' }}</el-col>
+          <el-col :span="12"><span class="lab">消耗课时</span>{{ detail.consumedLessonCount }}</el-col>
+          <el-col :span="12"><span class="lab">预约来源</span>{{ sourceText(detail.sourceType) }}</el-col>
         </el-row>
+
+        <div class="detail-section-title">训练计划</div>
+        <div v-if="detail.trainingPlan && detail.trainingPlan.version" class="training-plan">
+          <el-tag type="success" size="small">已备课</el-tag>
+          <div class="plan-heading">课前情况</div>
+          <div v-for="field in trainingPreFields" :key="field.key" class="plan-field">
+            <span>{{ field.label }}</span><span>{{ detail.trainingPlan.content[field.key] || '未填写' }}</span>
+          </div>
+          <div class="plan-heading">训练动作</div>
+          <el-table :data="detail.trainingPlan.content.actions" border size="mini" empty-text="未填写">
+            <el-table-column prop="part" label="训练部位"><template slot-scope="scope"><span class="plan-text">{{ scope.row.part }}</span></template></el-table-column>
+            <el-table-column prop="sets" label="组数"><template slot-scope="scope"><span class="plan-text">{{ scope.row.sets }}</span></template></el-table-column>
+            <el-table-column prop="comment" label="训练评语"><template slot-scope="scope"><span class="plan-text">{{ scope.row.comment }}</span></template></el-table-column>
+          </el-table>
+          <div class="plan-field"><span>训练结果</span><span>{{ detail.trainingPlan.content.result || '未填写' }}</span></div>
+          <div class="plan-field"><span>运动强度</span><span>{{ detail.trainingPlan.content.intensity || '未填写' }}</span></div>
+          <div class="plan-heading">有氧运动</div>
+          <div v-if="!detail.trainingPlan.content.cardio.length">未填写</div>
+          <div v-for="(item, index) in detail.trainingPlan.content.cardio" :key="index" class="plan-cardio">
+            <div v-for="field in trainingCardioFields" :key="field.key" class="plan-field"><span>{{ field.label }}</span><span>{{ item[field.key] || '未填写' }}</span></div>
+          </div>
+          <div class="plan-heading">下次课程目标计划</div>
+          <div class="plan-text">{{ detail.trainingPlan.content.nextPlan || '未填写' }}</div>
+          <div class="plan-field"><span>时间</span><span>{{ detail.trainingPlan.content.nextTime || '未填写' }}</span></div>
+          <div class="plan-updated">最近保存：{{ detail.trainingPlan.updatedAt }}</div>
+        </div>
+        <div v-else>未备课</div>
 
         <div class="detail-section-title">状态时间</div>
         <el-row class="detail-row">
           <el-col :span="24"><span class="lab">取消原因</span>{{ detail.cancelReason || '—' }}</el-col>
         </el-row>
+        <el-row class="detail-row"><el-col :span="24"><span class="lab">取消人</span>{{ detail.cancelActorName || '—' }}</el-col></el-row>
         <el-row class="detail-row">
           <el-col :span="24"><span class="lab">备注</span><span class="remark-content">{{ detail.remark || '—' }}</span></el-col>
         </el-row>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">取消时间</span>{{ detail.cancelAt || '—' }}</el-col>
-          <el-col :span="12"><span class="lab">完成时间</span>{{ detail.finishAt || '—' }}</el-col>
+          <el-col :span="12"><span class="lab">扫码签课时间</span>{{ detail.finishAt || '—' }}</el-col>
         </el-row>
         <el-row class="detail-row">
           <el-col :span="24"><span class="lab">预约时间</span>{{ detail.createdAt || '—' }}</el-col>
@@ -227,6 +258,7 @@
           <el-form-item label="私教商品" required>
             <el-select
               v-model="bookForm.productId"
+              @change="loadBookingStores"
               filterable
               clearable
               :loading="productOptionLoading"
@@ -239,6 +271,13 @@
                 :label="productOptionLabel(item)"
                 :value="item.id">
               </el-option>
+            </el-select>
+          </el-form-item>
+          <el-form-item label="上课门店" required>
+            <el-select v-model="bookForm.storeId" :loading="bookingStoreLoading"
+              :disabled="!bookForm.productId" placeholder="请选择上课门店" style="width:320px">
+              <el-option v-for="item in bookingStoreOptions" :key="item.storeId"
+                :label="item.storeName" :value="item.storeId" />
             </el-select>
           </el-form-item>
           <el-form-item label="预约日期" required>
@@ -291,6 +330,7 @@ export default {
         coachName: '',
         storeId: '',
         appointmentStatus: '',
+        sourceType: '',
         dateRange: []
       },
       searchForm: [
@@ -303,6 +343,12 @@ export default {
           { value: 3, label: '已签课' },
           { value: 2, label: '已取消' },
           { value: 4, label: '爽约' }
+        ] },
+        { type: "select", placeholder: "订单来源", prop: "sourceType", width: 150, options: [
+          { value: 1, label: '会员端' },
+          { value: 2, label: '教练端' },
+          { value: 3, label: '系统端' },
+          { value: 4, label: '后台端' }
         ] },
         { type: "daterange", placeholder: "上课日期", prop: "dateRange", width: 260 },
       ],
@@ -317,6 +363,7 @@ export default {
       tableData: [],
       tableCols: [
         { label: "预约编号", prop: "appointmentNo", width: 180 },
+        { label: "订单编号", prop: "orderNo", width: 180 },
         { label: "会员", prop: "memberName", formatter: e => (e.memberName || '') + ' ' + (e.memberMobile || '') },
         { label: "私教商品", prop: "productName" },
         { label: "关联权益", prop: "benefitNo", width: 170 },
@@ -324,9 +371,11 @@ export default {
         { label: "上课门店", prop: "storeName" },
         { label: "预约日期", prop: "appointmentDate", width: 110 },
         { label: "上课时间", prop: "startTime", width: 120, formatter: e => (e.startTime || '') + '–' + (e.endTime || '') },
-        { label: "消耗课时", prop: "lessonCount", width: 80 },
+        { label: "消耗课时", prop: "consumedLessonCount", width: 80 },
         { label: "预约状态", prop: "appointmentStatus", width: 90, type: "html", html: e => this.statusTag(e.appointmentStatus) },
-        { label: "来源", prop: "proxyBook", width: 80, formatter: e => e.proxyBook == 1 ? '代约' : '自约' },
+        { label: "来源", prop: "sourceType", width: 90, formatter: e => this.sourceText(e.sourceType) },
+        { label: "扫码签课时间", prop: "finishAt", width: 160, formatter: e => e.finishAt || '-' },
+        { label: "取消人", prop: "cancelActorName", width: 160, formatter: e => e.cancelActorName || '-' },
         { label: "预约时间", prop: "createdAt", width: 160, formatter: e => e.createdAt || '—' },
         { label: "备注", prop: "remark", width: 200, overflow: true, formatter: e => e.remark || '—' },
         {
@@ -369,6 +418,17 @@ export default {
         },
       ],
       pagination: { limit: 10, offset: 1, total: 1 },
+      trainingPreFields: [
+        { key: 'physical', label: '课前体能查询' }, { key: 'sleep', label: '睡眠情况' },
+        { key: 'precautions', label: '注意事项' }, { key: 'diet', label: '饮食情况' },
+        { key: 'warmup', label: '热身项目' }, { key: 'pain', label: '肌肉疼痛' },
+        { key: 'stretch', label: '伸展部位' }, { key: 'target', label: '目标肌群' }
+      ],
+      trainingCardioFields: [
+        { key: 'name', label: '有氧运动' }, { key: 'duration', label: '持续时间' },
+        { key: 'distance', label: '距离' }, { key: 'speed', label: '速度/阻力' }, { key: 'calories', label: '卡路里' }
+      ],
+      detailRequestSeq: 0,
       detailVisible: false,
       detail: null,
       cancelVisible: false,
@@ -384,13 +444,16 @@ export default {
       coachOptions: [],
       memberOptions: [],
       productOptions: [],
+      bookingStoreOptions: [],
+      bookingStoreLoading: false,
+      bookingStoreSeq: 0,
       coachOptionLoading: false,
       memberOptionLoading: false,
       productOptionLoading: false,
       coachSearchSeq: 0,
       memberSearchSeq: 0,
       productSearchSeq: 0,
-      bookForm: { coachId: '', memberId: '', productId: '', appointmentDate: '', startTime: '', endTime: '' },
+      bookForm: { coachId: '', memberId: '', productId: '', storeId: '', appointmentDate: '', startTime: '', endTime: '' },
     };
   },
   mounted() {
@@ -404,9 +467,8 @@ export default {
   },
   methods: {
     canReschedule(row) {
-      if (!row || ![1, 5].includes(Number(row.appointmentStatus))) return false;
-      const startsAt = new Date((row.appointmentDate || '').replace(/-/g, '/') + ' ' + (row.startTime || ''));
-      return startsAt.getTime() > Date.now();
+      // 原时段已过但尚未签课仍可改签，目标时间由后端按排班和有效期校验。
+      return !!row && !!row.id && [1, 5].includes(Number(row.appointmentStatus));
     },
     openReschedule(row) {
       if (!this.canReschedule(row) || this.rescheduleLoading) return;
@@ -485,10 +547,13 @@ export default {
         if (seq !== this.signSeq || !this.signVisible) return;
         if (!res || res.code !== 0 || !res.data || !res.data.code) throw new Error((res && res.msg) || '上课码加载失败');
         this.signCode = res.data.code;
-        this.signTimer = setTimeout(() => this.refreshSignCode(), 45000);
+        this.signTimer = setTimeout(() => this.refreshSignCode(), 2500);
       } catch (e) {
         if (seq === this.signSeq) { this.signCode = ''; this.signError = (e && e.message) || '上课码加载失败，请刷新'; }
       } finally { if (seq === this.signSeq) this.signLoading = false; }
+    },
+    sourceText(type) {
+      return Number(type) === 2 ? '教练端' : Number(type) === 3 ? '系统端' : Number(type) === 4 ? '后台端' : '会员端';
     },
     // 预约状态:1已预约蓝 / 3已完成绿 / 2已取消灰 / 4爽约红
     statusTag(status) {
@@ -514,6 +579,7 @@ export default {
           coachName: this.searchData.coachName,
           storeId: this.searchData.storeId,
           appointmentStatus: this.searchData.appointmentStatus,
+          sourceType: this.searchData.sourceType,
           startDate: dr[0] || '',
           endDate: dr[1] || ''
         });
@@ -536,10 +602,15 @@ export default {
       this.searchForm[2].options = opts;
     },
     async openDetail(row) {
+      const seq = ++this.detailRequestSeq;
       this.detail = null;
       this.detailVisible = true;
-      var res = await this.apis.privateAppointment_info({ id: row.id });
-      this.detail = (res && res.entity) || null;
+      try {
+        const res = await this.apis.privateAppointment_info({ id: row.id });
+        if (seq === this.detailRequestSeq) this.detail = (res && res.entity) || null;
+      } catch (e) {
+        if (seq === this.detailRequestSeq) this.$message.error('预约详情加载失败，请重新打开');
+      }
     },
     // 完成核销
     finish(row) {
@@ -610,7 +681,8 @@ export default {
       }
     },
     openBook() {
-      this.bookForm = { coachId: '', memberId: '', productId: '', appointmentDate: '', startTime: '', endTime: '' };
+      this.resetBookingStores();
+      this.bookForm = { coachId: '', memberId: '', productId: '', storeId: '', appointmentDate: '', startTime: '', endTime: '' };
       this.coachOptions = [];
       this.memberOptions = [];
       this.productOptions = [];
@@ -639,7 +711,8 @@ export default {
       return (item.productName || '未命名商品') + '（ID:' + item.id + '）' + duration + remaining;
     },
     onCoachChange() {
-      // 会员候选受教练所属门店约束,换教练后必须重新搜索,避免保留不匹配会员。
+      this.resetBookingStores();
+      // 可约商品和排班随教练变化，重新搜索会员及上课门店。
       this.bookForm.memberId = '';
       this.bookForm.productId = '';
       this.memberOptions = [];
@@ -651,6 +724,7 @@ export default {
       this.loadProductOptions();
     },
     onMemberChange() {
+      this.resetBookingStores();
       // 选中会员后只保留其当前可用权益商品;清空会员则恢复教练可预约商品。
       this.bookForm.productId = '';
       this.productOptions = [];
@@ -729,6 +803,7 @@ export default {
           this.productOptions = options;
           // 单一候选直接带入;多商品时由管理员明确选择。
           this.bookForm.productId = options.length === 1 ? options[0].id : '';
+          this.loadBookingStores();
         }
       } catch (e) {
         if (seq === this.productSearchSeq) {
@@ -741,10 +816,37 @@ export default {
         }
       }
     },
+    resetBookingStores() {
+      this.bookingStoreSeq++;
+      this.bookForm.storeId = '';
+      this.bookingStoreOptions = [];
+      this.bookingStoreLoading = false;
+    },
+    async loadBookingStores() {
+      this.resetBookingStores();
+      var seq = this.bookingStoreSeq;
+      var f = this.bookForm;
+      if (!f.coachId || !f.productId) return;
+      this.bookingStoreLoading = true;
+      try {
+        var res = await this.apis.privateAppointment_bookingStores({
+          coachId: f.coachId, productId: f.productId
+        });
+        if (seq === this.bookingStoreSeq) {
+          var options = (res && res.list) || [];
+          this.bookingStoreOptions = options;
+          this.bookForm.storeId = options.length === 1 ? options[0].storeId : '';
+        }
+      } catch (e) {
+        if (seq === this.bookingStoreSeq) this.$message.error('上课门店加载失败，请重新选择商品');
+      } finally {
+        if (seq === this.bookingStoreSeq) this.bookingStoreLoading = false;
+      }
+    },
     submitBook() {
       var f = this.bookForm;
-      if (!f.coachId || !f.memberId || !f.productId || !f.appointmentDate || !f.startTime || !f.endTime) {
-        this.$message.warning('请完整填写教练/会员/商品/日期/时段');
+      if (!f.coachId || !f.memberId || !f.productId || !f.storeId || !f.appointmentDate || !f.startTime || !f.endTime) {
+        this.$message.warning('请完整填写教练/会员/商品/上课门店/日期/时段');
         return;
       }
       this.bookLoading = true;
@@ -752,6 +854,7 @@ export default {
         coachId: f.coachId,
         memberId: f.memberId,
         productId: f.productId,
+        storeId: f.storeId,
         appointmentDate: f.appointmentDate,
         startTime: f.startTime,
         endTime: f.endTime
@@ -777,6 +880,13 @@ export default {
 .stat-card { text-align: center; }
 .stat-num { font-size: 26px; font-weight: bold; line-height: 1.2; }
 .stat-label { color: #909399; font-size: 13px; margin-top: 6px; }
+.training-plan { font-size:13px; color:#606266; }
+.plan-heading { font-weight:bold; margin:18px 0 10px; }
+.plan-field { display:flex; gap:12px; margin:10px 0; line-height:22px; }
+.plan-field > span:first-child { flex:0 0 94px; color:#909399; }
+.plan-field > span:last-child, .plan-text { white-space:pre-wrap; overflow-wrap:anywhere; min-width:0; }
+.plan-cardio { padding:4px 12px; background:#f6f7f9; margin:10px 0; }
+.plan-updated { color:#909399; margin-top:14px; }
 .detail-wrap { padding: 0 20px 20px; }
 .detail-section-title { font-weight: bold; color: #303133; margin: 18px 0 10px; padding-left: 8px; border-left: 3px solid #409EFF; }
 .detail-row { line-height: 32px; color: #606266; }

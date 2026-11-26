@@ -12,6 +12,8 @@ import java.util.Map;
 public interface SysPrivateOrderService {
     void addSharedAccount(Long orderId, String account, Long operatorId, String storeIds);
 
+    void removeSharedAccount(Long orderId, Long memberId, String storeIds);
+
 
     List<Map<String, Object>> queryList(Map<String, Object> params);
 

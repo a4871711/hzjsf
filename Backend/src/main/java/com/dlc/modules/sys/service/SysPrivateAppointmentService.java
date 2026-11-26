@@ -31,11 +31,14 @@ public interface SysPrivateAppointmentService {
     /** 代预约教练远程搜索候选 */
     List<Map<String, Object>> queryCoachOptions(String keyword, String storeIds);
 
-    /** 代预约会员远程搜索候选;coachId 非空时只查该教练所属门店会员 */
+    /** 代预约会员远程搜索候选，按可用权益和管理员可操作的上课门店筛选 */
     List<Map<String, Object>> queryMemberOptions(String keyword, String storeIds, Long coachId);
 
     /** 代预约商品候选;memberId 非空时只返回会员有可用权益的商品 */
     List<Map<String, Object>> queryProductOptions(Long coachId, Long memberId, String storeIds);
+
+    /** 教练与商品可预约且管理员有权限的上课门店。 */
+    List<Map<String, Object>> queryBookingStores(Long coachId, Long productId, String storeIds);
 
     /** 完成核销:委托第14步 finishAppointment(条件 UPDATE 1→3 幂等 + 账本 finish) */
     void finish(Long appointmentId, Long operatorId);
@@ -47,9 +50,9 @@ public interface SysPrivateAppointmentService {
     void updateRemark(Long appointmentId, String remark, Long operatorId, String storeIds);
 
     /**
-     * 教练代约:委托第14步 coachBook(校验教练只能约自己门店会员,created_by=管理员ID)。
+     * 教练代约:校验所选上课门店的权限，再委托公共预约流程。
      * @return {appointmentId, appointmentNo}
      */
-    Map<String, Object> coachBook(Long coachId, Long memberId, Long productId,
-                                  String appointmentDate, String startTime, String endTime, Long operatorId);
+    Map<String, Object> coachBook(Long coachId, Long memberId, Long productId, Long storeId,
+                                  String appointmentDate, String startTime, String endTime, Long operatorId, String storeIds);
 }

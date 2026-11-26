@@ -3,6 +3,7 @@ package com.dlc.modules.sys.service;
 import com.dlc.common.utils.PageUtils;
 import com.dlc.modules.sys.entity.PtCoachIncomeAdjustmentForm;
 import com.dlc.modules.sys.entity.PtSettlementAdjustmentForm;
+import com.dlc.modules.sys.entity.PtSettlementRepairForm;
 import java.util.List;
 import java.util.Map;
 
@@ -20,4 +21,6 @@ public interface SysPrivateSettlementService {
     void saveIncomeAdjustment(PtCoachIncomeAdjustmentForm form, Long operatorId, String storeIds);
     /** 查询指定账单的实际金额修改记录。 */
     List<Map<String, Object>> adjustmentHistory(Long id, String storeIds);
+    List<Map<String,Object>> repairPreview(Map<String,Object> params,String storeIds);
+    Map<String,Object> repair(PtSettlementRepairForm form,Long operatorId,String storeIds);
 }

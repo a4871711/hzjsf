@@ -23,8 +23,12 @@ public class Coupon implements Serializable {
     private String fitCardIds;
     /** 发券时保存适用体验课快照，空值不扩大旧券使用范围。 */
     private String privateProductIds;
+    /** 旧券占用的订单号，来自现有 reserved_order_no 列。 */
+    private String reservedOrderNo;
     public String getPrivateProductIds() { return privateProductIds; }
     public void setPrivateProductIds(String value) { this.privateProductIds = value; }
+    public String getReservedOrderNo() { return reservedOrderNo; }
+    public void setReservedOrderNo(String value) { this.reservedOrderNo = value; }
 
     private Date createdDate;
 

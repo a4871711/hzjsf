@@ -30,7 +30,7 @@ public class PrivateOrderControllerTest {
         };
         setField(controller, "privateOrderService", serviceProxy(called, selectedCoachId));
 
-        controller.create(1L, 2L, null, 1, 3, null, 0, null, null);
+        controller.create(1L, 2L, null, 1, 3, null, null, null, null, null);
 
         assertTrue("未选择教练时仍应调用下单服务", called[0]);
         assertNull("未选择教练时应将 coachId 保持为 null", selectedCoachId[0]);

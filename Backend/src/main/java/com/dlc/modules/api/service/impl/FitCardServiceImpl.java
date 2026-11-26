@@ -1,5 +1,12 @@
 package com.dlc.modules.api.service.impl;
 
+import com.alibaba.fastjson.JSON;
+import com.dlc.common.exception.RRException;
+import com.dlc.modules.api.entity.Device;
+import com.dlc.modules.api.dao.DeviceMapper;
+import com.dlc.modules.api.service.FitCardPricingService;
+import com.dlc.modules.sys.service.SysIncomePayDetailService;
+import com.dlc.modules.api.service.StudentCertificationService;
 import com.dlc.common.utils.ConfigConstant;
 import com.dlc.common.utils.R;
 import com.dlc.modules.api.dao.CouponMapper;
@@ -9,15 +16,12 @@ import com.dlc.modules.api.entity.Coupon;
 import com.dlc.modules.api.entity.DataMap;
 import com.dlc.modules.api.entity.FitCard;
 import com.dlc.modules.api.service.FitCardService;
-import com.dlc.modules.sys.service.SysIncomePayDetailService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
-import org.apache.commons.lang3.StringUtils;
 
 /**
  * @Auther:YD
@@ -28,11 +32,19 @@ import org.apache.commons.lang3.StringUtils;
 public class FitCardServiceImpl implements FitCardService {
 
     @Autowired
+    private StudentCertificationService studentCertificationService;
+    @Autowired
+    private FitCardPricingService pricingService;
+    @Autowired
+    private DeviceMapper deviceMapper;
+
+    @Autowired
     private FitCardMapper fitCardMapper;
     @Autowired
     private DataMapMapper dataMapMapper;
     @Autowired
     private CouponMapper couponMapper;
+
     @Autowired
     private SysIncomePayDetailService sysIncomePayDetailService;
 
@@ -48,10 +60,12 @@ public class FitCardServiceImpl implements FitCardService {
         if(userId != null && sysIncomePayDetailService.hasValidCardPurchase(userId)) {
             isNewUser = 0;
         }
+        boolean isStudent = studentCertificationService.isStudent(userId);
+        Device device = userId == null ? null : deviceMapper.selectUserValidity(userId);
         if(list != null) {
             for(Map<String, Object> item : list) {
                 item.put("isNewUser", isNewUser);
-                item.put("salePrice", resolveListSalePrice(item, isNewUser == 1));
+                applyQuote(item, isNewUser == 1, isStudent, device);
             }
         }
         return list;
@@ -64,7 +78,17 @@ public class FitCardServiceImpl implements FitCardService {
      */
     @Override
     public Map<String, Object> queryFitCardInfo(Long id) {
+        return queryFitCardInfo(id, null);
+    }
+
+    @Override
+    public Map<String, Object> queryFitCardInfo(Long id, Long userId) {
         Map<String,Object> map = fitCardMapper.queryFitCardInfo(id);
+        if (map == null) throw new RRException("卡套餐不存在");
+        boolean isNewUser = userId == null || !sysIncomePayDetailService.hasValidCardPurchase(userId);
+        map.put("isNewUser", isNewUser ? 1 : 0);
+        applyQuote(map, isNewUser, studentCertificationService.isStudent(userId),
+                userId == null ? null : deviceMapper.selectUserValidity(userId));
         // 查询手环价格
         Map<String,Object> dataMap = dataMapMapper.findBraceletPrice();
         //BigDecimal braceletPrice = BigDecimal.valueOf((Integer) dataMap.get("price"));
@@ -73,27 +97,17 @@ public class FitCardServiceImpl implements FitCardService {
         return map;
     }
 
-    /** 列表展示用应付价：新人 newUserPrice→cardPrice→costPrice；老用户 cardPrice→costPrice */
-    private Object resolveListSalePrice(Map<String, Object> item, boolean isNewUser) {
-        if(isNewUser) {
-            Object price = firstPositiveFromMap(item, "newUserPrice", "cardPrice", "costPrice");
-            if(price != null) {
-                return price;
-            }
+    private void applyQuote(Map<String, Object> item, boolean isNewUser, boolean isStudent,
+                            Device device) {
+        FitCard card = JSON.parseObject(JSON.toJSONString(item), FitCard.class);
+        FitCardPricingService.Quote quote = pricingService.quote(card, isNewUser, isStudent, device);
+        item.put("salePrice", quote.getPrice());
+        item.put("studentPriceApplied", quote.isStudentPriceApplied());
+        item.put("isStudent", isStudent);
+        // 未认证、认证过期或被停用的会员不展示学生专属价格。
+        if (!isStudent) {
+            item.remove("studentPrice");
         }
-        Object price = firstPositiveFromMap(item, "cardPrice", "costPrice");
-        return price != null ? price : item.get("cardPrice");
-    }
-
-    private Object firstPositiveFromMap(Map<String, Object> item, String... keys) {
-        for(String key : keys) {
-            Object val = item.get(key);
-            if(val != null && StringUtils.isNotBlank(String.valueOf(val))
-                    && new BigDecimal(String.valueOf(val)).compareTo(BigDecimal.ZERO) > 0) {
-                return val;
-            }
-        }
-        return null;
     }
 
     @Override

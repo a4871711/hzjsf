@@ -5,7 +5,8 @@ module.exports = {
   devServer: {
     proxy: {
       '/api': {
-        target: 'https://fmapi-test.bgzyedu.com',
+        target: 'http://127.0.0.1:8080',
+        pathRewrite: { '^/api': '/renren-security/api' },
       },
 	  // '/': {
 	  //   target: 'https://fmxp-test.bgzyedu.com',

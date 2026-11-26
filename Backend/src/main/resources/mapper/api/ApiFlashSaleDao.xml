@@ -37,6 +37,12 @@
         FROM mk_flash_sale_activity a
         JOIN mk_flash_sale_product p ON p.activity_id = a.id AND p.deleted = 0
         WHERE a.deleted = 0 AND a.status = 1
+          AND (a.biz_type != 1 OR EXISTS (
+              SELECT 1 FROM pt_product pp WHERE pp.id = p.product_id
+                AND pp.deleted = 0 AND pp.listing_status = 1
+                AND (pp.listing_at IS NULL OR pp.listing_at &lt;= NOW())
+                AND (pp.unlisting_at IS NULL OR pp.unlisting_at &gt; NOW())
+          ))
           AND (
                 (a.delivery_type = 1 AND a.end_time &gt;= NOW() AND a.start_time &lt;= DATE_ADD(NOW(), INTERVAL 1 DAY))
              OR (a.delivery_type = 2 AND a.activity_end_date &gt;= CURDATE() AND a.activity_start_date &lt;= CURDATE())
@@ -44,6 +50,8 @@
         <!-- 门店过滤:口径对齐 queryFitCardList(可用+可见双 find_in_set,空=通店)与权益卡列表(store_addr_ids) -->
         <if test="storeAddrId != null">
           AND (case a.biz_type
+                when 1 then EXISTS (SELECT 1 FROM pt_product_store_rel r
+                                     WHERE r.product_id = p.product_id AND r.store_id = #{storeAddrId})
                 when 2 then (select (IFNULL(storeAddrIds,'') = '' or find_in_set(#{storeAddrId}, storeAddrIds) &gt; 0)
                                 and (IFNULL(showStoreAddrIds,'') = '' or find_in_set(#{storeAddrId}, showStoreAddrIds) &gt; 0)
                              from fit_card where fitCardId = p.product_id)
@@ -65,7 +73,7 @@
     </select>
 
     <select id="selectActivityProduct" resultType="java.util.HashMap">
-        SELECT a.id AS activityId, a.biz_type AS bizType,
+        SELECT a.id AS activityId, a.activity_name AS activityName, a.biz_type AS bizType,
                a.delivery_type AS deliveryType, a.week_days AS weekDays, a.stock_mode AS stockMode,
                a.purchase_limit AS purchaseLimit,
                DATE_FORMAT(a.start_time, '%Y-%m-%d %H:%i:%s') AS startTime,

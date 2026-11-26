@@ -15,7 +15,7 @@ public class DoorAccessTimePolicyTest {
     public void shouldUseInclusiveStartAndExclusiveEnd() {
         assertFalse(DoorAccessTimePolicy.isAvailable(LocalDateTime.of(2026, 8, 20, 13, 29, 59), classStart));
         assertTrue(DoorAccessTimePolicy.isAvailable(LocalDateTime.of(2026, 8, 20, 13, 30, 0), classStart));
-        assertTrue(DoorAccessTimePolicy.isAvailable(LocalDateTime.of(2026, 8, 20, 15, 59, 59), classStart));
-        assertFalse(DoorAccessTimePolicy.isAvailable(LocalDateTime.of(2026, 8, 20, 16, 0, 0), classStart));
+        assertTrue(DoorAccessTimePolicy.isAvailable(LocalDateTime.of(2026, 8, 20, 15, 29, 59), classStart));
+        assertFalse(DoorAccessTimePolicy.isAvailable(LocalDateTime.of(2026, 8, 20, 15, 30, 0), classStart));
     }
 }

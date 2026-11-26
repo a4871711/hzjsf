@@ -15,6 +15,7 @@ public interface PrivateSettlementService {
     void closeForRefund(Long orderId);
     void settleDue(Long benefitId);
     List<Long> dueBenefitIds();
-    void extendPausedCycles(List<Long> benefitIds);
+    void extendPausedCycles(List<Long> benefitIds, String endedAt);
+    void adjustFinalCycle(List<Long> benefitIds, int offsetDays);
     void assertAdjustable(List<Long> benefitIds);
 }

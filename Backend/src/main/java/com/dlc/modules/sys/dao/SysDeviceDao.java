@@ -17,6 +17,10 @@ import java.util.Map;
 @Repository
 public interface SysDeviceDao extends BaseDao<SysDeviceEntity> {
 
+    SysDeviceEntity lockValidityDevice(@Param("deviceId") Long deviceId);
+
+    SysDeviceEntity lockStoreChangeDevice(@Param("deviceId") Long deviceId);
+
 	List<Map<String, Object>> queryDeviceByUserId(Long userId);
 
     int updateUserInfoWrist(Map<String, Object> objectMap);
@@ -50,6 +54,10 @@ public interface SysDeviceDao extends BaseDao<SysDeviceEntity> {
     int updateDeviceValidate(SysDeviceEntity sysDeviceEntity);
 
     int updateDeviceSelective(SysDeviceEntity sysDeviceEntity);
+
+    int syncCardOrderStore(@Param("deviceId") Long deviceId, @Param("storeAddrId") Long storeAddrId);
+
+    int syncCardIncomeStore(@Param("deviceId") Long deviceId, @Param("storeId") Long storeId);
 
     List<SysDeviceEntity> selectOverdueMember();
 

@@ -10,6 +10,11 @@
         <result column="coach_level" property="coachLevel" />
         <result column="intro" property="intro" />
         <result column="sort_no" property="sortNo" />
+        <result column="coach_type" property="coachType" />
+        <result column="total_lesson_count" property="totalLessonCount" />
+        <result column="comment_count" property="commentCount" />
+        <result column="comprehensive_score" property="comprehensiveScore" />
+        <result column="positive_rate" property="positiveRate" />
     </resultMap>
 
     <!-- 展示门店所属私教；使用 EXISTS 避免关联数据重复导致分页重复。 -->
@@ -22,7 +27,13 @@
     </sql>
 
     <select id="queryStoreCoaches" resultMap="storeCoachDisplayMap">
-        select c.id, c.coach_name, c.mobile, c.avatar_url, c.coach_level, c.intro, c.sort_no
+        select c.id, c.coach_name, c.mobile, c.avatar_url, c.coach_level, c.intro, c.sort_no, c.coach_type,
+               c.lesson_count_base + IFNULL((select sum(a.lesson_count) from pt_private_appointment a
+                 where a.coach_id = c.id and a.appointment_status = 3 and a.deleted = 0), 0) as total_lesson_count,
+               (select count(*) from pt_coach_comment cc where cc.coach_id = c.id and cc.deleted = 0) as comment_count,
+               IFNULL((select round(avg(cc.score), 1) from pt_coach_comment cc where cc.coach_id = c.id and cc.deleted = 0), 5.0) as comprehensive_score,
+               IFNULL((select round(sum(case when cc.score &gt;= 4 then 1 else 0 end) * 100.0 / nullif(count(*), 0), 1)
+                 from pt_coach_comment cc where cc.coach_id = c.id and cc.deleted = 0), 100.0) as positive_rate
         from pt_coach c
         <include refid="storeCoachDisplayWhere" />
         order by c.sort_no desc, c.id asc
@@ -45,6 +56,14 @@
                c.coach_level as coachLevel,
                c.intro,
                c.certificate_urls as certificateUrls,
+               c.coach_type as coachType,
+               c.student_cases_json as studentCasesJson,
+               c.lesson_count_base + IFNULL((select sum(a.lesson_count) from pt_private_appointment a
+                 where a.coach_id = c.id and a.appointment_status = 3 and a.deleted = 0), 0) as totalLessonCount,
+               (select count(*) from pt_coach_comment cc where cc.coach_id = c.id and cc.deleted = 0) as commentCount,
+               IFNULL((select round(avg(cc.score), 1) from pt_coach_comment cc where cc.coach_id = c.id and cc.deleted = 0), 5.0) as comprehensiveScore,
+               IFNULL((select round(sum(case when cc.score &gt;= 4 then 1 else 0 end) * 100.0 / nullif(count(*), 0), 1)
+                 from pt_coach_comment cc where cc.coach_id = c.id and cc.deleted = 0), 100.0) as positiveRate,
                (select group_concat(distinct coalesce(sa.storeName, s.storeName)
                                     order by r.store_id separator '、')
                   from pt_coach_store_rel r
@@ -60,6 +79,42 @@
               where current_rel.coach_id = c.id and current_rel.store_id = #{storeId}
           )
         limit 1
+    </select>
+
+    <select id="queryCoachProfileCourses" resultType="java.util.LinkedHashMap">
+        select distinct p.id as productId, p.product_name as productName, t.type_name as productTypeName,
+               case when t.type_name in ('体验服务', '体验课') then 'experience'
+                    when t.type_name in ('伴练服务', '伴练') then 'companion'
+                    else 'private' end as courseKind,
+               p.sale_price as salePrice, p.duration_minutes as durationMinutes
+        from pt_product p
+        left join pt_product_type t on t.id = p.product_type_id
+        inner join pt_product_store_rel psr on psr.product_id = p.id and psr.store_id = #{storeId}
+        where p.deleted = 0 and p.listing_status = 1
+          and (p.unlisting_at is null or p.unlisting_at &gt; now())
+        order by p.sort_no desc, p.id desc
+    </select>
+
+    <select id="queryCoachProfileSchedules" resultType="java.util.LinkedHashMap">
+        select weekday, DATE_FORMAT(start_time, '%H:%i') as startTime,
+               DATE_FORMAT(end_time, '%H:%i') as endTime
+        from pt_coach_schedule
+        where coach_id = #{coachId} and store_id = #{storeId} and is_enabled = 1
+        order by weekday, start_time
+    </select>
+
+    <select id="queryCoachProfileComments" resultType="java.util.LinkedHashMap">
+        select cc.id, cc.score, cc.comment_content as commentContent,
+               cc.member_nickname as memberNickname,
+               DATE_FORMAT(cc.comment_time, '%Y-%m-%d') as commentDate
+        from pt_coach_comment cc
+        where cc.coach_id = #{coachId} and cc.deleted = 0
+        order by cc.comment_time desc, cc.id desc
+        limit #{offset}, #{limit}
+    </select>
+
+    <select id="countCoachProfileComments" resultType="int">
+        select count(*) from pt_coach_comment where coach_id=#{coachId} and deleted=0
     </select>
 
 
@@ -88,7 +143,8 @@
     -->
     <select id="queryBookableCoaches" resultType="com.dlc.modules.api.entity.PtCoachOption">
         select distinct c.id, c.coach_name as coachName, c.avatar_url as avatarUrl,
-               c.coach_level as coachLevel, c.intro, c.sort_no as sortNo
+               c.coach_level as coachLevel, c.intro, c.sort_no as sortNo,
+               c.coach_type as coachType
         from pt_coach c
         inner join pt_coach_store_rel csr on csr.coach_id = c.id
         inner join pt_coach_schedule sch on sch.coach_id = c.id and sch.store_id = csr.store_id and sch.is_enabled = 1
@@ -103,11 +159,14 @@
     <select id="countBookableCoach" resultType="int">
         select count(distinct c.id)
         from pt_coach c
-        inner join pt_coach_store_rel csr on csr.coach_id = c.id and csr.store_id = #{storeId}
+        inner join pt_coach_store_rel csr on csr.coach_id = c.id
         inner join pt_coach_schedule sch on sch.coach_id = c.id
             and sch.store_id = csr.store_id and sch.is_enabled = 1
         where c.id = #{coachId}
           and c.status = 1 and c.deleted = 0
+          <if test="storeId != null">
+              and csr.store_id = #{storeId}
+          </if>
           and csr.store_id in (select store_id from pt_product_store_rel where product_id = #{productId})
     </select>
 
@@ -212,7 +271,7 @@
     </select>
 
     <!--
-        教练会员归属以权益 coach_id 为唯一依据，不接受客户端 coachId。
+        教练会员归属以默认服务人或额外服务人员为依据，不接受客户端 coachId。
         同一会员可能持有多条权益，因此先按会员聚合，避免页面出现重复会员。
     -->
     <select id="queryCoachMembers" resultType="java.util.LinkedHashMap">
@@ -224,23 +283,23 @@
                u.headImgUrl AS headImgUrl,
                COUNT(b.id) AS benefitCount,
                SUM(CASE WHEN b.lesson_limit_type = 2
-                             AND (b.status = 5 OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())))
+                             AND (b.status = 5 OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE())))
                         THEN 1 ELSE 0 END) AS activeUnlimitedBenefitCount,
                SUM(CASE WHEN b.status = 5
-                             OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
+                             OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE()))
                         THEN 1 ELSE 0 END) AS activeBenefitCount,
                IFNULL(SUM(CASE WHEN b.status = 5
-                                    OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
+                                    OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE()))
                                THEN b.remaining_lessons ELSE 0 END), 0) AS remainingLessons,
                IFNULL(SUM(CASE WHEN b.status = 5
-                                    OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
+                                    OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE()))
                                THEN b.frozen_lessons ELSE 0 END), 0) AS frozenLessons,
                GROUP_CONCAT(DISTINCT CASE WHEN b.status = 5
-                                                OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
+                                                OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE()))
                                            THEN p.product_name END
                             ORDER BY p.product_name SEPARATOR '、') AS activeProductNames,
                GROUP_CONCAT(DISTINCT CASE WHEN b.status = 5
-                                                OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))
+                                                OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE()))
                                            THEN s.storeName END
                             ORDER BY s.storeName SEPARATOR '、') AS activeStoreNames,
                MAX(COALESCE(b.updated_at, b.created_at)) AS lastBenefitAt
@@ -251,7 +310,9 @@
         LEFT JOIN pt_product p ON p.id = b.product_id
         LEFT JOIN store_address sa ON sa.storeAddrId = b.store_id
         LEFT JOIN store s ON s.storeId = sa.storeId
-        WHERE b.coach_id = #{coachId}
+        WHERE (b.coach_id = #{coachId} OR EXISTS (
+            SELECT 1 FROM pt_member_private_benefit_coach_rel r
+            WHERE r.benefit_id = b.id AND r.coach_id = #{coachId}))
         <if test="memberId != null">
             AND b.member_id = #{memberId}
         </if>
@@ -265,22 +326,26 @@
             AND EXISTS (
                 SELECT 1
                 FROM pt_member_private_benefit active_b
-                WHERE active_b.coach_id = #{coachId}
+                WHERE (active_b.coach_id = #{coachId} OR EXISTS (
+                    SELECT 1 FROM pt_member_private_benefit_coach_rel r
+                    WHERE r.benefit_id = active_b.id AND r.coach_id = #{coachId}))
                   AND active_b.member_id = b.member_id
                   AND (active_b.status = 5
                        OR (active_b.status = 1
-                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt; NOW())))
+                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt;= CURDATE())))
             )
         </if>
         <if test="status == 'expired'">
             AND NOT EXISTS (
                 SELECT 1
                 FROM pt_member_private_benefit active_b
-                WHERE active_b.coach_id = #{coachId}
+                WHERE (active_b.coach_id = #{coachId} OR EXISTS (
+                    SELECT 1 FROM pt_member_private_benefit_coach_rel r
+                    WHERE r.benefit_id = active_b.id AND r.coach_id = #{coachId}))
                   AND active_b.member_id = b.member_id
                   AND (active_b.status = 5
                        OR (active_b.status = 1
-                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt; NOW())))
+                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt;= CURDATE())))
             )
         </if>
         GROUP BY u.userId, u.nickname, cma.alias_name, u.phone, u.headImgUrl
@@ -294,7 +359,9 @@
         INNER JOIN user_info u ON u.userId = b.member_id AND u.isDel = 0
         LEFT JOIN pt_coach_member_alias cma
                ON cma.coach_id = #{coachId} AND cma.member_id = b.member_id
-        WHERE b.coach_id = #{coachId}
+        WHERE (b.coach_id = #{coachId} OR EXISTS (
+            SELECT 1 FROM pt_member_private_benefit_coach_rel r
+            WHERE r.benefit_id = b.id AND r.coach_id = #{coachId}))
         <if test="memberId != null">
             AND b.member_id = #{memberId}
         </if>
@@ -308,22 +375,26 @@
             AND EXISTS (
                 SELECT 1
                 FROM pt_member_private_benefit active_b
-                WHERE active_b.coach_id = #{coachId}
+                WHERE (active_b.coach_id = #{coachId} OR EXISTS (
+                    SELECT 1 FROM pt_member_private_benefit_coach_rel r
+                    WHERE r.benefit_id = active_b.id AND r.coach_id = #{coachId}))
                   AND active_b.member_id = b.member_id
                   AND (active_b.status = 5
                        OR (active_b.status = 1
-                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt; NOW())))
+                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt;= CURDATE())))
             )
         </if>
         <if test="status == 'expired'">
             AND NOT EXISTS (
                 SELECT 1
                 FROM pt_member_private_benefit active_b
-                WHERE active_b.coach_id = #{coachId}
+                WHERE (active_b.coach_id = #{coachId} OR EXISTS (
+                    SELECT 1 FROM pt_member_private_benefit_coach_rel r
+                    WHERE r.benefit_id = active_b.id AND r.coach_id = #{coachId}))
                   AND active_b.member_id = b.member_id
                   AND (active_b.status = 5
                        OR (active_b.status = 1
-                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt; NOW())))
+                           AND (active_b.expire_at IS NULL OR active_b.expire_at &gt;= CURDATE())))
             )
         </if>
     </select>
@@ -331,8 +402,18 @@
     <select id="countCoachMemberOwnership" resultType="int">
         SELECT COUNT(1)
         FROM pt_member_private_benefit b
-        WHERE b.coach_id = #{coachId}
+        WHERE (b.coach_id = #{coachId} OR EXISTS (
+            SELECT 1 FROM pt_member_private_benefit_coach_rel r
+            WHERE r.benefit_id = b.id AND r.coach_id = #{coachId}))
           AND b.member_id = #{memberId}
+    </select>
+
+    <select id="countCoachBenefitAccess" resultType="int">
+        SELECT COUNT(*) FROM pt_member_private_benefit b
+        WHERE b.id = #{benefitId}
+          AND (b.coach_id = #{coachId} OR EXISTS (
+              SELECT 1 FROM pt_member_private_benefit_coach_rel r
+              WHERE r.benefit_id = b.id AND r.coach_id = #{coachId}))
     </select>
 
     <insert id="saveCoachMemberAlias">
@@ -363,21 +444,23 @@
                b.frozen_lessons AS frozenLessons,
                b.remaining_lessons AS remainingLessons,
                b.status,
-               (b.status = 1 AND b.effective_at &gt; NOW()) AS activationPending,
-               DATE_FORMAT(b.effective_at, '%Y-%m-%d %H:%i:%s') AS effectiveAt,
-               DATE_FORMAT(b.expire_at, '%Y-%m-%d %H:%i:%s') AS expireAt
+               (b.status = 1 AND b.effective_at &gt;= DATE_ADD(CURDATE(), INTERVAL 1 DAY)) AS activationPending,
+               DATE_FORMAT(b.effective_at, '%Y-%m-%d') AS effectiveAt,
+               DATE_FORMAT(b.expire_at, '%Y-%m-%d') AS expireAt
         FROM pt_member_private_benefit b
         LEFT JOIN pt_private_order o ON o.id = b.order_id
         LEFT JOIN pt_product p ON p.id = b.product_id
         LEFT JOIN store_address sa ON sa.storeAddrId = b.store_id
         LEFT JOIN store s ON s.storeId = sa.storeId
-        WHERE b.coach_id = #{coachId}
+        WHERE (b.coach_id = #{coachId} OR EXISTS (
+            SELECT 1 FROM pt_member_private_benefit_coach_rel r
+            WHERE r.benefit_id = b.id AND r.coach_id = #{coachId}))
           AND b.member_id IN
         <foreach collection="memberIds" item="memberId" open="(" separator="," close=")">
             #{memberId}
         </foreach>
         ORDER BY b.member_id ASC,
-                 (b.status = 5 OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))) DESC,
+                 (b.status = 5 OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE()))) DESC,
                  b.id DESC
     </select>
 
@@ -411,7 +494,10 @@
     </select>
 
     <select id="queryCoachIncomeList" resultType="java.util.LinkedHashMap">
-        SELECT id, tradeType,
+        SELECT t.id,t.tradeType,t.amount,t.origMoney,t.percent,t.transactionNumber,t.orderNo,
+               t.status,t.reason,t.transactionTime,t.incomeType, (<include refid="com.dlc.modules.sys.dao.SysPrivateSettlementDao.IncomeStoreId"/>) AS storeId,
+               incomeStore.storeName AS storeName
+        FROM (SELECT id, tradeType,
                CASE WHEN tradeType = 2 THEN -money ELSE money END AS amount,
                origMoney, percent, transactionNumber, orderNo, status, reason,
                DATE_FORMAT(COALESCE(transactionTime, createTime), '%Y-%m-%d %H:%i:%s') AS transactionTime,
@@ -426,7 +512,9 @@
         <if test="type == 'sale'">AND transactionNumber REGEXP '^PT_SALE_'</if>
         <if test="type == 'other'">AND transactionNumber REGEXP '^PT_OTHER_'</if>
         ORDER BY COALESCE(transactionTime, createTime) DESC, id DESC
-        LIMIT #{offset}, #{limit}
+        LIMIT #{offset}, #{limit}) t
+        <include refid="com.dlc.modules.sys.dao.SysPrivateSettlementDao.IncomeStoreJoins"/>
+        ORDER BY t.transactionTime DESC,t.id DESC
     </select>
 
     <select id="countCoachIncome" resultType="int">

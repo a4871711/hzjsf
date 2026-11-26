@@ -7,7 +7,7 @@
 					<view class="hdimg flex">
 						<image :src="userInfo.headImgUrl || '/static/image/my_img.png'" alt="" class="img" />
 						<view class="flex_col">
-							<text class="font_size_32">{{userInfo.nickname}}</text>
+							<text class="font_size_32">{{userInfo.nickname}}<text v-if="isStudent" style="font-size: 22rpx; color: #E15B00; margin-left: 12rpx;">学生</text></text>
 							<text class="font_size_22 clr_h user-id" @click="copyUserId">会员ID：{{userInfo.userId}}</text>
 						</view>
 					</view>
@@ -47,7 +47,7 @@
 					<image :src="userInfo.headImgUrl" v-if="isLogin && userInfo.headImgUrl" alt="" class="img" />
 					<image src="/static/image/my_img.png" alt="" class="img" v-else />
 					<view class="flex_col" v-if="isLogin">
-						<text class="font_size_32">{{userInfo.nickname}}</text>
+						<text class="font_size_32">{{userInfo.nickname}}<text v-if="isStudent" style="font-size: 22rpx; color: #E15B00; margin-left: 12rpx;">学生</text></text>
 						<text class="font_size_22 clr_h user-id" @click="copyUserId">会员ID：{{userInfo.userId}}</text>
 					</view>
 					<text class="font_size_32" v-else>未登录</text>
@@ -72,6 +72,7 @@
 				<view class="flex">
 					<image :src="item.icon_img" alt="" class="img" />
 					<text>{{item.title}}</text>
+                    <text v-if="item.id === 14 && enterprisePending > 0" class="enterprise-badge">{{enterprisePending}}张待生效</text>
 				</view>
 				<image src="/static/image/my_icon-dr.png" alt="" class="icon-arrow" />
 			</view>
@@ -84,6 +85,7 @@
 </template>
 
 <script>
+    import { getEnterpriseCards } from '@/api/enterprise-card';
 	import {
 		getUserInfo
 	} from '@/api/login.js'
@@ -91,9 +93,11 @@
 		getOpenDoorQR
 	} from '@/api/my.js'
 	import {
-		getPrivateCoachWorkbench
+		getPrivateCoachWorkbench,
+		signPrivateAppointment
 	} from '@/api/private-training.js'
 	import tip from '@/components/tip.vue';
+    import { getStudentCertification } from '@/api/student-certification';
 	export default {
 		components: {
 			tip
@@ -101,11 +105,25 @@
 		data() {
 			return {
 				isLogin: false,
+                isStudent: false,
+                studentStatusVersion: 0,
 				isVip: false,
 				show: false,
 					phone: '',
 					userInfo: null,
-					serviceList: [{
+                    enterprisePending: 0,
+                    enterpriseSeq: 0,
+                    serviceList: [{
+                        id: 14,
+                        url: '/pagesA/enterprise_card/enterprise_card',
+                        title: '企业团购卡',
+                        icon_img: '/static/image/my_icon01.png'
+                    }, {
+                        id: 13,
+                        url: '/pagesA/student_certification/student_certification',
+                        title: '学生认证',
+                        icon_img: '/static/image/my_icon01.png'
+                    }, {
 						id: 1,
 						url: '/pagesA/card_record/card_record',
 						title: '购卡记录',
@@ -127,6 +145,12 @@
 						id: 10,
 						url: '/pagesA/private_appointment/private_appointment',
 						title: '上课记录',
+						icon_img: '/static/image/my_icon03.png'
+					},
+					{
+						id: 12,
+						url: 'scan-sign',
+						title: '扫码签课',
 						icon_img: '/static/image/my_icon03.png'
 					},
 					{
@@ -153,6 +177,12 @@
 						title: '优惠券',
 						icon_img: '/static/image/my_icon02.png'
 					},
+                    {
+                        id: 15,
+                        url: '/pagesA/invite/invite',
+                        title: '邀请奖励',
+                        icon_img: '/static/image/my_icon02.png'
+                    },
 					{
 						id: 3,
 						url: '/pagesA/renew/renew',
@@ -198,25 +228,47 @@
 					this.userInfo.nickname = this.$store.state.userinfo.nickname || "SL" + this.$store.state.userinfo.phone
 						.toString().slice(-4)
 					await this.loadCoachIdentity();
+                    this.loadStudentIdentity();
+                    this.loadEnterpriseSummary();
 				} else {
 					this.isLogin = false;
+                    this.enterprisePending = 0; this.enterpriseSeq++;
+                    this.isStudent = false;
+                    this.studentStatusVersion++;
 					this.isCoach = false;
 					this.coachType = null;
 					this.userInfo = null;
 			}
 
 		},
+        onUnload() { this.studentStatusVersion++; this.enterpriseSeq++; },
 		methods: {
+            async loadEnterpriseSummary() {
+                const seq = ++this.enterpriseSeq;
+                try {
+                    const data = await getEnterpriseCards({view: 'pending', page: 1, limit: 1});
+                    if (seq === this.enterpriseSeq && this.isLogin) this.enterprisePending = data.summary.pending || 0;
+                } catch (e) {
+                    // 团购卡数量加载失败时保留入口，可进入列表重试，不影响会员中心其他功能。
+                    if (seq === this.enterpriseSeq) this.enterprisePending = 0;
+                }
+            },
+            async loadStudentIdentity() {
+                const version = ++this.studentStatusVersion;
+                this.isStudent = false;
+                try {
+                    const res = await getStudentCertification();
+                    if (version === this.studentStatusVersion && this.isLogin) this.isStudent = !!res.data.isStudent;
+                } catch (e) {
+                    if (version === this.studentStatusVersion) this.isStudent = false;
+                }
+            },
 			switchToCoach() {
 				if (!this.isCoach) {
 					this.config.Toast('当前账号未绑定教练身份');
 					return;
 				}
-				// 自由教练只开放赠课，其他教练仍进入原工作台。
-				const url = Number(this.coachType) === 2
-					? '/pagesA/private_coach_gift/private_coach_gift'
-					: '/pagesA/private_coach_workbench/private_coach_workbench';
-				uni.navigateTo({ url });
+				uni.navigateTo({ url: '/pagesA/private_coach_workbench/private_coach_workbench' });
 			},
 			async loadCoachIdentity() {
 				try {
@@ -261,12 +313,29 @@
 						this.config.path('/pagesA/login/login')
 					}, 1000)
 				} else {
+					if (url === 'scan-sign') {
+						this.scanPrivateLesson();
+						return;
+					}
 					if (url == 'service') {
 						this.show = true
 					} else {
 						this.config.path(url)
 					}
 				}
+			},
+			scanPrivateLesson() {
+				uni.scanCode({
+					onlyFromCamera: true,
+					scanType: ['qrCode'],
+					success: async scan => {
+						try {
+							await signPrivateAppointment({ code: scan.result });
+							this.config.Toast('签课完成');
+						} catch (e) { this.config.Toast((e && e.message) || '当前没有可签课预约'); }
+					},
+					fail: e => { if (!/cancel/.test((e && e.errMsg) || '')) this.config.Toast('扫码失败，请重试'); }
+				});
 			},
 			// 获取会员信息
 			getUserVipInfo() {
@@ -290,6 +359,20 @@
 </script>
 
 <style lang="scss" scoped>
+.enterprise-badge {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: 18rpx;
+    padding: 4rpx 14rpx;
+    border-radius: 24rpx;
+    color: #ff7a2f;
+    background: #fff0e6;
+    font-size: 22rpx;
+    line-height: 32rpx;
+    white-space: nowrap;
+}
+
 	.my {
 		height: 100vh;
 		background: #F4F4F4;
@@ -408,7 +491,6 @@
 
 		.item-box {
 			width: 88%;
-			height: 555rpx;
 			margin: 50rpx auto;
 			background: #FFFFFF;
 			border-radius: 20rpx;

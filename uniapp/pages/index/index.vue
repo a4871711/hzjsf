@@ -49,6 +49,11 @@
 			</view>
 		</view>
 
+        <view class="invite-entry" hover-class="invite-entry-pressed" @click="config.path('/pagesA/invite/invite')">
+            <text class="invite-entry-title">邀请好友有礼</text>
+            <view class="invite-entry-action"><text>去邀请</text><text class="invite-entry-arrow">›</text></view>
+        </view>
+
 		<!-- 限时秒杀(空数组不渲染) -->
 		<view class="flash-box" v-if="flashSaleList.length">
 			<flash-sale-card :list="flashSaleList" @buy="onFlashBuy" @more="onFlashMore" @expired="onFlashExpired"></flash-sale-card>
@@ -77,6 +82,13 @@
 				<view class="fc-btn" @click="confirmFlashBuy">确认支付 ¥{{ flashPrice(flashConfirmItem.flashSalePrice) }}</view>
 			</view>
 		</u-popup>
+
+        <view class="vip-box" @click="config.path('/pagesA/coupon_pack/coupon_pack?storeAddrId=' + (myStore.storeAddrId || ''))">
+            <view class="index-title flex_s">
+                <view>优惠券包</view>
+                <view class="grey">查看并购买 ›</view>
+            </view>
+        </view>
 
 		<!-- vip -->
 		<view class="vip-box">
@@ -592,6 +604,21 @@
 		text-align: left;
 		height: 0rpx;
 	}
+
+    .invite-entry {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 26rpx 28rpx;
+        margin-bottom: 28rpx;
+        border-radius: 16rpx;
+        background: #FFF2E8;
+        color: #DD541A;
+    }
+    .invite-entry-title { font-size: 32rpx; font-weight: 600; }
+    .invite-entry-action { display: flex; align-items: center; font-size: 28rpx; flex-shrink: 0; }
+    .invite-entry-arrow { margin-left: 12rpx; font-size: 36rpx; }
+    .invite-entry-pressed { background: #FFE5D2; }
 
 	/* 核销 */
 	.section {

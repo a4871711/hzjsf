@@ -49,4 +49,12 @@ public class SysPtCoachWithdrawalController extends AbstractController {
                 ShiroUtils.getUserEntity().getStoreAddrIds());
         return R.ok();
     }
+
+    @RequestMapping("/correctApproved")
+    @RequiresPermissions("sys:ptCoachWithdrawal:review")
+    public R correctApproved(@RequestBody PtCoachWithdrawalReviewForm form) {
+        sysPtCoachWithdrawalService.correctApproved(form, getUserId(),
+                ShiroUtils.getUserEntity().getStoreAddrIds());
+        return R.ok();
+    }
 }

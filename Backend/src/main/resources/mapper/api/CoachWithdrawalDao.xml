@@ -68,6 +68,13 @@
         FOR UPDATE
     </select>
 
+    <select id="queryApprovedForUpdate" resultType="java.util.LinkedHashMap">
+        SELECT id, coach_id AS coachId, settlement_amount AS settlementAmount,
+               actual_settlement_amount AS actualSettlementAmount,
+               attachment_urls AS attachmentUrls, review_remark AS reviewRemark
+        FROM pt_coach_withdrawal WHERE id = #{id} AND status = 2 FOR UPDATE
+    </select>
+
     <select id="queryAdminList" resultType="java.util.LinkedHashMap">
         SELECT w.id, w.coach_id AS coachId, c.coach_no AS coachNo, c.coach_name AS coachName,
                c.mobile, w.requested_amount AS requestedAmount, w.settlement_amount AS settlementAmount,
@@ -166,5 +173,14 @@
             reviewed_at = NOW(),
             status = 1
         WHERE id = #{id} AND status = 0
+    </update>
+
+    <update id="correctApproved" parameterType="com.dlc.modules.api.entity.PtCoachWithdrawalEntity">
+        UPDATE pt_coach_withdrawal
+        SET settlement_amount = #{settlementAmount},
+            actual_settlement_amount = #{actualSettlementAmount},
+            attachment_urls = #{attachmentUrls},
+            review_remark = #{reviewRemark}
+        WHERE id = #{id} AND status = 2
     </update>
 </mapper>

@@ -6,6 +6,14 @@
         select * from pt_product_type where id = #{value}
     </select>
 
+    <select id="queryObjectForShare" resultType="com.dlc.modules.sys.entity.PtProductTypeEntity">
+        select * from pt_product_type where id = #{id} lock in share mode
+    </select>
+
+    <select id="queryObjectForUpdate" resultType="com.dlc.modules.sys.entity.PtProductTypeEntity">
+        select * from pt_product_type where id = #{id} for update
+    </select>
+
     <select id="queryList" resultType="com.dlc.modules.sys.entity.PtProductTypeEntity">
         select * from pt_product_type
         <where>

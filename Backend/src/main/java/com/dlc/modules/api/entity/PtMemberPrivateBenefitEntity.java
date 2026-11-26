@@ -31,9 +31,9 @@ public class PtMemberPrivateBenefitEntity implements Serializable {
     private Integer frozenLessons;
     /** 剩余可用课时 */
     private Integer remainingLessons;
-    /** 实际或预计生效时间；晚于当前时间表示待生效，满七天或首次正常核销生效。 */
+    /** 实际或预计生效日期；晚于今天表示待生效，七天等待期或首次正常核销生效。 */
     private Date effectiveAt;
-    /** 到期时间,长期(validity_days=-1)为 NULL */
+    /** 到期日期，当天全天有效；长期(validity_days=-1)为 NULL */
     private Date expireAt;
     /** 当前一轮后台请假的开始时间;非请假状态为 NULL */
     private Date pauseStartedAt;

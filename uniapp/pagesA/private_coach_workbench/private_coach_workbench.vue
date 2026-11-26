@@ -28,6 +28,7 @@
 				<text class="summary-label">预计课时费</text>
 			</view>
 		</view>
+		<view class="sign-entry" v-if="isCoach" @click="openSignCode">门店上课码 · 会员扫码签课 ›</view>
 
         <view class="pending-section" v-if="isCoach && pendingAppointments.length">
             <view class="section-head">待确认预约 · {{ pendingAppointments.length }}</view>
@@ -35,7 +36,12 @@
                 <view class="pending-title">{{ item.memberName || '会员' }} · {{ item.productName || '私教课程' }}</view>
                 <view class="pending-meta">{{ item.appointmentDate }} {{ item.startTime }}—{{ item.endTime }}</view>
                 <view class="pending-meta">{{ item.storeName || '--' }}</view>
-                <view class="reschedule-link" v-if="canReschedule(item)" @click="openReschedule(item)">改签时间</view>
+                <view class="training-link" v-if="item.trainingPlanVersion || [1, 3, 5].indexOf(Number(item.appointmentStatus)) >= 0" @click.stop="openTrainingPlan(item)">
+                        <text :class="{ prepared: !!item.trainingPlanVersion }">{{ item.trainingPlanVersion ? '已备课' : '未备课' }}</text>
+                        <text>{{ item.trainingPlanVersion ? '查看训练计划 ›' : '去备课 ›' }}</text>
+                    </view>
+					<view class="reschedule-link" v-if="canReschedule(item)" @click="openReschedule(item)">改签时间</view>
+                <view class="cancel-link" v-if="canCancel(item)" @click="cancelAppointment(item)">取消预约</view>
                 <view class="pending-action" @click="confirmAppointment(item)">{{ confirmingId === item.id ? '确认中…' : '确认预约' }}</view>
             </view>
             <view class="pending-tip">请在开课前确认；未确认将自动取消，已确认后由会员扫码签课，未扫码需后台人工签课。</view>
@@ -43,7 +49,8 @@
 
 		<view class="course-section" v-if="isCoach">
 			<view class="section-head">
-				<text>今日课程 · {{ todayLabel }}</text>
+				<text>课程 · {{ selectedDate }}</text>
+				<picker mode="date" :value="selectedDate" @change="changeCourseDate"><text>选择日期 ›</text></picker>
 			</view>
 			<view class="course-card" v-for="item in todayAppointments" :key="item.appointmentNo"
 				@click="openAppointmentDetail(item)" hover-class="course-card-active">
@@ -64,18 +71,30 @@
 					</view>
 					<view class="store-line" v-if="item.storeName">{{ item.storeName }}</view>
 					<view class="reschedule-link" v-if="canReschedule(item)" @click.stop="openReschedule(item)">改签时间</view>
+					<view class="cancel-link" v-if="canCancel(item)" @click.stop="cancelAppointment(item)">取消预约</view>
 				</view>
 				<text class="status" :class="item.statusClassName">{{ item.statusLabel }}</text>
 			</view>
-			<view class="empty" v-if="loaded && !todayAppointments.length">今天暂无私教课程</view>
+			<view class="empty" v-if="loaded && !todayAppointments.length">所选日期暂无私教课程</view>
 		</view>
 
 		<view class="empty identity-empty" v-if="loaded && !isCoach">
-			<text>当前账号未绑定正常状态的私教</text>
+			<text>当前账号未绑定正常状态的教练</text>
 			<text class="empty-tip">请联系管理员在后台“教练管理”中绑定会员账号</text>
 		</view>
 
 		<coach-tabbar v-if="isCoach" active="home" :coach-type="coach && coach.coachType" />
+		<view class="sign-mask" v-if="signVisible" @click="closeSignCode">
+			<view class="sign-panel" @click.stop>
+				<view class="sign-title">门店上课码</view>
+				<picker :range="signStores" range-key="storeName" :value="signStoreIndex" @change="changeSignStore">
+					<view class="sign-store">{{ signStores[signStoreIndex] ? signStores[signStoreIndex].storeName : '请选择门店' }} ›</view>
+				</picker>
+				<view class="sign-qr"><ikun-qrcode v-if="signCode" width="400" height="400" unit="rpx" :data="signCode" /></view>
+				<view class="sign-help">{{ signError || (signCode ? '请会员扫描此码完成签课，二维码自动刷新' : '正在生成二维码...') }}</view>
+				<view class="sign-close" @click="closeSignCode">关闭</view>
+			</view>
+		</view>
 		<view class="reschedule-mask" v-if="rescheduleVisible" @click="closeReschedule">
 			<view class="reschedule-dialog" @click.stop>
 				<view class="reschedule-title">改签上课时间</view>
@@ -97,7 +116,7 @@
 
 <script>
 	import CoachTabbar from '@/components/coach-tabbar/coach-tabbar.vue'
-	import { getPrivateCoachWorkbench, confirmPrivateAppointment, reschedulePrivateAppointmentByCoach } from '@/api/private-training.js'
+	import { getPrivateCoachWorkbench, getPrivateCoachSchedules, getPrivateCoachSignCode, confirmPrivateAppointment, reschedulePrivateAppointmentByCoach, cancelPrivateAppointmentByCoach } from '@/api/private-training.js'
 
 	export default {
 		components: { CoachTabbar },
@@ -113,11 +132,20 @@
 					expectedLessonFee: 0
 				},
 				todayAppointments: [],
+				selectedDate: '',
+				workbenchRequestSeq: 0,
                 pendingAppointments: [],
                 confirmingId: null,
                 rescheduleVisible: false,
                 rescheduling: false,
-                rescheduleForm: {}
+                rescheduleForm: {},
+				signVisible: false,
+				signStores: [],
+				signStoreIndex: 0,
+				signCode: '',
+				signError: '',
+				signTimer: null,
+				signRequestSeq: 0
 			}
 		},
 		computed: {
@@ -132,16 +160,84 @@
 			}
 		},
 		onShow() {
+			if (!this.selectedDate) this.selectedDate = this.todayDate;
 			this.loadWorkbench();
 		},
 		onPullDownRefresh() {
 			this.loadWorkbench(() => uni.stopPullDownRefresh());
 		},
+		onHide() { this.closeSignCode(); },
+		onUnload() { this.closeSignCode(); this.workbenchRequestSeq += 1; },
 		methods: {
+			async openSignCode() {
+				if (!this.isCoach || this.signVisible) return;
+				const sequence = ++this.signRequestSeq;
+				try {
+					const res = await getPrivateCoachSchedules();
+					if (sequence !== this.signRequestSeq) return;
+					const stores = (res.data && res.data.stores) || [];
+					if (!stores.length) { this.config.Toast('当前教练暂无所属门店'); return; }
+					this.signStores = stores;
+					this.signStoreIndex = 0;
+					this.signVisible = true;
+					this.refreshSignCode();
+				} catch (e) { if (sequence === this.signRequestSeq) this.config.Toast((e && e.message) || '门店加载失败'); }
+			},
+			changeSignStore(event) {
+				this.signStoreIndex = Number(event.detail.value);
+				this.signCode = '';
+				this.signError = '';
+				this.signRequestSeq += 1;
+				if (this.signTimer) clearTimeout(this.signTimer);
+				this.refreshSignCode();
+			},
+			async refreshSignCode() {
+				const store = this.signStores[this.signStoreIndex];
+				if (!this.signVisible || !store) return;
+				const sequence = ++this.signRequestSeq;
+				try {
+					const res = await getPrivateCoachSignCode({ storeId: store.storeId });
+					if (sequence !== this.signRequestSeq || !this.signVisible) return;
+					this.signCode = (res.data && res.data.code) || '';
+					this.signError = '';
+				} catch (e) {
+					if (sequence !== this.signRequestSeq || !this.signVisible) return;
+					this.signCode = '';
+					this.signError = (e && e.message) || '上课码刷新失败，正在重试';
+				} finally {
+					if (sequence === this.signRequestSeq && this.signVisible)
+						this.signTimer = setTimeout(() => this.refreshSignCode(), 2000);
+				}
+			},
+			closeSignCode() {
+				this.signVisible = false;
+				this.signRequestSeq += 1;
+				if (this.signTimer) clearTimeout(this.signTimer);
+				this.signTimer = null;
+				this.signCode = '';
+			},
+			changeCourseDate(event) {
+				this.selectedDate = event.detail.value;
+				this.loadWorkbench(null, true);
+			},
+			canCancel(item) { return !!item && [1, 5].indexOf(Number(item.appointmentStatus)) >= 0; },
+			cancelAppointment(item) {
+				if (!this.canCancel(item)) return;
+				uni.showModal({
+					title: '取消预约', editable: true, placeholderText: '请输入取消原因（选填）',
+					content: '', confirmText: '确认取消',
+					success: async res => {
+						if (!res.confirm) return;
+						try {
+							await cancelPrivateAppointmentByCoach({ appointmentId: item.id, cancelReason: res.content || '' });
+							this.config.Toast('预约已取消'); this.loadWorkbench();
+						} catch (e) { this.config.Toast((e && e.message) || '取消失败'); }
+					}
+				});
+			},
 			canReschedule(item) {
-				if (!item || !item.id || [1, 5].indexOf(Number(item.appointmentStatus)) < 0) return false;
-				const date = new Date(String(item.appointmentDate || '').replace(/-/g, '/') + ' ' + String(item.startTime || '').slice(0, 5) + ':00');
-				return !isNaN(date.getTime()) && date.getTime() > Date.now();
+				// 与后台一致：尚未签课即可改签，不因原上课时间已过隐藏入口。
+				return !!item && !!item.id && [1, 5].indexOf(Number(item.appointmentStatus)) >= 0;
 			},
 			openReschedule(item) {
 				if (!this.canReschedule(item) || this.rescheduling) return;
@@ -175,9 +271,13 @@
 					this.config.Toast((e && e.message) || '改签失败，请核对时段后重试');
 				} finally { this.rescheduling = false; }
 			},
+			openTrainingPlan(item) {
+                uni.navigateTo({ url: '/pagesA/private_training_plan/private_training_plan?appointmentId=' + item.id });
+            },
 			openAppointmentDetail(item) {
 				const detail = {
-					appointmentNo: item.appointmentNo || '',
+					id: item.id,
+                    appointmentNo: item.appointmentNo || '',
 					productName: item.productName || '私教课程',
 					packageLessonCount: item.packageLessonCount || '',
 					lessonCount: item.lessonCount || 1,
@@ -204,13 +304,15 @@
 				}
 				uni.switchTab({ url: '/pages/my/my' });
 			},
-			loadWorkbench(done) {
-				if (this.loading) {
+			loadWorkbench(done, force) {
+				if (this.loading && !force) {
 					done && done();
 					return;
 				}
+				const requestSeq = ++this.workbenchRequestSeq;
 				this.loading = true;
-				getPrivateCoachWorkbench().then((res) => {
+				getPrivateCoachWorkbench({ date: this.selectedDate || this.todayDate }).then((res) => {
+					if (requestSeq !== this.workbenchRequestSeq) return;
 					const data = res.data || {};
 					this.isCoach = !!data.isCoach;
 					this.coach = data.coach || null;
@@ -225,12 +327,14 @@
 						statusClassName: this.statusClass(item.appointmentStatus)
 					}));
 				}).catch((e) => {
+					if (requestSeq !== this.workbenchRequestSeq) return;
 					this.isCoach = false;
 					this.coach = null;
 					this.todayAppointments = [];
                     this.pendingAppointments = [];
 					this.config.Toast((e && e.message) || '教练首页加载失败');
 				}).then(() => {
+					if (requestSeq !== this.workbenchRequestSeq) return;
 					this.loaded = true;
 					this.loading = false;
 					done && done();
@@ -279,7 +383,19 @@
 </script>
 
 <style lang="scss" scoped>
+.training-link { display:flex; align-items:center; flex-wrap:wrap; gap:16rpx; margin-top:16rpx; font-size:24rpx; color:#ff7a2f; }
+.training-link text:first-child { padding:4rpx 12rpx; border-radius:10rpx; background:#f1f2f4; color:#777; line-height:32rpx; }
+.training-link text.prepared { color:#18945b; background:#e9f7ee; }
+	.sign-entry { margin: 20rpx 28rpx 0; padding: 26rpx; border-radius: 20rpx; background: #FFF; color: #E15B00; font-size: 27rpx; font-weight: bold; text-align: center; }
+	.sign-mask { position: fixed; z-index: 1100; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30rpx; background: rgba(0,0,0,.48); }
+	.sign-panel { width: 100%; padding: 34rpx; box-sizing: border-box; border-radius: 24rpx; background: #FFF; text-align: center; }
+	.sign-title { font-size: 34rpx; font-weight: bold; }
+	.sign-store { margin: 24rpx 0; padding: 20rpx; border-radius: 12rpx; background: #F5F5F7; font-size: 27rpx; }
+	.sign-qr { display: flex; justify-content: center; min-height: 400rpx; }
+	.sign-help { min-height: 50rpx; margin-top: 20rpx; color: #888; font-size: 23rpx; }
+	.sign-close { margin-top: 22rpx; padding: 20rpx; border-radius: 40rpx; color: #FFF; background: #FF5617; font-size: 28rpx; }
     .reschedule-link { display: inline-block; padding: 12rpx 0 0; color: #FF5617; font-size: 23rpx; }
+    .cancel-link { display: inline-block; margin-left: 24rpx; padding: 12rpx 0 0; color: #F04444; font-size: 23rpx; }
     .reschedule-mask { position: fixed; z-index: 1001; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30rpx; background: rgba(0,0,0,.4); }
     .reschedule-dialog { width: 100%; box-sizing: border-box; padding: 30rpx; border-radius: 22rpx; background: #FFF; }
     .reschedule-title { font-size: 32rpx; font-weight: bold; color: #24252A; margin-bottom: 16rpx; }

@@ -16,4 +16,6 @@ public interface PrivateCoachGiftService {
                              Integer lessonCount, String requestNo);
 
     PageUtils history(Long userId, Map<String, Object> params);
+
+    void reclaim(Long userId, Long giftOrderId);
 }

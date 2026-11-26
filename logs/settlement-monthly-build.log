@@ -1,0 +1,48 @@
+[INFO] Scanning for projects...
+[WARNING] 
+[WARNING] Some problems were encountered while building the effective model for com.dlc:hzjsf:war:1.0.0
+[WARNING] 'dependencies.dependency.(groupId:artifactId:type:classifier)' must be unique: org.apache.httpcomponents:httpclient:jar -> duplicate declaration of version 4.4.1 @ line 459, column 21
+[WARNING] 'dependencies.dependency.(groupId:artifactId:type:classifier)' must be unique: org.apache.httpcomponents:httpclient:jar -> duplicate declaration of version 4.4.1 @ line 464, column 21
+[WARNING] 'build.plugins.plugin.version' for org.apache.maven.plugins:maven-compiler-plugin is missing. @ line 511, column 21
+[WARNING] 'build.plugins.plugin.version' for org.apache.maven.plugins:maven-surefire-plugin is missing. @ line 533, column 21
+[WARNING] 'build.plugins.plugin.version' for org.apache.maven.plugins:maven-resources-plugin is missing. @ line 525, column 21
+[WARNING] 
+[WARNING] It is highly recommended to fix these problems because they threaten the stability of your build.
+[WARNING] 
+[WARNING] For this reason, future Maven versions might no longer support building such malformed projects.
+[WARNING] 
+[INFO] 
+[INFO] ---------------------------< com.dlc:hzjsf >----------------------------
+[INFO] Building hzjsf 1.0.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ war ]---------------------------------
+[WARNING] The artifact mysql:mysql-connector-java:jar:8.0.33 has been relocated to com.mysql:mysql-connector-j:jar:8.0.33: MySQL Connector/J artifacts moved to reverse-DNS compliant Maven 2+ coordinates.
+[INFO] 
+[INFO] --- resources:3.3.1:resources (default-resources) @ hzjsf ---
+[INFO] Copying 0 resource from src/main/java to target/classes
+[INFO] Copying 318 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.13.0:compile (default-compile) @ hzjsf ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 1113 source files with javac [debug target 1.8] to target/classes
+[INFO] /Users/macmima0000/Desktop/jianshen/健身房代码/gym/old/hzjsf/Backend/src/main/java/com/dlc/common/utils/MapCustomConverter.java: 某些输入文件使用或覆盖了已过时的 API。
+[INFO] /Users/macmima0000/Desktop/jianshen/健身房代码/gym/old/hzjsf/Backend/src/main/java/com/dlc/common/utils/MapCustomConverter.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] /Users/macmima0000/Desktop/jianshen/健身房代码/gym/old/hzjsf/Backend/src/main/java/com/dlc/common/aspect/DataFilterAspect.java: 某些输入文件使用了未经检查或不安全的操作。
+[INFO] /Users/macmima0000/Desktop/jianshen/健身房代码/gym/old/hzjsf/Backend/src/main/java/com/dlc/common/aspect/DataFilterAspect.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] 
+[INFO] --- resources:3.3.1:testResources (default-testResources) @ hzjsf ---
+[INFO] Copying 3 resources from src/test/resources to target/test-classes
+[INFO] 
+[INFO] --- compiler:3.13.0:testCompile (default-testCompile) @ hzjsf ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 39 source files with javac [debug target 1.8] to target/test-classes
+[INFO] /Users/macmima0000/Desktop/jianshen/健身房代码/gym/old/hzjsf/Backend/src/test/java/com/dlc/modules/api/service/impl/ProblemDocumentIntegrationTest.java: /Users/macmima0000/Desktop/jianshen/健身房代码/gym/old/hzjsf/Backend/src/test/java/com/dlc/modules/api/service/impl/ProblemDocumentIntegrationTest.java使用或覆盖了已过时的 API。
+[INFO] /Users/macmima0000/Desktop/jianshen/健身房代码/gym/old/hzjsf/Backend/src/test/java/com/dlc/modules/api/service/impl/ProblemDocumentIntegrationTest.java: 有关详细信息, 请使用 -Xlint:deprecation 重新编译。
+[INFO] /Users/macmima0000/Desktop/jianshen/健身房代码/gym/old/hzjsf/Backend/src/test/java/com/dlc/modules/api/service/impl/LessonCommissionSettlementTest.java: 某些输入文件使用了未经检查或不安全的操作。
+[INFO] /Users/macmima0000/Desktop/jianshen/健身房代码/gym/old/hzjsf/Backend/src/test/java/com/dlc/modules/api/service/impl/LessonCommissionSettlementTest.java: 有关详细信息, 请使用 -Xlint:unchecked 重新编译。
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  4.517 s
+[INFO] Finished at: 2026-10-24T22:38:17+08:00
+[INFO] ------------------------------------------------------------------------

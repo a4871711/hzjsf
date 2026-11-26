@@ -50,6 +50,7 @@ export default {
 			{value: 0, 'label': '未使用'},
 			{value: 1, 'label': '已使用'},
 			{value: 2, 'label': '已过期'},
+			{value: 3, 'label': '占用中'},
 			//{value: 3, 'label': '未确认'},
 			//{value: 4, 'label': '已退款'},
 		]},
@@ -144,6 +145,7 @@ export default {
 			{value: 0, 'label': '未使用'},
 			{value: 1, 'label': '已使用'},
 			{value: 2, 'label': '已过期'},
+			{value: 3, 'label': '占用中'},
 			//{value: 3, 'label': '未确认'},
 			//{value: 4, 'label': '已退款'},
 	  ];

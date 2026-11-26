@@ -68,7 +68,7 @@ public class LegacyCouponScopeServiceImpl implements LegacyCouponScopeService {
         return id != null && !blank(ids) && Arrays.asList(ids.split(",")).contains(String.valueOf(id));
     }
     @Override public void occupy(Long id, Long userId, String orderNo) {
-        if (dao.occupy(id, userId, orderNo) != 1) throw new RRException("优惠券已被使用，请重新选择");
+        if (dao.occupy(id, userId, orderNo) != 1) throw new RRException("优惠券已使用、已失效或已关联待支付订单，请继续支付原订单或取消后重试");
     }
     @Override public void release(String orderNo) { dao.release(orderNo); }
     @Override public void use(String orderNo) {

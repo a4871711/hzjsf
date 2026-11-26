@@ -34,8 +34,10 @@
         END as renewSourceDesc
         from income_pay_detail ipd
         LEFT JOIN user_info ui ON ui.userId=ipd.userId
-        LEFT JOIN store_address s ON s.storeId = ipd.storeId
         LEFT JOIN card_order c ON c.orderNo = ipd.orderNo
+        <!-- 购卡记录优先按订单的具体开通门店显示，避免同商户多门店时显示旧门店。 -->
+        LEFT JOIN store_address s ON s.storeAddrId = c.storeAddressId
+            OR (COALESCE(c.storeAddressId, 0) = 0 AND s.storeId = ipd.storeId)
         LEFT JOIN fit_card f ON f.fitCardId = c.cardId
         <where>
             <!-- 2=会员卡购买，13=自动续费；私教课、权益购买等其他业务在各自页面展示。 -->
@@ -115,8 +117,10 @@
     <select id="queryTotal" resultType="integer" parameterType="map">
         select count(1) from income_pay_detail ipd
         INNER JOIN user_info ui ON ui.userId=ipd.userId
-        LEFT JOIN store_address s ON s.storeId = ipd.storeId
         LEFT JOIN card_order c ON c.orderNo = ipd.orderNo
+        <!-- 购卡记录优先按订单的具体开通门店显示，避免同商户多门店时显示旧门店。 -->
+        LEFT JOIN store_address s ON s.storeAddrId = c.storeAddressId
+            OR (COALESCE(c.storeAddressId, 0) = 0 AND s.storeId = ipd.storeId)
         LEFT JOIN fit_card f ON f.fitCardId = c.cardId
         <where>
             <!-- 与列表保持相同口径，避免分页总数包含非会员卡购买记录。 -->

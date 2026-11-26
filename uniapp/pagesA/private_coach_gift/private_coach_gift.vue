@@ -39,7 +39,7 @@
 					<input type="number" v-model="lessonCount" placeholder="请输入正整数" @input="resetRequestNo" />
 					<text>节</text>
 				</view>
-				<view class="rule">赠送即时生效、不可撤销；受赠权益继承当前到期时间，且只能预约赠送教练。</view>
+				<view class="rule">赠送即时生效；受赠权益继承当前到期时间。受赠人尚未使用或预约时，教练可从赠送记录回收。</view>
 			</view>
 
 			<view class="submit" :class="{ disabled: submitting || !canSubmit }" @click="confirmGift">
@@ -52,8 +52,13 @@
 					<view class="history-head"><text>{{ item.toMemberName || '未命名会员' }}</text><text>{{ item.lessonCount }} 节</text></view>
 					<view>{{ item.toMemberMobile || '--' }} · {{ item.productName || '私教课程' }}</view>
 					<view>{{ formatTime(item.createdAt) }} · 有效期 {{ expireText(item.expireAt) }}</view>
+					<view class="reclaim-row"><text v-if="item.reclaimedAt">已于 {{ formatTime(item.reclaimedAt) }} 回收</text><view v-else-if="Number(item.canReclaim) === 1" @click="confirmReclaim(item)">回收赠课</view></view>
 				</view>
 				<view class="empty" v-if="loaded && !history.length">暂无赠送记录</view>
+				<view class="load-more" v-if="history.length && !historyNoMore"
+					:class="{ disabled: historyLoading }" @click="loadMoreHistory">
+					{{ historyLoading ? '加载中...' : '加载更多赠送记录' }}
+				</view>
 			</view>
 		</view>
 
@@ -67,7 +72,8 @@
 		getGiftablePrivateBenefits,
 		lookupPrivateGiftMember,
 		giftPrivateLessons,
-		getPrivateGiftHistory
+		getPrivateGiftHistory,
+		reclaimPrivateGift
 	} from '@/api/private-training.js'
 
 	export default {
@@ -83,6 +89,10 @@
 				submitting: false,
 				pendingRequestNo: '',
 				history: [],
+				historyPage: 1,
+				historyNoMore: true,
+				historyLoading: false,
+				historyRequestSeq: 0,
 				loaded: false,
 				unavailableMessage: ''
 			}
@@ -107,23 +117,50 @@
                 uni.navigateTo({ url: '/pagesA/private_coach_workbench/private_coach_workbench' });
             },
 			loadPage(done) {
+				const sequence = ++this.historyRequestSeq;
 				this.unavailableMessage = '';
+				this.historyLoading = false;
 				Promise.all([
 					getGiftablePrivateBenefits(),
 					getPrivateGiftHistory({ page: 1, limit: 50 })
 				]).then((results) => {
+					if (sequence !== this.historyRequestSeq) return;
 					this.benefits = (results[0].data || []).map(item => Object.assign({}, item, {
 						displayName: (item.productName || '私教课程') + '（剩余' + Number(item.remainingLessons || 0) + '节）'
 					}));
-					this.history = ((results[1].data || {}).list) || [];
+					const page = results[1].data || {};
+					this.history = page.list || [];
+					this.historyPage = 1;
+					this.historyNoMore = this.history.length >= Number(page.totalCount || 0) || this.history.length < 50;
 					if (this.benefitIndex >= this.benefits.length) this.benefitIndex = 0;
 				}).catch((e) => {
+					if (sequence !== this.historyRequestSeq) return;
 					this.benefits = [];
 					this.history = [];
+					this.historyNoMore = true;
 					this.unavailableMessage = (e && e.message) || '赠课功能暂不可用';
 				}).then(() => {
-					this.loaded = true;
+					if (sequence === this.historyRequestSeq) this.loaded = true;
 					done && done();
+				});
+			},
+			loadMoreHistory() {
+				if (this.historyLoading || this.historyNoMore) return;
+				const sequence = this.historyRequestSeq;
+				const nextPage = this.historyPage + 1;
+				this.historyLoading = true;
+				getPrivateGiftHistory({ page: nextPage, limit: 50 }).then((res) => {
+					if (sequence !== this.historyRequestSeq) return;
+					const page = res.data || {};
+					const rows = page.list || [];
+					const seen = new Set(this.history.map(item => String(item.giftOrderId)));
+					this.history = this.history.concat(rows.filter(item => !seen.has(String(item.giftOrderId))));
+					this.historyPage = nextPage;
+					this.historyNoMore = nextPage * 50 >= Number(page.totalCount || 0) || rows.length < 50;
+				}).catch((e) => {
+					if (sequence === this.historyRequestSeq) this.config.Toast((e && e.message) || '赠送记录加载失败');
+				}).then(() => {
+					if (sequence === this.historyRequestSeq) this.historyLoading = false;
 				});
 			},
 			onBenefitChange(e) {
@@ -153,9 +190,23 @@
 				const benefit = this.selectedBenefit;
 				uni.showModal({
 					title: '确认赠送',
-					content: '赠送给 ' + (this.member.nickname || ('会员' + this.member.userId)) + ' 共 ' + this.lessonCount + ' 节课？\n赠送后不可撤销。',
+					content: '赠送给 ' + (this.member.nickname || ('会员' + this.member.userId)) + ' 共 ' + this.lessonCount + ' 节课？\n未使用、未预约前可回收。',
 					confirmText: '确认赠送',
 					success: res => { if (res.confirm) this.submitGift(benefit); }
+				});
+			},
+			confirmReclaim(item) {
+				uni.showModal({
+					title: '回收赠课',
+					content: '确认回收赠给 ' + (item.toMemberName || '该会员') + ' 的 ' + item.lessonCount + ' 节课？',
+					success: async res => {
+						if (!res.confirm) return;
+						try {
+							await reclaimPrivateGift({ giftOrderId: item.giftOrderId });
+							this.config.Toast('回收成功');
+							this.loadPage();
+						} catch (e) { this.config.Toast((e && e.message) || '回收失败'); }
+					}
 				});
 			},
 			submitGift(benefit) {
@@ -229,5 +280,8 @@
 	.history-head text:last-child { color: #FF5617; }
 	.history-item { padding: 20rpx 0; border-bottom: 1rpx solid #EEE; color: #888; font-size: 21rpx; line-height: 38rpx; }
 	.history-item:last-child { border-bottom: 0; }
+	.reclaim-row { display: flex; justify-content: flex-end; color: #999; }
+	.reclaim-row view { padding: 6rpx 18rpx; color: #FF5617; border: 1rpx solid #FF5617; border-radius: 22rpx; }
 	.empty { padding: 45rpx 0; color: #999; text-align: center; }
+	.load-more { padding: 28rpx 0 8rpx; color: #FF5617; font-size: 24rpx; text-align: center; }
 </style>

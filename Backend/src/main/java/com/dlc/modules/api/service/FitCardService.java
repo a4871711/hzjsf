@@ -23,6 +23,7 @@ public interface FitCardService {
      *  查询健身卡详情
      */
     Map<String,Object> queryFitCardInfo(Long id);
+    Map<String,Object> queryFitCardInfo(Long id, Long userId);
 
     Coupon queryByCouponId(Long couponId);
 }

@@ -12,9 +12,11 @@ import com.dlc.modules.api.dao.DeviceMapper;
 import com.dlc.modules.api.dao.OpenDoorRecordMapper;
 import com.dlc.modules.api.dao.StoreAddressMapper;
 import com.dlc.modules.api.entity.OpenDoorRecord;
+import com.dlc.modules.api.entity.StoreAddress;
 import com.dlc.modules.api.entity.StoreDeviceV2;
 import com.dlc.modules.api.service.AboutUsService;
 import com.dlc.modules.api.service.DoorAccessService;
+import com.dlc.modules.api.service.impl.DoorAccessTimePolicy;
 import com.dlc.modules.api.service.StoreDeviceV2Service;
 import com.dlc.modules.api.vo.RidoVo;
 import com.dlc.modules.qd.utils.MD5Util;
@@ -149,7 +151,8 @@ public class WefitController extends BaseController{
             }
             String uid = qrcodeData[0].replace("hzjsf_", "");
             //条件一：二维码有效期
-            Long validity = Long.parseLong(qrcodeData[1]) + validDoor * 1000; //二维码附带时间戳，有效时间五分钟
+            Long validity = Long.parseLong(qrcodeData[1])
+                    + (appointmentQr ? DoorAccessTimePolicy.WINDOW_SECONDS : validDoor) * 1000L;
             //条件二：限制扫码用户与门店的距离不超过后台配置距离
             Double longitude = Double.parseDouble(qrcodeData[3]);
             Double latitude = Double.parseDouble(qrcodeData[2]);
@@ -186,14 +189,9 @@ public class WefitController extends BaseController{
             	openDoorRecordMapper.insert(openDoorRecord);
             	return code;
             }
-            // device_store_id 记录用户办卡门店；通卡无专属门店时用扫码门店
-            Long deviceStoreId = parseLongOrZero(deviceMap.get("storeId"));
+            // storeAddrIds 是可使用门店范围，为空表示通店；会员开通门店必须取办卡时的 storeAddressId。
+            openDoorRecord.setDeviceStoreId(resolveMemberStoreId(deviceMap));
             String[] cardStoreAddrIds = CommonUtil.tryStrings(deviceMap.get("storeAddrIds") == null ? "" : String.valueOf(deviceMap.get("storeAddrIds")));
-            if (cardStoreAddrIds.length == 0) {
-                openDoorRecord.setDeviceStoreId(scanStoreId);
-            } else {
-                openDoorRecord.setDeviceStoreId(deviceStoreId);
-            }
             
             Map storeAddress = storeAddressMapper.queryStoreAddressByStoreId(scanStoreId);
             if(storeAddress == null || storeAddress.isEmpty()) {
@@ -269,7 +267,7 @@ public class WefitController extends BaseController{
     private String checkAppointmentQrcode(String failCode, String[] qrcodeData, Long userId,
                                            Long scanStoreId, Long validity, int distance, int distanceDoor,
                                            OpenDoorRecord openDoorRecord) {
-        Long now = new Date().getTime();
+        long now = System.currentTimeMillis();
         if (validity < now) {
             openDoorRecord.setRemark("二维码已过有效期");
             openDoorRecordMapper.insert(openDoorRecord);
@@ -308,6 +306,19 @@ public class WefitController extends BaseController{
             return 0L;
         }
         return Long.parseLong(String.valueOf(value));
+    }
+
+    private Long resolveMemberStoreId(Map deviceMap) {
+        Long openingStoreAddressId = parseLongOrZero(deviceMap.get("storeAddressId"));
+        if (openingStoreAddressId > 0) {
+            StoreAddress openingStoreAddress = storeAddressMapper.selectByPrimaryKey(openingStoreAddressId);
+            if (openingStoreAddress != null && openingStoreAddress.getStoreId() != null) {
+                return openingStoreAddress.getStoreId();
+            }
+        }
+
+        Long legacyStoreId = parseLongOrZero(deviceMap.get("storeId"));
+        return legacyStoreId > 0 ? legacyStoreId : null;
     }
 
     private static int parseIntOrZero(Object value) {

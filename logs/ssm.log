@@ -1,0 +1,244 @@
+[INFO][26-10-10][org.springframework.jdbc.datasource.DriverManagerDataSource]Loaded JDBC driver: com.mysql.cj.jdbc.Driver
+[INFO][26-10-10][org.springframework.beans.factory.xml.XmlBeanDefinitionReader]Loading XML bean definitions from class path resource [org/springframework/jdbc/support/sql-error-codes.xml]
+[INFO][26-10-10][org.springframework.jdbc.support.SQLErrorCodesFactory]SQLErrorCodes loaded: [DB2, Derby, H2, HDB, HSQL, Informix, MS-SQL, MySQL, Oracle, PostgreSQL, Sybase]
+[INFO][26-10-14][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [private-booking-regression.sql]
+[INFO][26-10-14][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [private-booking-regression.sql] in 58 ms.
+[INFO][26-10-21][com.dlc.modules.api.service.impl.CardOrderServiceImpl]创建订单params：{flashSaleActivityId=11, fitCardId=107}========================
+[INFO][26-10-21][com.dlc.modules.api.service.impl.CardOrderServiceImpl]创建订单params：{fitCardId=107}========================
+[INFO][26-10-31][org.flywaydb.core.internal.license.VersionPrinter]Flyway Community Edition 5.2.4 by Boxfuse
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.022s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-10-31][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Successfully applied 1 migration to schema `commission_type_regression` (execution time 00:00.037s)
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.005s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-10-31][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[ERROR][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.003s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Successfully applied 1 migration to schema `commission_type_regression` (execution time 00:00.024s)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 2 migrations (execution time 00:00.003s)
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 20261031.01
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Schema `commission_type_regression` is up to date. No migration necessary.
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.003s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-10-31][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[ERROR][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.002s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[ERROR][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [lesson-commission-regression.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [lesson-commission-regression.sql] in 37 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql] in 5 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [db/migration/V20261024_02__private_settlement_repair_audit.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [db/migration/V20261024_02__private_settlement_repair_audit.sql] in 4 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [lesson-commission-regression.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [lesson-commission-regression.sql] in 33 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql] in 4 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [db/migration/V20261024_02__private_settlement_repair_audit.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [db/migration/V20261024_02__private_settlement_repair_audit.sql] in 4 ms.
+[INFO][26-10-31][org.flywaydb.core.internal.license.VersionPrinter]Flyway Community Edition 5.2.4 by Boxfuse
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.023s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[ERROR][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbRepair]Successfully repaired schema history table `commission_type_regression`.`flyway_schema_history` (execution time 00:00.009s).
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 2 migrations (execution time 00:00.005s)
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Successfully applied 1 migration to schema `commission_type_regression` (execution time 00:00.029s)
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.005s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-10-31][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Successfully applied 1 migration to schema `commission_type_regression` (execution time 00:00.028s)
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.002s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-10-31][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[ERROR][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.005s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Successfully applied 1 migration to schema `commission_type_regression` (execution time 00:00.033s)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 2 migrations (execution time 00:00.004s)
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 20261031.01
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Schema `commission_type_regression` is up to date. No migration necessary.
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.003s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-10-31][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[ERROR][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.002s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[ERROR][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-10-31][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-10-31][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.014s)
+[INFO][26-10-31][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[ERROR][26-10-31][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [lesson-commission-regression.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [lesson-commission-regression.sql] in 90 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql] in 16 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [db/migration/V20261024_02__private_settlement_repair_audit.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [db/migration/V20261024_02__private_settlement_repair_audit.sql] in 8 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [lesson-commission-regression.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [lesson-commission-regression.sql] in 115 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql] in 10 ms.
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [db/migration/V20261024_02__private_settlement_repair_audit.sql]
+[INFO][26-10-31][org.springframework.jdbc.datasource.init.ScriptUtils]Executed SQL script from class path resource [db/migration/V20261024_02__private_settlement_repair_audit.sql] in 13 ms.
+[INFO][26-11-01][org.flywaydb.core.internal.license.VersionPrinter]Flyway Community Edition 5.2.4 by Boxfuse
+[INFO][26-11-01][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.023s)
+[INFO][26-11-01][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[ERROR][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbRepair]Successfully repaired schema history table `commission_type_regression`.`flyway_schema_history` (execution time 00:00.010s).
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 2 migrations (execution time 00:00.006s)
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Successfully applied 1 migration to schema `commission_type_regression` (execution time 00:00.027s)
+[INFO][26-11-01][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.006s)
+[INFO][26-11-01][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-11-01][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[ERROR][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-11-01][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.003s)
+[INFO][26-11-01][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Successfully applied 1 migration to schema `commission_type_regression` (execution time 00:00.027s)
+[INFO][26-11-01][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.002s)
+[INFO][26-11-01][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-11-01][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[ERROR][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-11-01][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.002s)
+[INFO][26-11-01][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[ERROR][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-11-01][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.002s)
+[INFO][26-11-01][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Successfully applied 1 migration to schema `commission_type_regression` (execution time 00:00.039s)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 2 migrations (execution time 00:00.003s)
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 20261031.01
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Schema `commission_type_regression` is up to date. No migration necessary.
+[INFO][26-11-01][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.001s)
+[INFO][26-11-01][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-11-01][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[ERROR][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-11-01][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.001s)
+[INFO][26-11-01][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Successfully applied 1 migration to schema `commission_type_regression` (execution time 00:00.026s)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 2 migrations (execution time 00:00.002s)
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 20261031.01
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Schema `commission_type_regression` is up to date. No migration necessary.
+[INFO][26-11-01][org.flywaydb.core.internal.database.DatabaseFactory]Database: jdbc:mysql://127.0.0.1:33317/commission_type_regression (MySQL 9.5)
+[WARN][26-11-01][org.flywaydb.core.internal.database.base.Database]Flyway upgrade recommended: MySQL 9.5 is newer than this version of Flyway and support has not been tested.
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbValidate]Successfully validated 1 migration (execution time 00:00.001s)
+[INFO][26-11-01][org.flywaydb.core.internal.schemahistory.JdbcTableSchemaHistory]Creating Schema History table: `commission_type_regression`.`flyway_schema_history`
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbBaseline]Successfully baselined schema with version: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Current version of schema `commission_type_regression`: 0
+[INFO][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migrating schema `commission_type_regression` to version 20261031.01 - commission rule product type
+[WARN][26-11-01][org.flywaydb.core.internal.sqlscript.DefaultSqlScriptExecutor]DB: PROCEDURE commission_type_regression.migrate_commission_product_type_20261031 does not exist (SQL State: 42000 - Error Code: 1305)
+[ERROR][26-11-01][org.flywaydb.core.internal.command.DbMigrate]Migration of schema `commission_type_regression` to version 20261031.01 - commission rule product type failed! Please restore backups and roll back database and code!
+[INFO][26-11-01][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [lesson-commission-regression.sql]
+[INFO][26-11-01][org.springframework.jdbc.datasource.init.ScriptUtils]Executing SQL script from class path resource [lesson-commission-regression.sql]

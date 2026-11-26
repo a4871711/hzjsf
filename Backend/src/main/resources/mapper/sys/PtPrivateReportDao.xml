@@ -10,8 +10,9 @@
        1) 已完成预约(appointment_status=3)按 finish_at 落统计日;beginDate/endDate 必填,门店隔离 storeIds。
        2) 单次收入 = 净实收(o.paid_amount-o.refund_amount) / 订单总课时(o.lesson_count) * 本次完成课时(a.lesson_count)。
           【先算后汇总】: 逐 appointment 行算 unitIncome 再 SUM,严禁"先 SUM 金额/课时再除"(多订单口径会串味)。
-       3) 单次课时提成成本 = 单次收入 * 按课时提成比例;历史固定 lesson_fee 规则仍按固定金额兼容;
-          缺配按课时提成规则视为 0 且该行进 abnormalList 异常分流。用标量子查询 LIMIT 1 保证每行仅 1 个成本值。
+       3) 应计提成成本按当前规则测算：新版按节为实收单价*(课程分成+等级提成)，赠课不计提；
+          旧版计算及固定 lesson_fee 保持兼容。包月采用完整分项结算快照分配成本；缺少配置或完整快照的行列入待核对，毛利不输出。
+          用标量子查询 LIMIT 1 保证每行仅 1 个成本值，实际已到账另看结算报表。
        4) o.lesson_count>0 强约束防除零(=0 进异常列表,不进正式汇总)。
        5) 毛利=收入-成本;毛利率=毛利/收入*100,收入=0 显示 0。金额一律 ROUND(...,2)。
      订单及预约中的 store_id 对应 `store_address.storeAddrId`,不是旧表 `store.storeId`。 -->
@@ -47,26 +48,74 @@
         ( (o.paid_amount - o.refund_amount) / o.lesson_count * a.lesson_count )
     </sql>
 
-    <!-- 单行成本: 新规则按单次收入*比例，历史固定课时费按固定金额*本次课时，缺配为0。
-         标量子查询按优先级排序取 1 条: 先课程精确(product_id=a.product_id 排前),再门店精确(store_id=a.store_id 排前),
-         product_id/store_id 命中范围为 {精确, 0不限};effective_time<=now 或 NULL。 -->
+    <!-- 应计成本按当前规则测算；实际到账另看结算报表。新版按节使用实收单价*(课程+等级)，赠课不计提。
+         标量子查询按优先级排序取 1 条: 先商品类型精确(product_type_id=o.product_type_id 排前),再门店精确(store_id=a.store_id 排前),
+         product_type_id/store_id 命中范围为 {精确, 0不限};effective_time<=now 或 NULL。 -->
+    <sql id="LessonGradeRate">
+        (SELECT gl.lesson_commission_rate FROM pt_coach_level gl
+         WHERE gl.level_name=c.coach_level AND gl.deleted=0 AND gl.status=1
+         ORDER BY gl.id LIMIT 1)
+    </sql>
+    <!-- 包月完整快照按完成预约分配，最大预约id吸收分尾差，整期汇总严格等于课程+等级。
+         完成记录数量与结算快照不符时返回NULL，进入待核对，不猜测历史课程或等级金额。 -->
+    <sql id="MonthlySnapshotAppointments">
+        FROM pt_private_appointment ma WHERE ma.order_id=md.order_id AND ma.coach_id=md.coach_id
+          AND ma.store_id=md.store_id AND ma.deleted=0 AND ma.appointment_status=3
+          AND TIMESTAMP(ma.appointment_date,ma.start_time)&gt;=cy.start_at
+          AND TIMESTAMP(ma.appointment_date,ma.start_time)&lt;cy.end_at
+    </sql>
+    <sql id="MonthlySnapshotCost">
+        (SELECT CASE WHEN a.id=(SELECT MAX(ma.id) <include refid="MonthlySnapshotAppointments"/>)
+             THEN md.theoretical_amount-TRUNCATE(md.theoretical_amount/md.lesson_count,2)*(md.lesson_count-1)
+             ELSE TRUNCATE(md.theoretical_amount/md.lesson_count,2) END
+         FROM pt_private_settlement_detail md JOIN pt_private_settlement_cycle cy ON cy.id=md.cycle_id
+         WHERE md.order_id=o.id AND md.coach_id=a.coach_id AND md.store_id=a.store_id AND md.settlement_type=2
+           AND cy.status=1 AND md.course_amount IS NOT NULL AND md.grade_amount IS NOT NULL
+           AND md.theoretical_amount=md.course_amount+md.grade_amount AND md.lesson_count&gt;0
+           AND TIMESTAMP(a.appointment_date,a.start_time)&gt;=cy.start_at
+           AND TIMESTAMP(a.appointment_date,a.start_time)&lt;cy.end_at
+           AND md.lesson_count=(SELECT COUNT(*) <include refid="MonthlySnapshotAppointments"/>)
+         ORDER BY md.id DESC LIMIT 1)
+    </sql>
+    <sql id="LessonRuleValid">
+        ((fr.commission_rate&gt;0 AND fr.commission_rate&lt;=100)
+          OR (IFNULL(fr.commission_rate,0)=0 AND fr.lesson_fee&gt;0))
+    </sql>
+    <sql id="LessonRuleFrom">
+        FROM pt_coach_fee_rule fr WHERE fr.coach_id=a.coach_id AND fr.rule_type=1 AND fr.status=1
+          AND o.product_type_id > 0 AND fr.product_type_id IN(o.product_type_id,0) AND fr.store_id IN(a.store_id,0)
+          AND (fr.effective_time IS NULL OR fr.effective_time&lt;=NOW())
+        ORDER BY (fr.product_type_id=o.product_type_id) DESC,(fr.store_id=a.store_id) DESC,fr.id LIMIT 1
+    </sql>
+    <sql id="RowCostUnknown">
+        (CASE WHEN o.order_source=1 THEN 0
+          WHEN o.settlement_version=1 AND o.settlement_mode=2
+            THEN CASE WHEN <include refid="MonthlySnapshotCost"/> IS NULL THEN 1 ELSE 0 END
+          WHEN IFNULL((SELECT CASE WHEN <include refid="LessonRuleValid"/>
+                AND (o.settlement_version&lt;&gt;1 OR o.settlement_mode&lt;&gt;1
+                  OR <include refid="LessonGradeRate"/> BETWEEN 0 AND 100) THEN 1 ELSE 0 END
+              <include refid="LessonRuleFrom"/>),0)=1 THEN 0 ELSE 1 END)
+    </sql>
     <sql id="RowCost">
-        ( IFNULL((
+        ( CASE WHEN o.order_source=1 THEN 0
+          WHEN o.settlement_version=1 AND o.settlement_mode=2 THEN IFNULL(<include refid="MonthlySnapshotCost"/>,0)
+          ELSE IFNULL((
             SELECT CASE
+                     WHEN NOT IFNULL(<include refid="LessonRuleValid"/>,0) THEN 0
+                     WHEN o.settlement_version=1 AND o.settlement_mode=1 THEN
+                       CASE WHEN <include refid="LessonGradeRate"/> BETWEEN 0 AND 100 THEN
+                         CASE WHEN IFNULL(fr.commission_rate,0) &gt; 0 THEN
+                           ROUND(ROUND(o.paid_amount/o.lesson_count,8)
+                             *(fr.commission_rate+<include refid="LessonGradeRate"/>)/100,2)
+                         ELSE ROUND(IFNULL(fr.lesson_fee,0)+ROUND(o.paid_amount/o.lesson_count,8)
+                             *<include refid="LessonGradeRate"/>/100,2) END
+                       ELSE 0 END
                      WHEN IFNULL(fr.commission_rate, 0) &gt; 0
                        THEN <include refid="RowIncome"/> * fr.commission_rate / 100
                      ELSE IFNULL(fr.lesson_fee, 0) * a.lesson_count
                    END
-            FROM pt_coach_fee_rule fr
-            WHERE fr.coach_id = a.coach_id
-              AND fr.rule_type = 1
-              AND fr.status = 1
-              AND fr.product_id IN (a.product_id, 0)
-              AND fr.store_id IN (a.store_id, 0)
-              AND (fr.effective_time IS NULL OR fr.effective_time &lt;= NOW())
-            ORDER BY (fr.product_id = a.product_id) DESC, (fr.store_id = a.store_id) DESC
-            LIMIT 1
-          ), 0) )
+            <include refid="LessonRuleFrom"/>
+          ), 0) END )
     </sql>
 
     <!-- 公共筛选: 已完成核销 + 统计区间(finish_at 落当天,止日含当天) + 门店隔离 + 教练/课程模糊 + 防除零 -->
@@ -123,6 +172,8 @@
     <select id="summary" resultType="com.dlc.modules.sys.vo.PrivateReportSummaryVo">
         SELECT
             COUNT(1)                                                   AS salesOrderCount,
+            <!-- 统计已退款订单数（订单状态为已退款或已登记退款金额大于0） -->
+            IFNULL(SUM(CASE WHEN o.order_status = 4 OR IFNULL(o.refund_amount, 0) &gt; 0 THEN 1 ELSE 0 END), 0) AS refundOrderCount,
             COUNT(DISTINCT o.store_id)                                 AS storeCount,
             ROUND(IFNULL(SUM(o.paid_amount), 0), 2)                    AS paidAmount,
             ROUND(IFNULL(SUM(o.refund_amount), 0), 2)                  AS refundAmount,
@@ -140,9 +191,12 @@
             IFNULL(SUM(a.lesson_count), 0)                              AS totalLessons,
             ROUND(IFNULL(SUM(<include refid="RowIncome"/>), 0), 2)      AS income,
             ROUND(IFNULL(SUM(<include refid="RowCost"/>), 0), 2)        AS cost,
-            ROUND(IFNULL(SUM(<include refid="RowIncome"/>), 0)
-                  - IFNULL(SUM(<include refid="RowCost"/>), 0), 2)      AS grossProfit,
-            CASE WHEN IFNULL(SUM(<include refid="RowIncome"/>), 0) = 0 THEN 0
+            IFNULL(SUM(<include refid="RowCostUnknown"/>),0) AS costUnknownCount,
+            CASE WHEN IFNULL(SUM(<include refid="RowCostUnknown"/>),0)&gt;0 THEN NULL
+                 ELSE ROUND(IFNULL(SUM(<include refid="RowIncome"/>),0)
+                      -IFNULL(SUM(<include refid="RowCost"/>),0),2) END AS grossProfit,
+            CASE WHEN IFNULL(SUM(<include refid="RowCostUnknown"/>),0)&gt;0 THEN NULL
+                 WHEN IFNULL(SUM(<include refid="RowIncome"/>), 0) = 0 THEN 0
                  ELSE ROUND( (IFNULL(SUM(<include refid="RowIncome"/>), 0)
                               - IFNULL(SUM(<include refid="RowCost"/>), 0))
                            / SUM(<include refid="RowIncome"/>) * 100, 2)
@@ -197,9 +251,12 @@
             IFNULL(SUM(a.lesson_count), 0)                             AS finishLessons,
             ROUND(IFNULL(SUM(<include refid="RowIncome"/>), 0), 2)     AS income,
             ROUND(IFNULL(SUM(<include refid="RowCost"/>), 0), 2)       AS cost,
-            ROUND(IFNULL(SUM(<include refid="RowIncome"/>), 0)
-                  - IFNULL(SUM(<include refid="RowCost"/>), 0), 2)     AS grossProfit,
-            CASE WHEN IFNULL(SUM(<include refid="RowIncome"/>), 0) = 0 THEN 0
+            IFNULL(SUM(<include refid="RowCostUnknown"/>),0) AS costUnknownCount,
+            CASE WHEN IFNULL(SUM(<include refid="RowCostUnknown"/>),0)&gt;0 THEN NULL
+                 ELSE ROUND(IFNULL(SUM(<include refid="RowIncome"/>),0)
+                      -IFNULL(SUM(<include refid="RowCost"/>),0),2) END AS grossProfit,
+            CASE WHEN IFNULL(SUM(<include refid="RowCostUnknown"/>),0)&gt;0 THEN NULL
+                 WHEN IFNULL(SUM(<include refid="RowIncome"/>), 0) = 0 THEN 0
                  ELSE ROUND( (IFNULL(SUM(<include refid="RowIncome"/>), 0)
                               - IFNULL(SUM(<include refid="RowCost"/>), 0))
                            / SUM(<include refid="RowIncome"/>) * 100, 2)
@@ -238,9 +295,12 @@
             IFNULL(SUM(a.lesson_count), 0)                             AS finishLessons,
             ROUND(IFNULL(SUM(<include refid="RowIncome"/>), 0), 2)     AS income,
             ROUND(IFNULL(SUM(<include refid="RowCost"/>), 0), 2)       AS cost,
-            ROUND(IFNULL(SUM(<include refid="RowIncome"/>), 0)
-                  - IFNULL(SUM(<include refid="RowCost"/>), 0), 2)     AS grossProfit,
-            CASE WHEN IFNULL(SUM(<include refid="RowIncome"/>), 0) = 0 THEN 0
+            IFNULL(SUM(<include refid="RowCostUnknown"/>),0) AS costUnknownCount,
+            CASE WHEN IFNULL(SUM(<include refid="RowCostUnknown"/>),0)&gt;0 THEN NULL
+                 ELSE ROUND(IFNULL(SUM(<include refid="RowIncome"/>),0)
+                      -IFNULL(SUM(<include refid="RowCost"/>),0),2) END AS grossProfit,
+            CASE WHEN IFNULL(SUM(<include refid="RowCostUnknown"/>),0)&gt;0 THEN NULL
+                 WHEN IFNULL(SUM(<include refid="RowIncome"/>), 0) = 0 THEN 0
                  ELSE ROUND( (IFNULL(SUM(<include refid="RowIncome"/>), 0)
                               - IFNULL(SUM(<include refid="RowCost"/>), 0))
                            / SUM(<include refid="RowIncome"/>) * 100, 2)
@@ -312,7 +372,7 @@
         </where>
     </select>
 
-    <!-- ========== 6) 异常数据列表(缺门店/缺教练/未配课时费/课时非法),不进正式汇总 ==========
+    <!-- ========== 6) 异常数据列表(缺门店/缺教练/未配提成/课时非法)，配置缺失时成本暂按0待核对 ==========
          此处不复用 BaseFilter(其含 lesson_count>0 与 store/coach 有效约束会把异常行滤掉),
          异常判定用 LEFT JOIN 判 NULL + lesson_count<=0。门店隔离仍生效。 -->
     <sql id="AbnormalFilter">
@@ -338,8 +398,7 @@
         </if>
         AND ( s.storeAddrId IS NULL
               OR c.id IS NULL
-              OR fr.id IS NULL
-              OR (IFNULL(fr.commission_rate, 0) &lt;= 0 AND IFNULL(fr.lesson_fee, 0) &lt;= 0)
+              OR (o.order_source&lt;&gt;1 AND <include refid="RowCostUnknown"/>=1)
               OR o.lesson_count &lt;= 0 )
     </sql>
 
@@ -351,10 +410,10 @@
             WHERE fx.coach_id = a.coach_id
               AND fx.rule_type = 1
               AND fx.status = 1
-              AND fx.product_id IN (a.product_id, 0)
+              AND o.product_type_id > 0 AND fx.product_type_id IN (o.product_type_id, 0)
               AND fx.store_id IN (a.store_id, 0)
               AND (fx.effective_time IS NULL OR fx.effective_time &lt;= NOW())
-            ORDER BY (fx.product_id = a.product_id) DESC, (fx.store_id = a.store_id) DESC
+            ORDER BY (fx.product_type_id = o.product_type_id) DESC, (fx.store_id = a.store_id) DESC, fx.id
             LIMIT 1
         )
     </sql>
@@ -370,9 +429,14 @@
                 WHEN s.storeAddrId IS NULL   THEN '完成记录缺少门店'
                 WHEN c.id IS NULL            THEN '完成记录缺少教练'
                 WHEN o.lesson_count &lt;= 0    THEN '订单总课时非法(无法折算收入)'
+                WHEN o.settlement_version=1 AND o.settlement_mode=2
+                                                THEN '包月成本待核对(尚无完整分项结算快照)'
+                WHEN o.settlement_version=1 AND o.settlement_mode=1
+                     AND (<include refid="LessonGradeRate"/> IS NULL
+                       OR <include refid="LessonGradeRate"/> NOT BETWEEN 0 AND 100)
+                                                THEN '等级授课提成未配置或无效(课时成本按0)'
                 WHEN fr.id IS NULL           THEN '按课时提成未配置(课时成本按0)'
-                WHEN IFNULL(fr.commission_rate, 0) &lt;= 0
-                     AND IFNULL(fr.lesson_fee, 0) &lt;= 0
+                WHEN NOT IFNULL(<include refid="LessonRuleValid"/>,0)
                                                 THEN '按课时提成比例无效(课时成本按0)'
             END                                   AS abnormalReason
         FROM pt_private_appointment a

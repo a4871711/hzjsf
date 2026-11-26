@@ -44,6 +44,10 @@
 			}
 		},
 		methods: {
+            pendingInviteCode() {
+                const invite = uni.getStorageSync('friendInvitePending');
+                return invite && /^[a-f0-9]{32}$/.test(invite.code || '') && Date.now() - invite.savedAt < 7 * 86400000 ? invite.code : '';
+            },
 			getchecked(val) {
 				this.checked = val
 			},
@@ -53,6 +57,10 @@
 					this.config.Toast('请先阅读并同意用户协议！')
 					return;
 				}
+                if (!e.detail || e.detail.errMsg !== 'getPhoneNumber:ok' || !e.detail.code) {
+                    this.config.Toast('请授权手机号后登录');
+                    return;
+                }
 				const that = this;
 				uni.login({
 					provider: 'weixin', //使用微信登录
@@ -63,12 +71,15 @@
 							let wxCode = loginRes.code
 							// 请求后端微信登录接口
 							wxLogin({
-								wxCode: wxCode
+								wxCode: wxCode,
+                                inviteCode: that.pendingInviteCode()
 							}).then((res) => {
+                                if (!res || res.code !== 1 || !res.data || !res.data.userInfo) { that.config.Toast((res && res.msg) || '登录失败'); return; }
+                                uni.removeStorageSync('friendInvitePending');
 								// res.data.userInfo.phone = null; //这里假设没有手机号，是新用户
 								that.$store.commit('token', res.data.userInfo.token)
 								uni.setStorageSync('token', res.data.userInfo.token);
-								if (e.detail.errMsg = 'getPhoneNumber:ok') {
+								if (e.detail && e.detail.errMsg === 'getPhoneNumber:ok') {
 									let wxPhoneCode = e.detail.code
 									// 用户绑定手机号
 									wxBindPhone({

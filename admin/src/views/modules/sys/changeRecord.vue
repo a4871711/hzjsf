@@ -56,12 +56,12 @@ export default {
 			tableData: [],
 			tableCols: [
 				{ label: '姓名', prop: 'nickname' },
-				{ label: '手机号码', prop: 'phone' },
-				{ label: "头像", prop: "headImgUrl", type: 'image' },
+				{ label: '手机号码', prop: 'userPhone', formatter: e => e.userPhone || e.phone || '-' },
+				{ label: "头像", prop: "headImgUrl", type: 'image', emptyText: '未上传', imageErrorText: '加载失败' },
 				{ label: '开通门店', prop: 'storeName' },
 				{ label: '更换门店', prop: 'newStoreName' },
-				{ label: "可用门店", prop: "supportStoreName" },
-				{ label: "会员类型", prop: "ctName" },
+				{ label: "可用门店", prop: "supportStoreName", formatter: e => e.supportStoreName || '未记录' },
+				{ label: "会员类型", prop: "ctName", formatter: e => e.ctName || '未记录' },
 				{
 					label: '签约状态',
 					prop: 'wtStateDesc',			

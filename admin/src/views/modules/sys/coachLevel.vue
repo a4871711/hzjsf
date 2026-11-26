@@ -1,6 +1,6 @@
 <template>
   <div>
-    <el-alert type="info" :closable="false" show-icon title="按节课时费使用实际授课教练当前等级的授课提成比例；未配置比例会阻止按节结算，0% 表示明确不计提。已结算记录不随等级配置变化。" style="margin-bottom:16px" />
+    <el-alert type="info" :closable="false" show-icon title="按节结算包含课程分成和等级提成，两项比例相加（如课程40%＋等级1%＝41%）。等级提成取实际授课教练当前等级；0%表示不加等级提成，未配置会阻止结算。课程分成按上课门店匹配规则，已结算记录保留原账。" style="margin-bottom:16px" />
     <r-table
       :isSelection="false"
       :isHandle="true"

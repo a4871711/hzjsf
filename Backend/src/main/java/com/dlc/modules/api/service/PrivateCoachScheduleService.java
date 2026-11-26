@@ -6,6 +6,7 @@ import java.util.Map;
 public interface PrivateCoachScheduleService {
 
     Map<String, Object> list(Long userId);
+    Map<String, Object> issueSignCode(Long userId, Long storeId);
 
     void save(Long userId, Long storeId, Integer weekday, String startTime,
               String endTime, Integer isEnabled);

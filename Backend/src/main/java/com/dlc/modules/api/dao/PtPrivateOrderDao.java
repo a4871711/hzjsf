@@ -73,8 +73,6 @@ public interface PtPrivateOrderDao {
      */
     Map<String, Object> selectGroupBuyActivity(@Param("activityId") Long activityId);
 
-    /** 秒杀活动只读查价:同 selectGroupBuyActivity 口径 */
-    Map<String, Object> selectFlashSaleActivity(@Param("activityId") Long activityId);
 
     /* ==================== 第13步 支付成功回调(updatePrivateOrder) ==================== */
 
@@ -90,8 +88,10 @@ public interface PtPrivateOrderDao {
     /** 拼团活动已售 CAS(activity_stock 为 NULL 不限量);0行=活动售罄 */
     int increaseGroupBuySoldCount(@Param("activityId") Long activityId);
 
-    /** 秒杀活动已售 CAS(activity_stock 必填);0行=活动售罄 */
-    int increaseFlashSaleSoldCount(@Param("activityId") Long activityId);
+    /** 秒杀单品限购，包含待支付和已支付订单，取消/退款后释放。 */
+    int countMemberFlashProductOrders(@Param("memberId") Long memberId,
+                                     @Param("activityId") Long activityId,
+                                     @Param("productId") Long productId);
 
     /** 附赠团课权益规则(is_enabled=1 且 status=1 启用才发放),null=未配置/未启用 */
     Map<String, Object> selectGroupBenefitRule(@Param("productId") Long productId);

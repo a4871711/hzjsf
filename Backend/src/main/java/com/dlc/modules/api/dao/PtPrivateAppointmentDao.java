@@ -66,7 +66,9 @@ public interface PtPrivateAppointmentDao {
                                                     @Param("periodEndExclusive") String periodEndExclusive);
 
     /** 取消:1已预约→2已取消 + cancel_at + 置 slot_key=NULL 释放一对一占位;WHERE status=1 幂等,0行=已被处理 */
-    int cancelAppointment(@Param("id") Long id, @Param("cancelReason") String cancelReason);
+    int cancelAppointment(@Param("id") Long id, @Param("cancelReason") String cancelReason,
+                          @Param("cancelActorType") Integer cancelActorType,
+                          @Param("cancelActorId") Long cancelActorId);
 
     /** 完成核销:1已预约→3已完成 + finish_at;WHERE status=1 幂等,0行=已被处理 */
     int finishAppointment(@Param("id") Long id, @Param("operatorId") Long operatorId);
@@ -96,28 +98,32 @@ public interface PtPrivateAppointmentDao {
 
     /** 代约取会员对该商品当前可用权益:status=1 未过期 remaining>=1,先到期先用 */
     PtMemberPrivateBenefitEntity selectUsableBenefit(@Param("memberId") Long memberId,
-                                                     @Param("productId") Long productId,
-                                                     @Param("coachId") Long coachId);
+                                                     @Param("productId") Long productId);
 
     /** 教练最近预约(后台教练详情只读抽屉用,联表回填会员/商品/门店名),按上课时间倒序取 limit 条 */
     List<PtPrivateAppointmentEntity> queryRecentByCoach(@Param("coachId") Long coachId,
                                                         @Param("limit") Integer limit);
 
-    /** 教练首页今日私教课程，包含已预约、已取消、已完成和爽约，按开始时间升序展示 */
-    List<PtPrivateAppointmentEntity> queryTodayByCoach(@Param("coachId") Long coachId);
+    /** 教练首页指定日期私教课程，包含已预约、已取消、已完成和爽约。 */
+    List<PtPrivateAppointmentEntity> queryByCoachDate(@Param("coachId") Long coachId,
+                                                       @Param("date") String date);
 
     /** 当前处于预约开门时间窗内的预约，优先最近开课的一条。 */
-    PtPrivateAppointmentEntity queryCurrentDoorAppointment(@Param("memberId") Long memberId);
+    PtPrivateAppointmentEntity queryCurrentDoorAppointment(@Param("memberId") Long memberId, @Param("now") String now);
 
     /** 下一条尚未到开门时间的有效预约。 */
-    PtPrivateAppointmentEntity queryNextDoorAppointment(@Param("memberId") Long memberId);
+    PtPrivateAppointmentEntity queryNextDoorAppointment(@Param("memberId") Long memberId, @Param("now") String now);
 
     /** 当日刚超过开门时间窗的预约，用于返回明确的已失效原因。 */
-    PtPrivateAppointmentEntity queryExpiredTodayDoorAppointment(@Param("memberId") Long memberId);
+    PtPrivateAppointmentEntity queryExpiredTodayDoorAppointment(@Param("memberId") Long memberId, @Param("now") String now);
 
     /** 扫码时按预约ID和会员重新取数，禁止只信二维码内容。 */
     PtPrivateAppointmentEntity queryDoorAppointmentById(@Param("appointmentId") Long appointmentId,
                                                          @Param("memberId") Long memberId);
+
+    /** 扫门店码后自动选择当前签课窗内时间最近的一条预约并加锁。 */
+    PtPrivateAppointmentEntity selectSignCandidateForUpdate(@Param("memberId") Long memberId,
+                                                             @Param("storeId") Long storeId);
 
     /* ==================== 第5/7步护栏回填(sys 侧删除/改排班引用校验) ==================== */
 

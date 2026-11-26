@@ -5,7 +5,7 @@
      sys 目录 XML 热刷新,改完免重启。
      预约表无快照列:会员联 user_info、教练联 pt_coach、商品联 pt_product、门店联 store、权益编号联权益表;
      appointment_date/start_time/end_time 为 DATE/TIME 列,与 api 侧同口径 DATE_FORMAT 输出;
-     预约来源:created_by=member_id 判自约,否则为教练代约(管理员ID)。 -->
+     预约来源与取消人均读取显式审计字段，避免再按 created_by 猜测。 -->
 <mapper namespace="com.dlc.modules.sys.dao.SysPrivateAppointmentDao">
 
     <!-- 公共筛选(不含 appointmentStatus,供列表与统计卡共用;统计卡按状态 CASE 分桶) -->
@@ -19,6 +19,9 @@
         </if>
         <if test="storeId != null and storeId != ''">
             AND a.store_id = #{storeId}
+        </if>
+        <if test="sourceType != null and sourceType != ''">
+            AND a.source_type = #{sourceType}
         </if>
         <!-- 上课日期区间(appointment_date 为 DATE 列,闭区间即可含当天) -->
         <if test="startDate != null and startDate != ''">
@@ -41,12 +44,17 @@
         LEFT JOIN store_address sa ON sa.storeAddrId = a.store_id
         LEFT JOIN store s ON s.storeId = sa.storeId
         LEFT JOIN pt_member_private_benefit b ON b.id = a.benefit_id
+        LEFT JOIN pt_private_order po ON po.id = a.order_id
+        LEFT JOIN user_info cancel_u ON cancel_u.userId = a.cancel_actor_id AND a.cancel_actor_type IN (1, 2)
+        LEFT JOIN pt_coach cancel_c ON cancel_c.user_id = a.cancel_actor_id AND a.cancel_actor_type = 2
+        LEFT JOIN sys_user cancel_su ON cancel_su.user_id = a.cancel_actor_id AND a.cancel_actor_type = 4
     </sql>
 
     <sql id="Columns">
         a.id,
         a.appointment_no      AS appointmentNo,
         a.order_id            AS orderId,
+        po.order_no           AS orderNo,
         a.benefit_id          AS benefitId,
         b.benefit_no          AS benefitNo,
         a.member_id           AS memberId,
@@ -62,12 +70,22 @@
         DATE_FORMAT(a.start_time, '%H:%i')          AS startTime,
         DATE_FORMAT(a.end_time, '%H:%i')            AS endTime,
         a.lesson_count        AS lessonCount,
+        CASE WHEN a.appointment_status IN (2, 4) THEN 0 ELSE a.lesson_count END AS consumedLessonCount,
         a.appointment_status  AS appointmentStatus,
         a.auto_process AS autoProcess,
+        a.source_type AS sourceType,
         a.cancel_reason       AS cancelReason,
+        a.cancel_actor_type AS cancelActorType,
+        a.cancel_actor_id AS cancelActorId,
+        CASE a.cancel_actor_type
+          WHEN 1 THEN CONCAT(COALESCE(cancel_u.nickname, '会员'), '（', a.cancel_actor_id, '）')
+          WHEN 2 THEN CONCAT(COALESCE(cancel_c.coach_name, cancel_u.nickname, '教练'), '（', a.cancel_actor_id, '）')
+          WHEN 3 THEN '系统'
+          WHEN 4 THEN CONCAT(COALESCE(cancel_su.username, '后台操作员'), '（', a.cancel_actor_id, '）')
+          ELSE NULL END AS cancelActorName,
         a.remark              AS remark,
         a.created_by          AS createdBy,
-        (CASE WHEN a.created_by = a.member_id THEN 0 ELSE 1 END) AS proxyBook,
+        (CASE WHEN a.source_type = 1 THEN 0 ELSE 1 END) AS proxyBook,
         DATE_FORMAT(a.cancel_at, '%Y-%m-%d %H:%i:%s')  AS cancelAt,
         DATE_FORMAT(a.finish_at, '%Y-%m-%d %H:%i:%s')  AS finishAt,
         DATE_FORMAT(a.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt
@@ -182,11 +200,7 @@
         LIMIT 20
     </select>
 
-    <!--
-      代预约会员候选:
-      1. 管理员只能搜索管辖门店会员;
-      2. 已选教练时,再限制会员当前门店必须属于该教练,提前减少提交后的匹配失败。
-    -->
+    <!-- 会员候选按可用权益和可预约门店筛选，不依赖会员当前门店或销售/服务人。 -->
     <select id="queryMemberOptions" resultType="java.util.LinkedHashMap">
         SELECT
             u.userId AS id,
@@ -201,20 +215,31 @@
           AND (CAST(u.userId AS CHAR) LIKE concat('%', #{keyword}, '%')
                OR u.nickname LIKE concat('%', #{keyword}, '%')
                OR u.phone LIKE concat('%', #{keyword}, '%'))
-        <if test="storeIds != null and storeIds != ''">
-            AND u.nowStoreId IN (${storeIds})
-        </if>
-        <if test="coachId != null">
-            AND EXISTS (SELECT 1 FROM pt_coach_store_rel r
-                        WHERE r.coach_id = #{coachId} AND r.store_id = u.nowStoreId)
-        </if>
+        AND EXISTS (
+            SELECT 1 FROM pt_member_private_benefit b
+            INNER JOIN pt_product p ON p.id = b.product_id AND p.deleted = 0
+            INNER JOIN pt_product_store_rel psr ON psr.product_id = b.product_id
+            INNER JOIN pt_coach_store_rel csr ON csr.store_id = psr.store_id
+            INNER JOIN pt_coach c ON c.id = csr.coach_id AND c.status = 1 AND c.deleted = 0
+            INNER JOIN pt_coach_schedule sch ON sch.coach_id = c.id
+                AND sch.store_id = csr.store_id AND sch.is_enabled = 1
+            WHERE b.member_id = u.userId AND b.status = 1
+              AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE())
+              AND (b.lesson_limit_type = 2 OR b.remaining_lessons &gt;= 1)
+            <if test="storeIds != null and storeIds != ''">
+                AND FIND_IN_SET(CAST(psr.store_id AS CHAR), #{storeIds}) &gt; 0
+            </if>
+            <if test="coachId != null">
+                AND c.id = #{coachId}
+            </if>
+        )
         ORDER BY u.createdDate DESC, u.userId DESC
         LIMIT 20
     </select>
 
     <!--
       代预约商品候选:
-      1. 商品未指定教练时不限;已指定时必须包含当前教练;
+      1. 销售人和服务人均不限制实际授课教练;
       2. 商品适用门店、教练所属门店、教练启用排班必须存在交集;
       3. 未选择会员时只展示已上架商品;选择会员后沿用 coachBook 的可用权益口径,
          已购商品即使下架也仍可预约。
@@ -229,27 +254,22 @@
             , (SELECT MAX(b.lesson_limit_type)
                  FROM pt_member_private_benefit b
                 WHERE b.member_id = #{memberId} AND b.product_id = p.id AND b.status = 1
-                  AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+                  AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE())
                   AND (b.lesson_limit_type = 2 OR b.remaining_lessons &gt;= 1)) AS lessonLimitType
             , (SELECT SUM(b.remaining_lessons)
                  FROM pt_member_private_benefit b
                 WHERE b.member_id = #{memberId}
                   AND b.product_id = p.id
                   AND b.status = 1
-                  AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+                  AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE())
                   AND (b.lesson_limit_type = 2 OR b.remaining_lessons &gt;= 1)) AS remainingLessons
         </if>
         FROM pt_product p
         WHERE p.deleted = 0
-          AND (
-                NOT EXISTS (SELECT 1 FROM pt_product_coach_rel pcr
-                            WHERE pcr.product_id = p.id)
-                OR EXISTS (SELECT 1 FROM pt_product_coach_rel pcr
-                           WHERE pcr.product_id = p.id AND pcr.coach_id = #{coachId})
-              )
           AND EXISTS (
                 SELECT 1
                 FROM pt_product_store_rel psr
+                INNER JOIN pt_coach c ON c.id = #{coachId} AND c.status = 1 AND c.deleted = 0
                 INNER JOIN pt_coach_store_rel csr
                         ON csr.store_id = psr.store_id
                        AND csr.coach_id = #{coachId}
@@ -261,14 +281,6 @@
                 <if test="storeIds != null and storeIds != ''">
                     AND psr.store_id IN (${storeIds})
                 </if>
-                <if test="memberId != null">
-                    AND psr.store_id = (
-                        SELECT u.nowStoreId
-                        FROM user_info u
-                        WHERE u.userId = #{memberId} AND u.isDel = 0
-                        LIMIT 1
-                    )
-                </if>
               )
         <choose>
             <when test="memberId != null">
@@ -278,7 +290,7 @@
                     WHERE b.member_id = #{memberId}
                       AND b.product_id = p.id
                       AND b.status = 1
-                      AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+                      AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE())
                       AND (b.lesson_limit_type = 2 OR b.remaining_lessons &gt;= 1)
                 )
             </when>

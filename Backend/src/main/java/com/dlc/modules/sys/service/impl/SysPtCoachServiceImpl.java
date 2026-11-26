@@ -106,6 +106,7 @@ public class SysPtCoachServiceImpl implements SysPtCoachService {
     public void save(PtCoachEntity entity) {
         validateBase(entity);
         normalizeCertificateUrls(entity);
+        normalizeStudentCases(entity);
         if (entity.getStoreIds() == null || entity.getStoreIds().isEmpty()) {
             throw new RRException("请至少选择一个所属门店");
         }
@@ -124,6 +125,8 @@ public class SysPtCoachServiceImpl implements SysPtCoachService {
         if (entity.getCoachType() == null) { entity.setCoachType(1); }
         validateCoachType(entity.getCoachType());
         if (entity.getSortNo() == null) { entity.setSortNo(0); }
+        if (entity.getLessonCountBase() == null) { entity.setLessonCountBase(0); }
+        if (entity.getLessonCountBase() < 0) { throw new RRException("累计上课基础值不能小于0"); }
         Date now = new Date();
         entity.setCreatedAt(now);
         entity.setUpdatedAt(now);
@@ -181,6 +184,12 @@ public class SysPtCoachServiceImpl implements SysPtCoachService {
         // 更新接口未携带该字段时保持原值；显式传空字符串时按清空证书处理。
         if (entity.getCertificateUrls() != null) {
             normalizeCertificateUrls(entity);
+        }
+        if (entity.getStudentCasesJson() != null) {
+            normalizeStudentCases(entity);
+        }
+        if (entity.getLessonCountBase() != null && entity.getLessonCountBase() < 0) {
+            throw new RRException("累计上课基础值不能小于0");
         }
         entity.setUpdatedAt(new Date());
         ptCoachDao.update(entity);
@@ -261,8 +270,9 @@ public class SysPtCoachServiceImpl implements SysPtCoachService {
     }
 
     private void validateCoachType(Integer coachType) {
-        if (!Integer.valueOf(1).equals(coachType) && !Integer.valueOf(2).equals(coachType)) {
-            throw new RRException("教练类型非法，只允许1私教或2自由教练");
+        if (!Integer.valueOf(1).equals(coachType) && !Integer.valueOf(2).equals(coachType)
+                && !Integer.valueOf(3).equals(coachType)) {
+            throw new RRException("教练类型非法，只允许1私教、2自由教练或3伴练");
         }
     }
 
@@ -287,6 +297,21 @@ public class SysPtCoachServiceImpl implements SysPtCoachService {
             entity.setCertificateUrls(urls == null ? "[]" : urls.toJSONString());
         } catch (Exception e) {
             throw new RRException("资格证书格式不正确");
+        }
+    }
+
+    /** 学员案例只接受 JSON 数组，页面不支持的视频字段不会入库。 */
+    private void normalizeStudentCases(PtCoachEntity entity) {
+        String cases = entity.getStudentCasesJson();
+        if (StringUtils.isBlank(cases)) {
+            entity.setStudentCasesJson("[]");
+            return;
+        }
+        try {
+            JSONArray items = JSON.parseArray(cases);
+            entity.setStudentCasesJson(items == null ? "[]" : items.toJSONString());
+        } catch (Exception e) {
+            throw new RRException("学员案例格式不正确");
         }
     }
 

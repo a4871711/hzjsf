@@ -57,6 +57,38 @@ public class SysMemberBenefitController extends AbstractController {
         return R.ok().put("entity", entity);
     }
 
+    @RequestMapping("/changeLogList")
+    @RequiresPermissions("sys:memberBenefit:info")
+    public R changeLogList(@RequestParam Map<String, Object> params) {
+        int page;
+        int limit;
+        try {
+            page = Integer.parseInt(String.valueOf(params.getOrDefault("page", "1")));
+            limit = Integer.parseInt(String.valueOf(params.getOrDefault("limit", "10")));
+        } catch (NumberFormatException e) {
+            return R.error("分页参数不合法");
+        }
+        if (page < 1 || limit < 1 || limit > 100 || (long) (page - 1) * limit > Integer.MAX_VALUE) {
+            return R.error("分页参数不合法");
+        }
+        params.put("page", page);
+        params.put("limit", limit);
+        // 门店范围只取登录管理员，覆盖客户端参数；与合同详情的可见范围一致。
+        params.put("storeIds", ShiroUtils.getUserEntity().getStoreAddrIds());
+        Query query = new Query(params);
+        int total = sysMemberBenefitService.queryChangeLogTotal(query);
+        List<Map<String, Object>> list = total == 0 ? java.util.Collections.emptyList()
+                : sysMemberBenefitService.queryChangeLogPage(query);
+        return R.ok().put("page", new PageUtils(list, total, limit, page));
+    }
+
+    @RequestMapping("/changeLogs/{id}")
+    @RequiresPermissions("sys:memberBenefit:info")
+    public R changeLogs(@PathVariable("id") Long id) {
+        return R.ok().put("list", sysMemberBenefitService.queryChangeLogs(id,
+                ShiroUtils.getUserEntity().getStoreAddrIds()));
+    }
+
     /** 会员权益批量变更服务人候选;不新增权限,数据范围仍按当前管理员门店收口。 */
     @RequestMapping("/coachOptions")
     public R coachOptions(@RequestParam(value = "keyword", required = false) String keyword) {
@@ -77,7 +109,7 @@ public class SysMemberBenefitController extends AbstractController {
             return R.error("参数不合法:benefitIds/operation/days");
         }
         sysMemberBenefitService.batchAdjustExpireDate(benefitIds, operation, days,
-                ShiroUtils.getUserEntity().getStoreAddrIds());
+                ShiroUtils.getUserEntity().getStoreAddrIds(), getUserId());
         return R.ok();
     }
 
@@ -91,7 +123,7 @@ public class SysMemberBenefitController extends AbstractController {
             return R.error("参数不合法:benefitIds/operation/lessons");
         }
         sysMemberBenefitService.batchAdjustTotalLessons(benefitIds, operation, lessons,
-                ShiroUtils.getUserEntity().getStoreAddrIds());
+                ShiroUtils.getUserEntity().getStoreAddrIds(), getUserId());
         return R.ok();
     }
 
@@ -103,7 +135,7 @@ public class SysMemberBenefitController extends AbstractController {
             return R.error("参数不合法:benefitIds/storeAddrId");
         }
         sysMemberBenefitService.batchChangeStore(benefitIds, targetStoreAddrId,
-                ShiroUtils.getUserEntity().getStoreAddrIds());
+                ShiroUtils.getUserEntity().getStoreAddrIds(), getUserId());
         return R.ok();
     }
 
@@ -122,13 +154,46 @@ public class SysMemberBenefitController extends AbstractController {
             }
         }
         sysMemberBenefitService.batchChangeCoach(benefitIds, targetCoachId,
-                ShiroUtils.getUserEntity().getStoreAddrIds());
+                ShiroUtils.getUserEntity().getStoreAddrIds(), getUserId());
+        return R.ok();
+    }
+
+    /** 在合同默认服务人之外增减服务人员，教练端只按本人分配的权益读取会员。 */
+    @RequestMapping("/batchUpdateServiceCoaches")
+    @RequiresPermissions("sys:memberBenefit:info")
+    public R batchUpdateServiceCoaches(@RequestBody Map<String, Object> params) {
+        List<Long> benefitIds = parseLongList(params.get("benefitIds"));
+        Long coachId = parseLong(params.get("coachId"));
+        String operation = parseRequiredString(params.get("operation"));
+        if (benefitIds == null || coachId == null || operation == null) {
+            return R.error("参数不合法:benefitIds/coachId/operation");
+        }
+        sysMemberBenefitService.batchUpdateServiceCoaches(benefitIds, coachId, operation,
+                ShiroUtils.getUserEntity().getStoreAddrIds(), getUserId());
+        return R.ok();
+    }
+
+    @RequestMapping("/batchChangeSalesCoach")
+    @RequiresPermissions("sys:memberBenefit:info")
+    public R batchChangeSalesCoach(@RequestBody Map<String, Object> params) {
+        List<Long> benefitIds = parseLongList(params.get("benefitIds"));
+        if (benefitIds == null || !params.containsKey("coachId")) {
+            return R.error("参数不合法:benefitIds/coachId");
+        }
+        Object coachValue = params.get("coachId");
+        Long coachId = coachValue == null || coachValue.toString().trim().isEmpty()
+                ? null : parseLong(coachValue);
+        if (coachValue != null && !coachValue.toString().trim().isEmpty() && coachId == null) {
+            return R.error("参数不合法:coachId");
+        }
+        sysMemberBenefitService.batchChangeSalesCoach(benefitIds, coachId,
+                ShiroUtils.getUserEntity().getStoreAddrIds(), getUserId());
         return R.ok();
     }
 
     /**
      * 后台批量发起私教权益请假。
-     * 移动端不提供对应入口；状态切到 5 后，现有 status=1 预约校验会立即阻止会员继续约课。
+     * 移动端不提供对应入口；保存请假时间段，到开始时间由任务切到 5，预约入口实时校验时间段。
      */
     @RequestMapping("/batchStartPause")
     public R batchStartPause(@RequestBody Map<String, Object> params) {
@@ -137,7 +202,9 @@ public class SysMemberBenefitController extends AbstractController {
             return R.error("参数不合法:benefitIds");
         }
         sysMemberBenefitService.batchStartPause(benefitIds,
-                ShiroUtils.getUserEntity().getStoreAddrIds());
+                params.get("pauseStartsAt") instanceof String ? (String) params.get("pauseStartsAt") : null,
+                params.get("pauseEndsAt") instanceof String ? (String) params.get("pauseEndsAt") : null,
+                ShiroUtils.getUserEntity().getStoreAddrIds(), getUserId());
         return R.ok();
     }
 
@@ -149,7 +216,7 @@ public class SysMemberBenefitController extends AbstractController {
             return R.error("参数不合法:benefitIds");
         }
         sysMemberBenefitService.batchEndPause(benefitIds,
-                ShiroUtils.getUserEntity().getStoreAddrIds());
+                ShiroUtils.getUserEntity().getStoreAddrIds(), getUserId());
         return R.ok();
     }
 

@@ -143,11 +143,19 @@
 					this.paying = false;
 					this.config.Toast(state && state.paid ? '支付成功' : '支付已提交，订单确认中');
 					setTimeout(() => this.loadList(true), 600);
-				}).catch((e) => {
-					this.paying = false;
-					const message = e && e.errMsg && e.errMsg.indexOf('cancel') !== -1 ? '支付已取消' : ((e && e.message) || '支付失败');
-					this.config.Toast(message);
-				});
+			}).catch((e) => {
+				const canceled = e && e.errMsg && e.errMsg.indexOf('cancel') !== -1;
+				if (canceled) {
+					cancelPrivateOrder({ orderNo: item.orderNo }).then(() => {
+						this.config.Toast('支付已取消，优惠券已退回');
+						this.loadList(true);
+					}).catch(err => this.config.Toast((err && err.message) || '取消失败，请稍后重试'))
+						.finally(() => { this.paying = false; });
+					return;
+				}
+				this.paying = false;
+				this.config.Toast((e && e.message) || '支付失败');
+			});
 			},
 			confirmCancel(item) {
 				uni.showModal({

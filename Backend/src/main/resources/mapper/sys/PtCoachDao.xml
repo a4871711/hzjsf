@@ -120,11 +120,11 @@
     <insert id="save" parameterType="com.dlc.modules.sys.entity.PtCoachEntity" useGeneratedKeys="true" keyProperty="id">
         insert into pt_coach
         (`coach_no`, `coach_name`, `mobile`, `user_id`, `coach_type`, `gender`, `avatar_url`, `coach_level`, `intro`,
-         `certificate_urls`, `status`, `disable_reason`, `sort_no`,
+         `certificate_urls`, `lesson_count_base`, `student_cases_json`, `status`, `disable_reason`, `sort_no`,
          `created_by`, `created_at`, `updated_by`, `updated_at`)
         values
         (#{coachNo}, #{coachName}, #{mobile}, #{userId}, #{coachType}, #{gender}, #{avatarUrl}, #{coachLevel}, #{intro},
-         #{certificateUrls}, #{status}, #{disableReason}, #{sortNo},
+         #{certificateUrls}, #{lessonCountBase}, #{studentCasesJson}, #{status}, #{disableReason}, #{sortNo},
          #{createdBy}, #{createdAt}, #{updatedBy}, #{updatedAt})
     </insert>
 
@@ -140,6 +140,8 @@
             <if test="coachLevel != null">`coach_level` = #{coachLevel},</if>
             <if test="intro != null">`intro` = #{intro},</if>
             <if test="certificateUrls != null">`certificate_urls` = #{certificateUrls},</if>
+            <if test="lessonCountBase != null">`lesson_count_base` = #{lessonCountBase},</if>
+            <if test="studentCasesJson != null">`student_cases_json` = #{studentCasesJson},</if>
             <if test="status != null">`status` = #{status},</if>
             <if test="disableReason != null">`disable_reason` = #{disableReason},</if>
             <if test="sortNo != null">`sort_no` = #{sortNo},</if>

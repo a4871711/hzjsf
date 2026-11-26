@@ -40,12 +40,12 @@
                   from store_address sa
                   left join store s on s.storeId = sa.storeId
                  where sa.storeAddrId = f.store_id) as storeName,
-               (select product_name from pt_product where id = f.product_id) as productName,
+               (select type_name from pt_product_type where id = f.product_type_id) as productTypeName,
                (select count(*)
                   from pt_coach_fee_rule other_rule
                  where other_rule.coach_id = f.coach_id
                    and f.status = 1
-                   and (other_rule.product_id = f.product_id or other_rule.product_id = 0 or f.product_id = 0)
+                   and (other_rule.product_type_id = f.product_type_id or other_rule.product_type_id = 0 or f.product_type_id = 0)
                    and (other_rule.store_id = f.store_id or other_rule.store_id = 0 or f.store_id = 0)
                    and other_rule.rule_type &lt;&gt; f.rule_type
                    and other_rule.status = 1) as conflictCount
@@ -60,7 +60,7 @@
             <if test="ruleType != null and ruleType != ''">AND f.rule_type = #{ruleType}</if>
             <if test="status != null and status != ''">AND f.status = #{status}</if>
             <if test="storeId != null and storeId != ''">AND f.store_id = #{storeId}</if>
-            <if test="productId != null and productId != ''">AND f.product_id = #{productId}</if>
+            <if test="productTypeId != null and productTypeId != ''">AND f.product_type_id = #{productTypeId}</if>
             <if test="storeIds != null and storeIds != ''">
                 AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
             </if>
@@ -90,7 +90,7 @@
             <if test="ruleType != null and ruleType != ''">AND f.rule_type = #{ruleType}</if>
             <if test="status != null and status != ''">AND f.status = #{status}</if>
             <if test="storeId != null and storeId != ''">AND f.store_id = #{storeId}</if>
-            <if test="productId != null and productId != ''">AND f.product_id = #{productId}</if>
+            <if test="productTypeId != null and productTypeId != ''">AND f.product_type_id = #{productTypeId}</if>
             <if test="storeIds != null and storeIds != ''">
                 AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
             </if>
@@ -98,8 +98,8 @@
     </select>
 
     <!--
-      后台管理按“一次保存的一组规则”展示。底层仍保留教练×门店×课程明细，
-      所以订单结算的精确匹配逻辑不受影响。一次保存生成的明细共享 created_at。
+      后台管理按“一次保存的一组规则”展示。底层仍保留教练×门店×商品类型明细，
+      结算按订单类型快照匹配共享规则，不按商品ID展开。一次保存生成的明细共享 created_at。
     -->
     <select id="queryGroupedList" resultType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity">
         select min(f.id) as id,
@@ -113,12 +113,12 @@
                     then '全部门店'
                     else group_concat(distinct s.storeName order by s.storeName separator '、')
                end as storeNameCsv,
-               min(f.product_id) as productId,
-               group_concat(distinct f.product_id order by f.product_id) as productIdCsv,
-               case when max(case when f.product_id = 0 then 1 else 0 end) = 1
-                    then '全部课程'
-                    else group_concat(distinct p.product_name order by p.product_name separator '、')
-               end as productNameCsv,
+               min(f.product_type_id) as productTypeId,
+               group_concat(distinct f.product_type_id order by f.product_type_id) as productTypeIdCsv,
+               case when max(case when f.product_type_id = 0 then 1 else 0 end) = 1
+                    then '全部可适用类型（默认规则）'
+                    else group_concat(distinct p.type_name order by p.type_name separator '、')
+               end as productTypeNameCsv,
                f.rule_name as ruleName,
                f.rule_type as ruleType,
                f.lesson_fee as lessonFee,
@@ -134,7 +134,7 @@
                       from pt_coach_fee_rule other_rule
                      where other_rule.coach_id = f.coach_id
                        and f.status = 1
-                       and (other_rule.product_id = f.product_id or other_rule.product_id = 0 or f.product_id = 0)
+                       and (other_rule.product_type_id = f.product_type_id or other_rule.product_type_id = 0 or f.product_type_id = 0)
                        and (other_rule.store_id = f.store_id or other_rule.store_id = 0 or f.store_id = 0)
                        and other_rule.rule_type &lt;&gt; f.rule_type
                        and other_rule.status = 1)) as conflictCount
@@ -142,7 +142,7 @@
           left join pt_coach c on c.id = f.coach_id
           left join store_address sa on sa.storeAddrId = f.store_id
           left join store s on s.storeId = sa.storeId
-          left join pt_product p on p.id = f.product_id
+          left join pt_product_type p on p.id = f.product_type_id
         <where>
             <if test="coachId != null and coachId != ''">AND f.coach_id = #{coachId}</if>
             <if test="coachName != null and coachName != ''">
@@ -153,14 +153,15 @@
             <if test="ruleType != null and ruleType != ''">AND f.rule_type = #{ruleType}</if>
             <if test="status != null and status != ''">AND f.status = #{status}</if>
             <if test="storeId != null and storeId != ''">AND f.store_id = #{storeId}</if>
-            <if test="productId != null and productId != ''">AND f.product_id = #{productId}</if>
+            <if test="productTypeId != null and productTypeId != ''">AND f.product_type_id = #{productTypeId}</if>
             <if test="storeIds != null and storeIds != ''">
                 AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
             </if>
         </where>
          group by f.rule_name, f.rule_type, f.lesson_fee, f.commission_rate,
                   f.standard_lesson_count, f.below_standard_lesson_fee,
-                  f.effective_time, f.status, f.created_by, f.created_at
+                  f.effective_time, f.status, f.created_by, f.created_at,
+                  (f.product_type_id = 0)
          order by max(f.id) desc
         <if test="offset != null and limit != null">
             limit #{offset}, #{limit}
@@ -182,25 +183,26 @@
                     <if test="ruleType != null and ruleType != ''">AND f.rule_type = #{ruleType}</if>
                     <if test="status != null and status != ''">AND f.status = #{status}</if>
                     <if test="storeId != null and storeId != ''">AND f.store_id = #{storeId}</if>
-                    <if test="productId != null and productId != ''">AND f.product_id = #{productId}</if>
+                    <if test="productTypeId != null and productTypeId != ''">AND f.product_type_id = #{productTypeId}</if>
                     <if test="storeIds != null and storeIds != ''">
                         AND (f.store_id = 0 OR f.store_id IN (${storeIds}))
                     </if>
                 </where>
                  group by f.rule_name, f.rule_type, f.lesson_fee, f.commission_rate,
                           f.standard_lesson_count, f.below_standard_lesson_fee,
-                          f.effective_time, f.status, f.created_by, f.created_at
+                          f.effective_time, f.status, f.created_by, f.created_at,
+                          (f.product_type_id = 0)
                ) grouped_rule
     </select>
 
     <insert id="save" parameterType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity" useGeneratedKeys="true" keyProperty="id">
         insert into pt_coach_fee_rule
-        (`coach_id`, `product_id`, `store_id`, `rule_name`, `rule_type`, `lesson_fee`,
+        (`coach_id`, `product_type_id`, `store_id`, `rule_name`, `rule_type`, `lesson_fee`,
          `commission_rate`, `standard_lesson_count`, `below_standard_lesson_fee`,
          `effective_time`, `status`,
          `created_by`, `created_at`, `updated_by`, `updated_at`)
         values
-        (#{coachId}, #{productId}, #{storeId}, #{ruleName}, #{ruleType}, #{lessonFee},
+        (#{coachId}, #{productTypeId}, #{storeId}, #{ruleName}, #{ruleType}, #{lessonFee},
          #{commissionRate}, #{standardLessonCount}, #{belowStandardLessonFee},
          #{effectiveTime}, #{status},
          #{createdBy}, #{createdAt}, #{updatedBy}, #{updatedAt})
@@ -225,7 +227,7 @@
             <if test="effectiveTime != null">`effective_time` = #{effectiveTime},</if>
             <if test="status != null">`status` = #{status},</if>
             <if test="storeId != null">`store_id` = #{storeId},</if>
-            <if test="productId != null">`product_id` = #{productId},</if>
+            <if test="productTypeId != null">`product_type_id` = #{productTypeId},</if>
             <if test="updatedBy != null">`updated_by` = #{updatedBy},</if>
             <if test="updatedAt != null">`updated_at` = #{updatedAt},</if>
         </set>
@@ -241,21 +243,22 @@
 
     <select id="countByUk" resultType="int">
         select count(*) from pt_coach_fee_rule
-        where coach_id = #{coachId} and product_id = #{productId}
+        where coach_id = #{coachId} and product_type_id = #{productTypeId}
           and store_id = #{storeId} and rule_type = #{ruleType}
         <if test="excludeId != null">AND id &lt;&gt; #{excludeId}</if>
     </select>
 
-    <select id="countByProduct" resultType="int">
+    <select id="countByProductType" resultType="int">
         select count(*) from pt_coach_fee_rule
-        where product_id = #{productId}
+        where product_type_id = #{productTypeId}
         <if test="ruleType != null">AND rule_type = #{ruleType}</if>
+        for update
     </select>
 
     <select id="countEnabledOtherType" resultType="int">
         select count(*) from pt_coach_fee_rule
         where coach_id = #{coachId}
-          and (product_id = #{productId} or product_id = 0 or #{productId} = 0)
+          and (product_type_id = #{productTypeId} or product_type_id = 0 or #{productTypeId} = 0)
           and (store_id = #{storeId} or store_id = 0 or #{storeId} = 0)
           and rule_type &lt;&gt; #{ruleType} and status = 1
         <if test="excludeId != null">AND id &lt;&gt; #{excludeId}</if>
@@ -265,6 +268,13 @@
         select * from pt_coach_fee_rule
         where coach_id = #{coachId} and status = 1
         <if test="ruleType != null">AND rule_type = #{ruleType}</if>
+        order by id
     </select>
 
+    <select id="countLegacyMonthlyLessonOrders" resultType="int">
+        SELECT COUNT(*) FROM pt_private_order
+        WHERE deleted=0 AND settlement_version=1 AND settlement_mode=1
+          AND product_type_id=3 AND order_source=0 AND order_status IN (1,2)
+          AND settlement_closed_at IS NULL
+    </select>
 </mapper>

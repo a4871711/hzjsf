@@ -43,6 +43,13 @@ public class PrivateCoachGiftController extends BaseController {
         return R.reOk(privateCoachGiftService.history(getUserId(request), params));
     }
 
+    @RequestMapping(value = "/reclaim", method = RequestMethod.POST)
+    public R reclaim(Long giftOrderId, HttpServletRequest request) {
+        if (giftOrderId == null) return R.reError("缺少赠课记录ID");
+        privateCoachGiftService.reclaim(getUserId(request), giftOrderId);
+        return R.reOk();
+    }
+
     private String normalizePositive(Object value, int defaultValue) {
         try {
             int parsed = Integer.parseInt(String.valueOf(value));

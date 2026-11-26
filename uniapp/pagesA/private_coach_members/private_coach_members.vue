@@ -68,7 +68,7 @@
 		<view class="loading-tip" v-if="loading && members.length">加载中...</view>
 		<view class="loading-tip" v-else-if="loaded && members.length && !hasMore">没有更多会员了</view>
 
-		<coach-tabbar active="members" :coach-type="1" />
+		<coach-tabbar active="members" />
 	</view>
 </template>
 

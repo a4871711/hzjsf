@@ -14,6 +14,11 @@ import java.util.Date;
 public class PtPrivateAppointmentEntity implements Serializable {
     private static final long serialVersionUID = 1L;
 
+    /** 查询展示字段：0未备课，大于0表示已保存的计划版本。 */
+    private Integer trainingPlanVersion;
+    public Integer getTrainingPlanVersion() { return trainingPlanVersion; }
+    public void setTrainingPlanVersion(Integer value) { this.trainingPlanVersion = value; }
+
     private Long id;
     /** 预约编号,PA+yyyyMMddHHmmss+随机,唯一 */
     private String appointmentNo;
@@ -42,7 +47,13 @@ public class PtPrivateAppointmentEntity implements Serializable {
     private Integer autoProcess;
     public Integer getAutoProcess() { return autoProcess; }
     public void setAutoProcess(Integer autoProcess) { this.autoProcess = autoProcess; }
+    /** 预约来源：1会员端 2教练端 3系统端 4后台端。 */
+    private Integer sourceType;
     private String cancelReason;
+    /** 取消人类型：1会员 2教练 3系统 4后台。 */
+    private Integer cancelActorType;
+    /** 取消人账号ID，系统自动取消为空。 */
+    private Long cancelActorId;
     private Date cancelAt;
     /** 完成时间,完成即视为核销 */
     private Date finishAt;
@@ -104,8 +115,17 @@ public class PtPrivateAppointmentEntity implements Serializable {
     public Integer getAppointmentStatus() { return appointmentStatus; }
     public void setAppointmentStatus(Integer appointmentStatus) { this.appointmentStatus = appointmentStatus; }
 
+    public Integer getSourceType() { return sourceType; }
+    public void setSourceType(Integer sourceType) { this.sourceType = sourceType; }
+
     public String getCancelReason() { return cancelReason; }
     public void setCancelReason(String cancelReason) { this.cancelReason = cancelReason; }
+
+    public Integer getCancelActorType() { return cancelActorType; }
+    public void setCancelActorType(Integer cancelActorType) { this.cancelActorType = cancelActorType; }
+
+    public Long getCancelActorId() { return cancelActorId; }
+    public void setCancelActorId(Long cancelActorId) { this.cancelActorId = cancelActorId; }
 
     public Date getCancelAt() { return cancelAt; }
     public void setCancelAt(Date cancelAt) { this.cancelAt = cancelAt; }

@@ -1,0 +1,11 @@
+SLF4J: Class path contains multiple SLF4J bindings.
+SLF4J: Found binding in [jar:file:/Users/macmima0000/.m2/repository/org/slf4j/slf4j-log4j12/1.7.25/slf4j-log4j12-1.7.25.jar!/org/slf4j/impl/StaticLoggerBinder.class]
+SLF4J: Found binding in [jar:file:/Users/macmima0000/.m2/repository/ch/qos/logback/logback-classic/1.0.13/logback-classic-1.0.13.jar!/org/slf4j/impl/StaticLoggerBinder.class]
+SLF4J: See http://www.slf4j.org/codes.html#multiple_bindings for an explanation.
+SLF4J: Actual binding is of type [org.slf4j.impl.Log4jLoggerFactory]
+[org.flywaydb.core.internal.license.VersionPrinter]-Flyway Community Edition 5.2.4 by Boxfuse
+[org.flywaydb.core.internal.database.DatabaseFactory]-Database: jdbc:mysql://47.106.98.113:3306/shilijsf (MySQL 5.6)
+[org.flywaydb.core.internal.command.DbValidate]-Successfully validated 57 migrations (execution time 00:00.236s)
+[org.flywaydb.core.internal.command.DbMigrate]-Current version of schema `shilijsf`: 20261024.01
+[org.flywaydb.core.internal.command.DbMigrate]-Migrating schema `shilijsf` to version 20261024.02 - private settlement repair audit
+[org.flywaydb.core.internal.command.DbMigrate]-Successfully applied 1 migration to schema `shilijsf` (execution time 00:00.791s)

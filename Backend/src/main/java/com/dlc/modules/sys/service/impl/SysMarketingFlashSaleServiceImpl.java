@@ -171,10 +171,8 @@ public class SysMarketingFlashSaleServiceImpl implements SysMarketingFlashSaleSe
             throw new RRException("活动名称不能为空");
         }
         int bizType = e.getBizType();
-        // 本期只支持会员卡/权益卡：私教下单链路(PtPrivateOrderDao.selectFlashSaleActivity)仍读活动表已弃用的
-        // 单商品列,尚未迁移到 mk_flash_sale_product 子表,放开 bizType=1 会导致私教秒杀下单 NPE
-        if (bizType != 2 && bizType != 3) {
-            throw new RRException("商品类型不合法（当前支持会员卡/权益卡）");
+        if (bizType != 1 && bizType != 2 && bizType != 3) {
+            throw new RRException("商品类型不合法（支持会员卡/权益卡/私教课）");
         }
         // 商品
         List<MkFlashSaleProductEntity> products = e.getProducts();

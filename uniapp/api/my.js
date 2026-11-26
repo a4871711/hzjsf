@@ -41,6 +41,22 @@ export async function createOrder(params = {}) {
 	return Promise.reject(new Error(res.data.msg));
 }
 
+// 会员明确取消支付后，服务端确认微信未支付并释放该订单占用的券。
+export async function cancelUnpaidCardOrder(params = {}) {
+	Request.isLogin = true;
+	const res = await Request.post('/cardOrder/cancelUnpaid', params);
+	if (res.data.code === 1) return res.data;
+	return Promise.reject(new Error(res.data.msg || '取消订单失败'));
+}
+
+// 待支付订单仍占用的券，用于沿用原订单继续支付。
+export async function getPendingCardCouponOrders(params = {}) {
+	Request.isLogin = true;
+	const res = await Request.post('/cardOrder/pendingCouponOrders', params);
+	if (res.data.code === 1) return res.data;
+	return Promise.reject(new Error(res.data.msg || '查询待支付订单失败'));
+}
+
 // 获取调起签约接口支付信息
 export async function getWxpayData(params = {}) {
 	Request.isLogin = true; // 需要登录

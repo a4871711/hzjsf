@@ -14,4 +14,6 @@ public interface SysPtCoachWithdrawalService {
     Map<String, Object> queryObject(Long id, String storeIds);
 
     void review(PtCoachWithdrawalReviewForm form, Long operatorId, String storeIds);
+
+    void correctApproved(PtCoachWithdrawalReviewForm form, Long operatorId, String storeIds);
 }

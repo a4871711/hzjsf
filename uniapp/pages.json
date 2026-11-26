@@ -75,7 +75,9 @@
 	"uniIdRouter": {},
 	"subPackages": [{
 		"root": "pagesA",
-		"pages": [{
+		"pages": [
+            {"path": "enterprise_card/enterprise_card", "style": {"navigationBarTitleText": "企业团购卡", "enablePullDownRefresh": true}},
+            {"path": "enterprise_card_transfer/enterprise_card_transfer", "style": {"navigationBarTitleText": "转赠企业团购卡"}},{ "path": "student_certification/student_certification", "style": { "navigationBarTitleText": "学生认证" } }, {
 				"path": "login/login",
 				"style": {
 					"navigationBarTitleText": "矢历健身"
@@ -116,6 +118,14 @@
 				"style": {
 					"navigationBarTitleText": "购卡记录"
 				}
+			},
+			{
+                "path": "invite/invite",
+                "style": { "navigationBarTitleText": "邀请好友有礼", "enablePullDownRefresh": true }
+            },
+            {
+				"path": "coupon_pack/coupon_pack",
+				"style": { "navigationBarTitleText": "优惠券包" }
 			},
 			{
 				"path": "coupon/coupon",
@@ -252,6 +262,10 @@
 					}
 				},
 				{
+					"path": "private_training_plan/private_training_plan",
+					"style": { "navigationBarTitleText": "训练计划" }
+				},
+				{
 					"path": "private_coach_appointment_detail/private_coach_appointment_detail",
 					"style": {
 						"navigationBarTitleText": "预约详情"
@@ -281,7 +295,7 @@
 				{
 					"path": "private_coach_gift/private_coach_gift",
 					"style": {
-						"navigationBarTitleText": "自由教练赠课",
+						"navigationBarTitleText": "教练赠课",
 						"enablePullDownRefresh": true
 					}
 				},

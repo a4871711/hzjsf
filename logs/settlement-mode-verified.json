@@ -1,0 +1,72 @@
+{
+  "orders": [
+    {
+      "id": 90,
+      "settlement_mode": 1,
+      "paid_amount": "2080.00",
+      "refund_amount": "0.00"
+    },
+    {
+      "id": 102,
+      "settlement_mode": 2,
+      "paid_amount": "2080.00",
+      "refund_amount": "0.00"
+    },
+    {
+      "id": 103,
+      "settlement_mode": 2,
+      "paid_amount": "2080.00",
+      "refund_amount": "0.00"
+    }
+  ],
+  "rules": [
+    {
+      "id": 2425,
+      "rule_name": "包月/单周期及多周期结算",
+      "rule_type": 3,
+      "commission_rate": "40.00",
+      "status": 1,
+      "effective_time": null
+    },
+    {
+      "id": 2714,
+      "rule_name": "历史按节订单90兼容规则（不追溯已结课程）",
+      "rule_type": 1,
+      "commission_rate": "40.00",
+      "status": 1,
+      "effective_time": "2026-10-28 20:08:37"
+    }
+  ],
+  "historic_income": [
+    {
+      "order_id": 90,
+      "n": 4,
+      "amount": "10.40"
+    }
+  ],
+  "legacy_options": [
+    {
+      "product_id": 23
+    }
+  ],
+  "benefits": [
+    {
+      "order_id": 90,
+      "used_lessons": 4,
+      "frozen_lessons": 0,
+      "remaining_lessons": 4
+    },
+    {
+      "order_id": 102,
+      "used_lessons": 0,
+      "frozen_lessons": 1,
+      "remaining_lessons": 7
+    },
+    {
+      "order_id": 103,
+      "used_lessons": 0,
+      "frozen_lessons": 1,
+      "remaining_lessons": 7
+    }
+  ]
+}

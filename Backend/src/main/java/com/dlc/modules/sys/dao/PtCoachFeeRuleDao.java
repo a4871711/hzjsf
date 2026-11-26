@@ -35,21 +35,24 @@ public interface PtCoachFeeRuleDao extends BaseDao<PtCoachFeeRuleEntity> {
     /** 按ID顺序锁定整组规则，避免编辑/启停并发覆盖 */
     List<PtCoachFeeRuleEntity> queryByIdsForUpdate(@Param("ids") List<Long> ids);
 
-    /** 唯一键预检：同 coach+product+store+ruleType 是否已存在（excludeId 为空=新增） */
-    int countByUk(@Param("coachId") Long coachId, @Param("productId") Long productId,
+    /** 唯一键预检：同 coach+productType+store+ruleType 是否已存在（excludeId 为空=新增） */
+    int countByUk(@Param("coachId") Long coachId, @Param("productTypeId") Long productTypeId,
                   @Param("storeId") Long storeId, @Param("ruleType") Integer ruleType,
                   @Param("excludeId") Long excludeId);
 
-    /** 商品引用护栏；ruleType 为 null 时统计该商品的全部分成规则。 */
-    int countByProduct(@Param("productId") Long productId,
+    /** 商品类型删除护栏；ruleType 为 null 时统计该类型全部分成规则。 */
+    int countByProductType(@Param("productTypeId") Long productTypeId,
                        @Param("ruleType") Integer ruleType);
 
-    /** 校验同一教练下，门店/课程作用范围有重叠时是否已启用另一种提成方式 */
-    int countEnabledOtherType(@Param("coachId") Long coachId, @Param("productId") Long productId,
+    /** 校验同一教练下，门店/商品类型作用范围有重叠时是否已启用另一种提成方式 */
+    int countEnabledOtherType(@Param("coachId") Long coachId, @Param("productTypeId") Long productTypeId,
                               @Param("storeId") Long storeId, @Param("ruleType") Integer ruleType,
                               @Param("excludeId") Long excludeId);
 
-    /** 取某教练全部启用规则，供 matchFeeRule 在内存按优先级匹配 */
+    /** 未结束的历史按节包月订单仍可维护类型级兼容规则。 */
+    int countLegacyMonthlyLessonOrders();
+
+    /** 取某教练全部启用规则，供 matchFeeRuleByProductType 在内存按优先级匹配 */
     List<PtCoachFeeRuleEntity> queryEnabledByCoach(@Param("coachId") Long coachId,
                                                    @Param("ruleType") Integer ruleType);
 }

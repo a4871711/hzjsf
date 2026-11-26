@@ -3,6 +3,7 @@ package com.dlc.modules.api.service.impl;
 import com.dlc.common.exception.RRException;
 import com.dlc.common.utils.CodeAndMsg;
 import com.dlc.modules.api.dao.MkCouponApiDao;
+import com.dlc.modules.api.dao.CouponPackDao;
 import com.dlc.modules.api.dao.MkMemberCouponApiDao;
 import com.dlc.modules.api.entity.MkCouponEntity;
 import com.dlc.modules.api.entity.MkMemberCouponEntity;
@@ -54,6 +55,8 @@ public class MkCouponServiceImpl implements MkCouponService {
 
     @Autowired
     private MkCouponApiDao mkCouponApiDao;
+    @Autowired
+    private CouponPackDao couponPackDao;
     @Autowired
     private MkMemberCouponApiDao mkMemberCouponApiDao;
     @Autowired
@@ -177,11 +180,15 @@ public class MkCouponServiceImpl implements MkCouponService {
             throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
         }
         // 券必须存在 + 上架(deleted=0 已在 selectById 收口);下架券不可新领(已领的另说,由 calc 放行)
-        MkCouponEntity coupon = mkCouponApiDao.selectById(couponId);
+        MkCouponEntity coupon = mkCouponApiDao.selectByIdForUpdate(couponId);
         if (coupon == null || coupon.getStatus() == null || coupon.getStatus() != COUPON_STATUS_ON) {
             throw new RRException(CodeAndMsg.ERROR_COUPON_INVALID);
         }
-        // 本期允许重复领(§5.6:券是带 valid_days 的实例;无每人限领字段,前端二次确认防误点)。
+        if ((coupon.getSalePrice() != null && coupon.getSalePrice().compareTo(BigDecimal.ZERO) > 0)
+                || couponPackDao.countReferences(couponId) > 0) {
+            throw new RRException("该优惠券通过购买券包或邀请奖励获取");
+        }
+        // 普通免费券允许重复领(§5.6:券是带 valid_days 的实例;无每人限领字段,前端二次确认防误点)。
         // 快照 coupon_name/coupon_type;expire_time=now+valid_days 由 XML 落库即算;use_status=0
         mkMemberCouponApiDao.receive(memberId, couponId, coupon.getCouponName(),
                 coupon.getCouponType(), coupon.getValidDays());

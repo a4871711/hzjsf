@@ -1,6 +1,8 @@
 package com.dlc.modules.api.service.impl;
 
 import com.dlc.common.utils.ConfigConstant;
+import com.dlc.common.exception.RRException;
+import com.dlc.modules.api.entity.CouponPackOrder;
 import com.dlc.modules.api.dao.*;
 import com.dlc.modules.api.entity.CardOrder;
 import com.dlc.modules.api.entity.IncomePayDetail;
@@ -48,6 +50,8 @@ public class IncomePayDetailServiceImpl implements IncomePayDetailService {
     private com.dlc.modules.api.dao.PtOrderInstallmentBillDao ptOrderInstallmentBillDao;
     @Autowired
     private CardPauseRecordMapper cardPauseRecordMapper;
+    @Autowired
+    private CouponPackOrderDao couponPackOrderDao;
     /**
      *  @Auther:YD
      *  @parameters:
@@ -69,6 +73,8 @@ public class IncomePayDetailServiceImpl implements IncomePayDetailService {
         } else if (suffix.equals(ConfigConstant.CARD_PAUSE_FEE_TYPE)) {
             //付费停卡费:后缀"c"非数字无法沿用 Integer.valueOf,固定取15(展示名需在constant表配ckey=15)
             ipd.setPayType(ConfigConstant.CARD_PAUSE_PAY_TYPE);
+        } else if (suffix.equals(ConfigConstant.COUPON_PACK_ORDER_TYPE)) {
+            ipd.setPayType(ConfigConstant.COUPON_PACK_PAY_TYPE);
         } else {
             ipd.setPayType(Integer.valueOf(suffix));
         }
@@ -148,6 +154,16 @@ public class IncomePayDetailServiceImpl implements IncomePayDetailService {
                 ipd.setUserId(pauseRecord.getUserId());
                 ipd.setStoreId(userInfoMapper.queryStoreIdByUserId(pauseRecord.getUserId()));
             }
+        }
+        if (ConfigConstant.COUPON_PACK_ORDER_TYPE.equals(suffix)) {
+            CouponPackOrder packOrder = couponPackOrderDao.selectByOrderNo(orderNo);
+            if (packOrder == null) {
+                throw new RRException("券包记账订单不存在");
+            }
+            ipd.setUserId(packOrder.getMemberId());
+            ipd.setStoreId(packOrder.getPurchaseStoreAddrId() == null
+                    ? userInfoMapper.queryStoreIdByUserId(packOrder.getMemberId())
+                    : couponPackOrderDao.purchaseStoreId(packOrder.getPurchaseStoreAddrId()));
         }
         //订单号
         ipd.setOrderNo(orderNo);

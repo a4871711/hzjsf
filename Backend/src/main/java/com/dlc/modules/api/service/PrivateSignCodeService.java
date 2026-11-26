@@ -13,7 +13,7 @@ import java.util.UUID;
 public class PrivateSignCodeService {
     private static final String PREFIX = "HZJSF_PT_SIGN:";
     private static final String KEY_PREFIX = "pt:sign:code:";
-    private static final int TTL_SECONDS = 60;
+    private static final int TTL_SECONDS = 3;
     @Autowired
     private RedisUtils redisUtils;
 

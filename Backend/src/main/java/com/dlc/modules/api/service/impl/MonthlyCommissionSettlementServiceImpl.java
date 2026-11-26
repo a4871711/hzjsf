@@ -1,5 +1,6 @@
 package com.dlc.modules.api.service.impl;
 
+import com.dlc.common.utils.PrivateContractDates;
 import com.dlc.common.exception.RRException;
 import com.dlc.modules.api.dao.PtMemberPrivateBenefitDao;
 import com.dlc.modules.api.dao.PtPrivateAppointmentDao;
@@ -8,7 +9,6 @@ import com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity;
 import com.dlc.modules.api.entity.PtPrivateOrderEntity;
 import com.dlc.modules.api.service.MonthlyCommissionSettlementService;
 import com.dlc.modules.api.vo.PtCoachLessonStat;
-import com.dlc.modules.sys.dao.PtCoachMonthlyCommissionRuleDao;
 import com.dlc.modules.sys.dao.SysCoachTradeDetailDao;
 import com.dlc.modules.sys.entity.PtCoachFeeRuleEntity;
 import com.dlc.modules.sys.entity.SysCoachTradeDetailEntity;
@@ -40,8 +40,6 @@ public class MonthlyCommissionSettlementServiceImpl implements MonthlyCommission
     @Autowired
     private PtPrivateAppointmentDao ptPrivateAppointmentDao;
     @Autowired
-    private PtCoachMonthlyCommissionRuleDao ptCoachMonthlyCommissionRuleDao;
-    @Autowired
     private SysCoachFeeRuleService sysCoachFeeRuleService;
     @Autowired
     private SysCoachTradeDetailDao sysCoachTradeDetailDao;
@@ -70,9 +68,8 @@ public class MonthlyCommissionSettlementServiceImpl implements MonthlyCommission
             return false;
         }
         PtMemberPrivateBenefitEntity benefit = ptMemberPrivateBenefitDao.selectForUpdate(benefitId);
-        Date now = new Date();
         if (benefit == null || !Integer.valueOf(1).equals(benefit.getStatus())
-                || benefit.getExpireAt() == null || !benefit.getExpireAt().before(now)
+                || benefit.getExpireAt() == null || !PrivateContractDates.expired(benefit.getExpireAt())
                 || benefit.getFrozenLessons() == null || benefit.getFrozenLessons() != 0) {
             return false;
         }
@@ -85,12 +82,12 @@ public class MonthlyCommissionSettlementServiceImpl implements MonthlyCommission
     }
 
     private void settleClosedBenefit(PtMemberPrivateBenefitEntity benefit) {
-        if (benefit.getOrderId() == null || benefit.getProductId() == null
-                || ptCoachMonthlyCommissionRuleDao.countMonthlyProduct(benefit.getProductId()) == 0) {
+        if (benefit.getOrderId() == null) {
             return;
         }
         PtPrivateOrderEntity order = ptPrivateOrderDao.selectByIdForUpdate(benefit.getOrderId());
-        if (order == null || Integer.valueOf(1).equals(order.getOrderSource())
+        if (order == null || !Long.valueOf(3L).equals(order.getProductTypeId())
+                || Integer.valueOf(1).equals(order.getOrderSource())
                 || Integer.valueOf(1).equals(order.getSettlementVersion())) {
             return;
         }
@@ -119,8 +116,8 @@ public class MonthlyCommissionSettlementServiceImpl implements MonthlyCommission
                     || stat.getFinishedLessons() <= 0) {
                 continue;
             }
-            PtCoachFeeRuleEntity rule = sysCoachFeeRuleService.matchFeeRule(
-                    stat.getCoachId(), order.getProductId(), order.getStoreId(), 3);
+            PtCoachFeeRuleEntity rule = sysCoachFeeRuleService.matchFeeRuleByProductType(
+                    stat.getCoachId(), order.getProductTypeId(), order.getStoreId(), 3);
             if (rule == null) {
                 log.warn("包月课包结束但未匹配到教练提成规则 orderNo={},coachId={},productId={}",
                         order.getOrderNo(), stat.getCoachId(), order.getProductId());

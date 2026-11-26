@@ -33,6 +33,10 @@ public class MkCouponEntity implements Serializable {
     private BigDecimal useThresholdAmount;
     /** 领券后有效天数 */
     private Integer validDays;
+    /** 旧版单券售价，保留历史兼容；新组合商品的价格保存在独立券包表。 */
+    private BigDecimal salePrice;
+    /** 旧版单券包张数，新组合商品使用关联明细中的数量。 */
+    private Integer packQuantity;
     /** 适用范围：1全部商品 2指定商品 */
     private Integer scopeType;
     /** 是否新人券：0否 1是 */
@@ -57,6 +61,9 @@ public class MkCouponEntity implements Serializable {
     private String storeNames;
     /** 指定商品数（列表展示） */
     private Integer productCount;
+    private Integer packOrderCount;
+    public Integer getPackOrderCount() { return packOrderCount; }
+    public void setPackOrderCount(Integer packOrderCount) { this.packOrderCount = packOrderCount; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -87,6 +94,11 @@ public class MkCouponEntity implements Serializable {
 
     public Integer getValidDays() { return validDays; }
     public void setValidDays(Integer validDays) { this.validDays = validDays; }
+
+    public BigDecimal getSalePrice() { return salePrice; }
+    public void setSalePrice(BigDecimal salePrice) { this.salePrice = salePrice; }
+    public Integer getPackQuantity() { return packQuantity; }
+    public void setPackQuantity(Integer packQuantity) { this.packQuantity = packQuantity; }
 
     public Integer getScopeType() { return scopeType; }
     public void setScopeType(Integer scopeType) { this.scopeType = scopeType; }

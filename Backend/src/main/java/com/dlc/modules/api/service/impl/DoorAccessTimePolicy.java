@@ -7,6 +7,7 @@ public final class DoorAccessTimePolicy {
 
     public static final int ADVANCE_MINUTES = 30;
     public static final int AFTER_START_MINUTES = 90;
+    public static final int WINDOW_SECONDS = (ADVANCE_MINUTES + AFTER_START_MINUTES) * 60;
 
     private DoorAccessTimePolicy() {
     }

@@ -13,8 +13,11 @@
             AND (u.nickname LIKE concat('%', #{memberKeyword}, '%')
                  OR u.phone LIKE concat('%', #{memberKeyword}, '%'))
         </if>
-        <if test="productKeyword != null and productKeyword != ''">
-            AND p.product_name LIKE concat('%', #{productKeyword}, '%')
+        <if test="orderSource != null and orderSource != ''">
+            AND o.order_source = #{orderSource}
+        </if>
+        <if test="orderNo != null and orderNo != ''">
+            AND o.order_no = #{orderNo}
         </if>
         <if test="storeId != null and storeId != ''">
             AND b.store_id = #{storeId}
@@ -47,27 +50,39 @@
         b.benefit_no          AS benefitNo,
         b.order_id            AS orderId,
         o.order_no            AS orderNo,
+        o.order_source        AS orderSource,
+        o.coach_id            AS salesCoachId,
+        (SELECT sc.coach_name FROM pt_coach sc WHERE sc.id = o.coach_id) AS salesCoachName,
         b.member_id           AS memberId,
         u.nickname            AS memberName,
         u.phone               AS memberMobile,
         b.product_id          AS productId,
         p.product_name        AS productName,
         o.product_type_id AS productTypeId, o.product_type_name AS productTypeName,
-        o.settlement_mode AS settlementMode, o.settlement_cycle_config AS settlementCycleConfig, b.lesson_limit_type AS lessonLimitType,
+        o.settlement_mode AS settlementMode, o.settlement_cycle_config AS settlementCycleConfig,
+        o.settlement_adjust_days AS settlementAdjustDays, b.lesson_limit_type AS lessonLimitType,
         b.store_id            AS storeId,
         s.storeName           AS storeName,
         b.coach_id            AS coachId,
         c.coach_name          AS coachName,
+        (SELECT GROUP_CONCAT(COALESCE(NULLIF(sc.coach_name, ''), CONCAT('ID:', sc.id))
+                             ORDER BY (sc.id = b.coach_id) DESC, sc.id SEPARATOR '、')
+         FROM pt_coach sc
+         WHERE sc.id = b.coach_id OR EXISTS (
+             SELECT 1 FROM pt_member_private_benefit_coach_rel r
+             WHERE r.benefit_id = b.id AND r.coach_id = sc.id)) AS serviceCoachNames,
         b.total_lessons       AS totalLessons,
         b.used_lessons        AS usedLessons,
         b.frozen_lessons      AS frozenLessons,
         b.remaining_lessons   AS remainingLessons,
         b.status              AS status,
-        (b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt; NOW())) AS activationPending,
+        (b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt;= DATE_ADD(CURDATE(), INTERVAL 1 DAY))) AS activationPending,
         DATE_FORMAT(COALESCE(o.paid_at, b.created_at), '%Y-%m-%d %H:%i:%s') AS purchasedAt,
-        DATE_FORMAT(b.effective_at, '%Y-%m-%d %H:%i:%s') AS effectiveAt,
-        DATE_FORMAT(b.expire_at, '%Y-%m-%d %H:%i:%s')    AS expireAt,
-        DATE_FORMAT(b.pause_started_at, '%Y-%m-%d %H:%i:%s') AS pauseStartedAt,
+        DATE_FORMAT(b.effective_at, '%Y-%m-%d') AS effectiveAt,
+        DATE_FORMAT(b.expire_at, '%Y-%m-%d')    AS expireAt,
+        DATE_FORMAT(b.pause_started_at, '%Y-%m-%d') AS pauseStartedAt,
+        DATE_FORMAT(CASE WHEN TIME(b.pause_ends_at) = '00:00:00'
+            THEN DATE_SUB(b.pause_ends_at, INTERVAL 1 DAY) ELSE b.pause_ends_at END, '%Y-%m-%d') AS pauseEndsAt,
         DATE_FORMAT(b.created_at, '%Y-%m-%d %H:%i:%s')   AS createdAt
     </sql>
 
@@ -77,7 +92,7 @@
         <where>
             1 = 1
             <if test="status != null and status != ''">
-                AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt; NOW()) THEN 6 ELSE b.status END = #{status}
+                AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt;= DATE_ADD(CURDATE(), INTERVAL 1 DAY)) THEN 6 ELSE b.status END = #{status}
             </if>
             <include refid="CommonFilter"/>
         </where>
@@ -93,7 +108,7 @@
         <where>
             1 = 1
             <if test="status != null and status != ''">
-                AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt; NOW()) THEN 6 ELSE b.status END = #{status}
+                AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt;= DATE_ADD(CURDATE(), INTERVAL 1 DAY)) THEN 6 ELSE b.status END = #{status}
             </if>
             <include refid="CommonFilter"/>
         </where>
@@ -103,8 +118,8 @@
          沿用除 status 外的筛选(状态由 CASE 分桶) -->
     <select id="queryStat" resultType="java.util.LinkedHashMap" parameterType="map">
         SELECT
-            COUNT(CASE WHEN b.status = 1 AND (b.effective_at IS NULL OR b.effective_at &lt;= NOW()) THEN 1 END) AS activeCount,
-            COUNT(CASE WHEN b.status = 1 AND b.effective_at &gt; NOW() THEN 1 END) AS pendingCount,
+            COUNT(CASE WHEN b.status = 1 AND b.effective_at IS NOT NULL AND b.effective_at &lt; DATE_ADD(CURDATE(), INTERVAL 1 DAY) THEN 1 END) AS activeCount,
+            COUNT(CASE WHEN b.status = 1 AND (b.effective_at IS NULL OR b.effective_at &gt;= DATE_ADD(CURDATE(), INTERVAL 1 DAY)) THEN 1 END) AS pendingCount,
             COUNT(CASE WHEN b.status = 2 THEN 1 END)          AS usedUpCount,
             COUNT(CASE WHEN b.status = 3 THEN 1 END)          AS expiredCount,
             COUNT(CASE WHEN b.status = 4 THEN 1 END)          AS refundedCount,
@@ -135,10 +150,6 @@
           AND (CAST(c.id AS CHAR) LIKE concat('%', #{keyword}, '%')
                OR c.coach_name LIKE concat('%', #{keyword}, '%')
                OR c.mobile LIKE concat('%', #{keyword}, '%'))
-        <if test="storeIds != null and storeIds != ''">
-            AND EXISTS (SELECT 1 FROM pt_coach_store_rel r
-                        WHERE r.coach_id = c.id AND r.store_id IN (${storeIds}))
-        </if>
         ORDER BY c.sort_no DESC, c.id DESC
         LIMIT 20
     </select>
@@ -154,10 +165,61 @@
         LIMIT 1
     </select>
 
-    <!-- 批量改到期日的前置校验:长期有效记录没有可偏移的 expire_at,退款记录不可改。 -->
+    <select id="queryServiceCoaches" resultType="java.util.LinkedHashMap">
+        SELECT assigned.coachId AS id, c.coach_name AS coachName, c.status,
+               (assigned.coachId = (SELECT b.coach_id FROM pt_member_private_benefit b
+                                    WHERE b.id = #{benefitId})) AS defaultCoach
+        FROM (
+            SELECT b.coach_id AS coachId FROM pt_member_private_benefit b
+            WHERE b.id = #{benefitId} AND b.coach_id IS NOT NULL
+            UNION
+            SELECT r.coach_id AS coachId FROM pt_member_private_benefit_coach_rel r
+            WHERE r.benefit_id = #{benefitId}
+        ) assigned
+        LEFT JOIN pt_coach c ON c.id = assigned.coachId
+        ORDER BY defaultCoach DESC, assigned.coachId
+    </select>
+
+    <!-- 首课前周期权益尚无 expire_at，先记入订单，首次建周期时只作用于最后一期。 -->
     <select id="countAdjustableBenefits" resultType="int">
         SELECT COUNT(1)
         FROM pt_member_private_benefit b
+        INNER JOIN pt_private_order o ON o.id=b.order_id
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
+            #{id}
+        </foreach>
+          AND b.status IN (1, 2, 3)
+          AND (b.expire_at IS NOT NULL OR (o.settlement_version=1 AND o.settlement_mode=2
+               AND o.settlement_started_at IS NULL))
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND b.store_id IN (${storeAddrIds})
+        </if>
+    </select>
+
+    <select id="countDatedBenefits" resultType="int">
+        SELECT COUNT(1) FROM pt_member_private_benefit b WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND b.status IN (1,2,3) AND b.expire_at IS NOT NULL
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND b.store_id IN (${storeAddrIds})
+        </if>
+    </select>
+
+    <!-- 每条记录都以自己的原 expire_at 为基准调整,不把批量记录改成同一个绝对日期。 -->
+    <update id="updateExpireDateBatch">
+        UPDATE pt_member_private_benefit b
+        SET b.status = CASE
+                WHEN b.status = 1
+                     AND DATE_ADD(b.expire_at, INTERVAL #{offsetDays} DAY) &lt; CURDATE()
+                     AND b.frozen_lessons = 0 THEN 3
+                WHEN b.status = 3
+                     AND DATE_ADD(b.expire_at, INTERVAL #{offsetDays} DAY) &gt;= CURDATE()
+                     AND (b.lesson_limit_type=2 OR b.remaining_lessons &gt; 0) THEN 1
+                ELSE b.status
+            END,
+            b.expire_at = DATE_ADD(b.expire_at, INTERVAL #{offsetDays} DAY),
+            b.updated_at = NOW()
         WHERE b.id IN
         <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
             #{id}
@@ -166,30 +228,6 @@
           AND b.expire_at IS NOT NULL
         <if test="storeAddrIds != null and storeAddrIds != ''">
             AND b.store_id IN (${storeAddrIds})
-        </if>
-    </select>
-
-    <!-- 每条记录都以自己的原 expire_at 为基准调整,不把批量记录改成同一个绝对日期。 -->
-    <update id="updateExpireDateBatch">
-        UPDATE pt_member_private_benefit
-        SET expire_at = DATE_ADD(expire_at, INTERVAL #{offsetDays} DAY),
-            status = CASE
-                WHEN status = 1
-                     AND DATE_ADD(expire_at, INTERVAL #{offsetDays} DAY) &lt;= NOW()
-                     AND frozen_lessons = 0 THEN 3
-                WHEN status = 3
-                     AND DATE_ADD(expire_at, INTERVAL #{offsetDays} DAY) &gt; NOW()
-                     AND (lesson_limit_type=2 OR remaining_lessons &gt; 0) THEN 1
-                ELSE status
-            END
-        WHERE id IN
-        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
-            #{id}
-        </foreach>
-          AND status IN (1, 2, 3)
-          AND expire_at IS NOT NULL
-        <if test="storeAddrIds != null and storeAddrIds != ''">
-            AND store_id IN (${storeAddrIds})
         </if>
     </update>
 
@@ -224,7 +262,7 @@
         SET status = CASE
                 WHEN status = 5 THEN 5
                 WHEN status = 2 AND #{offsetLessons} &gt; 0
-                    THEN CASE WHEN expire_at IS NULL OR expire_at &gt; NOW() THEN 1 ELSE 3 END
+                    THEN CASE WHEN expire_at IS NULL OR expire_at &gt;= CURDATE() THEN 1 ELSE 3 END
                 WHEN status = 1
                      AND remaining_lessons + #{offsetLessons} = 0
                      AND frozen_lessons = 0 THEN 2
@@ -334,9 +372,6 @@
             ON c.id = #{coachId}
            AND c.deleted = 0
            AND c.status = 1
-        INNER JOIN pt_coach_store_rel csr
-            ON csr.coach_id = c.id
-           AND csr.store_id = b.store_id
         WHERE b.id IN
         <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
             #{id}
@@ -361,10 +396,123 @@
         </if>
     </update>
 
+    <select id="lockServiceCoachBenefits" resultType="long">
+        SELECT b.id FROM pt_member_private_benefit b WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND b.status IN (1, 2, 3)
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND b.store_id IN (${storeAddrIds})
+        </if>
+        ORDER BY b.id FOR UPDATE
+    </select>
+
+    <select id="countAssignedServiceCoaches" resultType="int">
+        SELECT COUNT(*) FROM pt_member_private_benefit b WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND (b.coach_id = #{coachId} OR EXISTS (
+              SELECT 1 FROM pt_member_private_benefit_coach_rel r
+              WHERE r.benefit_id = b.id AND r.coach_id = #{coachId}))
+    </select>
+
+    <insert id="insertExtraServiceCoaches">
+        INSERT INTO pt_member_private_benefit_coach_rel (benefit_id, coach_id, created_by)
+        SELECT b.id, #{coachId}, #{operatorId}
+        FROM pt_member_private_benefit b WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND (b.coach_id IS NULL OR b.coach_id != #{coachId})
+        ON DUPLICATE KEY UPDATE benefit_id = VALUES(benefit_id)
+    </insert>
+
+    <update id="clearDefaultServiceCoach">
+        UPDATE pt_member_private_benefit b
+        SET b.coach_id = NULL, b.updated_at = NOW()
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND b.coach_id = #{coachId}
+    </update>
+
+    <delete id="deleteExtraServiceCoaches">
+        DELETE FROM pt_member_private_benefit_coach_rel WHERE benefit_id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND coach_id = #{coachId}
+    </delete>
+
+    <select id="countServiceCoachesOutsideStore" resultType="int">
+        SELECT COUNT(*) FROM pt_member_private_benefit b WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND ((b.coach_id IS NOT NULL AND NOT EXISTS (
+                   SELECT 1 FROM pt_coach_store_rel csr
+                   WHERE csr.coach_id = b.coach_id AND csr.store_id = #{storeId}))
+               OR EXISTS (SELECT 1 FROM pt_member_private_benefit_coach_rel r
+                          WHERE r.benefit_id = b.id AND NOT EXISTS (
+                              SELECT 1 FROM pt_coach_store_rel csr
+                              WHERE csr.coach_id = r.coach_id AND csr.store_id = #{storeId})))
+    </select>
+
+    <select id="lockSalesChangeableBenefitIds" resultType="long">
+        SELECT b.id FROM pt_member_private_benefit b
+        INNER JOIN pt_private_order o ON o.id = b.order_id AND o.deleted = 0
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND b.status IN (1, 2, 3, 5)
+          AND o.order_status IN (1, 2)
+          AND o.order_source != 1
+        <if test="storeAddrIds != null and storeAddrIds != ''">
+            AND b.store_id IN (${storeAddrIds}) AND o.store_id IN (${storeAddrIds})
+        </if>
+        ORDER BY o.id, b.id FOR UPDATE
+    </select>
+
+    <select id="countSalesCoachAssignableBenefits" resultType="int">
+        SELECT COUNT(DISTINCT b.id) FROM pt_member_private_benefit b
+        INNER JOIN pt_coach c ON c.id = #{coachId} AND c.deleted = 0 AND c.status = 1
+        INNER JOIN pt_coach_store_rel csr ON csr.coach_id = c.id AND csr.store_id = b.store_id
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND (NOT EXISTS (SELECT 1 FROM pt_product_coach_rel pcr WHERE pcr.product_id = b.product_id)
+               OR EXISTS (SELECT 1 FROM pt_product_coach_rel pcr
+                          WHERE pcr.product_id = b.product_id AND pcr.coach_id = c.id))
+    </select>
+
+    <!-- 比较的是变更前销售人；先更新默认服务人，随后才更新订单销售人。 -->
+    <update id="updateDefaultServiceCoachForSalesBatch">
+        UPDATE pt_member_private_benefit b
+        INNER JOIN pt_private_order o ON o.id = b.order_id AND o.deleted = 0
+        SET b.coach_id = #{targetCoachId,jdbcType=BIGINT}, b.updated_at = NOW()
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND b.coach_id &lt;=&gt; o.coach_id
+    </update>
+
+    <update id="updateSalesCoachBatch">
+        UPDATE pt_private_order o
+        INNER JOIN pt_member_private_benefit b ON b.order_id = o.id
+        SET o.coach_id = #{targetCoachId,jdbcType=BIGINT},
+            o.updated_by = #{operatorId}, o.updated_at = NOW()
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND o.deleted = 0
+    </update>
+
+    <select id="countSalesCoachSyncedBenefits" resultType="int">
+        SELECT COUNT(*) FROM pt_member_private_benefit b
+        INNER JOIN pt_private_order o ON o.id = b.order_id AND o.deleted = 0
+        WHERE b.id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND o.coach_id &lt;=&gt; #{targetCoachId,jdbcType=BIGINT}
+    </select>
+
     <!--
         批量请假前锁行：只接受当前生效、未过期、有剩余课时且没有已预约未完成课时的权益。
         ORDER BY id 固定批量锁顺序，降低两个后台操作交叉选中同一批权益时的死锁概率。
     -->
+    <select id="countUnfinishedAppointments" resultType="int">
+        SELECT COUNT(*) FROM pt_private_appointment a
+        WHERE a.benefit_id IN
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND a.deleted = 0 AND a.appointment_status IN (1, 5)
+    </select>
+
     <select id="lockPausableBenefitIds" resultType="long">
         SELECT b.id
         FROM pt_member_private_benefit b
@@ -372,11 +520,14 @@
         <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
             #{id}
         </foreach>
-          AND b.status = 1
-          AND (b.effective_at IS NULL OR b.effective_at &lt;= NOW())
+          AND b.status = 1 AND b.pause_started_at IS NULL
+          AND (b.effective_at IS NULL OR b.effective_at &lt; DATE_ADD(CURDATE(), INTERVAL 1 DAY))
           AND (b.lesson_limit_type=2 OR b.remaining_lessons &gt; 0)
           AND b.frozen_lessons = 0
-          AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+          AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE())
+          AND NOT EXISTS (SELECT 1 FROM pt_private_appointment a
+                          WHERE a.benefit_id = b.id AND a.deleted = 0
+                            AND a.appointment_status IN (1, 5))
         <if test="storeAddrIds != null and storeAddrIds != ''">
             AND b.store_id IN (${storeAddrIds})
         </if>
@@ -384,66 +535,92 @@
         FOR UPDATE
     </select>
 
-    <!-- 状态 5 只由后台入口写入；pause_started_at 是本轮结束请假时顺延有效期的唯一时间基准。 -->
+    <!-- pause_started_at 同时保存计划开始时间；状态 1 为待开始，状态 5 为请假中。 -->
     <update id="startPauseBatch">
-        UPDATE pt_member_private_benefit
-        SET status = 5,
-            pause_started_at = NOW(),
-            updated_at = NOW()
+        UPDATE pt_member_private_benefit b
+        SET status = CASE WHEN #{pauseStartsAt} &lt;= NOW() THEN 5 ELSE 1 END,
+            pause_started_at = #{pauseStartsAt}, pause_ends_at = #{pauseEndsAt}, updated_at = NOW()
         WHERE id IN
-        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
-            #{id}
-        </foreach>
-          AND status = 1
-          AND (effective_at IS NULL OR effective_at &lt;= NOW())
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND status = 1 AND pause_started_at IS NULL
+          AND #{pauseStartsAt} &gt;= CURDATE()
+          AND #{pauseEndsAt} &gt; #{pauseStartsAt}
+          AND #{pauseEndsAt} &gt; NOW()
+          AND (effective_at IS NULL OR effective_at &lt; DATE_ADD(CURDATE(), INTERVAL 1 DAY))
           AND (lesson_limit_type=2 OR remaining_lessons &gt; 0)
           AND frozen_lessons = 0
-          AND (expire_at IS NULL OR expire_at &gt; NOW())
+          AND (expire_at IS NULL OR expire_at &gt;= GREATEST(CURDATE(), DATE(#{pauseStartsAt})))
+          AND NOT EXISTS (SELECT 1 FROM pt_private_appointment a
+                          WHERE a.benefit_id = b.id AND a.deleted = 0
+                            AND a.appointment_status IN (1, 5))
         <if test="storeAddrIds != null and storeAddrIds != ''">
             AND store_id IN (${storeAddrIds})
         </if>
     </update>
 
-    <!-- 结束请假前锁定仍处于本轮请假中的权益，防止重复顺延。 -->
+    <!-- 手动结束兼容历史无截止时间请假，也允许取消尚未开始的计划。 -->
     <select id="lockPausedBenefitIds" resultType="long">
-        SELECT b.id
-        FROM pt_member_private_benefit b
+        SELECT b.id FROM pt_member_private_benefit b
         WHERE b.id IN
-        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
-            #{id}
-        </foreach>
-          AND b.status = 5
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND (b.status = 5 OR (b.status = 1 AND b.pause_ends_at IS NOT NULL))
           AND b.pause_started_at IS NOT NULL
         <if test="storeAddrIds != null and storeAddrIds != ''">
             AND b.store_id IN (${storeAddrIds})
         </if>
-        ORDER BY b.id
-        FOR UPDATE
+        ORDER BY b.id FOR UPDATE
     </select>
 
-    <!--
-        有期限权益按实际暂停秒数顺延；长期权益保持 NULL。
-        先使用 pause_started_at 计算，再清空该字段，保证一次请假只补偿一次。
-    -->
+    <!-- 按实际请假覆盖的自然日顺延，包含手动结束当天；次日零点自动恢复。
+         延迟扫描不多补天数，取消未开始的计划为 0；与 PrivateSettlementDao.PauseDays 保持一致。 -->
+    <sql id="PauseDays">
+        CASE WHEN #{endedAt} &lt;= pause_started_at THEN 0 ELSE
+            GREATEST(0, DATEDIFF(LEAST(COALESCE(pause_ends_at, #{endedAt}), #{endedAt}), pause_started_at)
+                + IF(TIME_TO_SEC(TIME(LEAST(COALESCE(pause_ends_at, #{endedAt}), #{endedAt}))) = 0, 0, 1))
+        END
+    </sql>
     <update id="endPauseBatch">
         UPDATE pt_member_private_benefit
-        SET expire_at = CASE
-                WHEN expire_at IS NULL THEN NULL
-                ELSE DATE_ADD(expire_at,
-                    INTERVAL TIMESTAMPDIFF(SECOND, pause_started_at, NOW()) SECOND)
-            END,
-            status = CASE WHEN (lesson_limit_type=2 OR remaining_lessons &gt; 0) THEN 1 ELSE 2 END,
-            pause_started_at = NULL,
-            updated_at = NOW()
+        SET expire_at = CASE WHEN expire_at IS NULL THEN NULL
+                ELSE DATE_ADD(expire_at, INTERVAL (<include refid="PauseDays"/>) DAY) END,
+            status = CASE
+                WHEN lesson_limit_type &lt;&gt; 2 AND remaining_lessons = 0 AND frozen_lessons = 0 THEN 2
+                ELSE 1 END,
+            pause_started_at = NULL, pause_ends_at = NULL, updated_at = NOW()
         WHERE id IN
-        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">
-            #{id}
-        </foreach>
-          AND status = 5
+        <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+          AND (status = 5 OR (status = 1 AND pause_ends_at IS NOT NULL))
           AND pause_started_at IS NOT NULL
         <if test="storeAddrIds != null and storeAddrIds != ''">
             AND store_id IN (${storeAddrIds})
         </if>
     </update>
 
+    <select id="currentDateTime" resultType="string">
+        SELECT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')
+    </select>
+    <select id="queryDuePauseIds" resultType="long">
+        SELECT id FROM pt_member_private_benefit
+        WHERE pause_ends_at IS NOT NULL AND pause_started_at &lt;= NOW()
+          AND (status &lt;&gt; 5 OR pause_ends_at &lt;= NOW())
+        ORDER BY pause_started_at, id LIMIT 1000
+    </select>
+    <select id="lockDuePause" resultType="java.util.HashMap">
+        SELECT id, status, CASE WHEN pause_ends_at &lt;= NOW() THEN 1 ELSE 0 END AS ended,
+               CASE WHEN expire_at IS NULL OR DATE(expire_at) &gt;= DATE(pause_started_at) THEN 1 ELSE 0 END AS validAtStart
+        FROM pt_member_private_benefit
+        WHERE id = #{id} AND pause_ends_at IS NOT NULL AND pause_started_at &lt;= NOW()
+          AND (status &lt;&gt; 5 OR pause_ends_at &lt;= NOW())
+        FOR UPDATE
+    </select>
+    <update id="activateScheduledPause">
+        UPDATE pt_member_private_benefit SET status = 5, updated_at = NOW()
+        WHERE id = #{id} AND status = 1 AND pause_ends_at IS NOT NULL AND pause_started_at &lt;= NOW()
+    </update>
+    <update id="clearScheduledPause">
+        UPDATE pt_member_private_benefit
+        SET pause_started_at = NULL, pause_ends_at = NULL, updated_at = NOW()
+        WHERE id = #{id} AND pause_ends_at IS NOT NULL
+          AND (status NOT IN (1,5) OR (status = 1 AND DATE(expire_at) &lt; DATE(pause_started_at)))
+    </update>
 </mapper>

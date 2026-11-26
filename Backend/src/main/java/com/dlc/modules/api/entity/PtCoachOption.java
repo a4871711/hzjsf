@@ -17,6 +17,11 @@ public class PtCoachOption implements Serializable {
     private String coachLevel;
     private String intro;
     private Integer sortNo;
+    private Integer coachType;
+    private Integer totalLessonCount;
+    private Integer commentCount;
+    private java.math.BigDecimal comprehensiveScore;
+    private java.math.BigDecimal positiveRate;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -38,4 +43,19 @@ public class PtCoachOption implements Serializable {
 
     public Integer getSortNo() { return sortNo; }
     public void setSortNo(Integer sortNo) { this.sortNo = sortNo; }
+
+    public Integer getCoachType() { return coachType; }
+    public void setCoachType(Integer coachType) { this.coachType = coachType; }
+
+    public Integer getTotalLessonCount() { return totalLessonCount; }
+    public void setTotalLessonCount(Integer totalLessonCount) { this.totalLessonCount = totalLessonCount; }
+
+    public Integer getCommentCount() { return commentCount; }
+    public void setCommentCount(Integer commentCount) { this.commentCount = commentCount; }
+
+    public java.math.BigDecimal getComprehensiveScore() { return comprehensiveScore; }
+    public void setComprehensiveScore(java.math.BigDecimal comprehensiveScore) { this.comprehensiveScore = comprehensiveScore; }
+
+    public java.math.BigDecimal getPositiveRate() { return positiveRate; }
+    public void setPositiveRate(java.math.BigDecimal positiveRate) { this.positiveRate = positiveRate; }
 }

@@ -33,7 +33,7 @@ import org.slf4j.LoggerFactory;
 /**
  * 私教购买记录后台 Service 实现。
  * createManual/deleteCascade 显式声明事务，保证订单、权益、流水和计数要么全部成功，要么全部回滚。
- * recordRefund 仅登记本地退款信息，绝不触发支付渠道退款或权益冲减。
+ * recordRefund 登记本地退款并关闭剩余权益、结算已完成课程；不触发支付渠道退款。
  */
 @Service("sysPrivateOrderService")
 public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
@@ -70,6 +70,13 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         }
         if (memberId.equals(order.getMemberId())) throw new RRException("购买人已默认关联，无需重复添加");
         privateOrderAccountDao.add(orderId, memberId, operatorId);
+    }
+
+    @Override
+    public void removeSharedAccount(Long orderId, Long memberId, String storeIds) {
+        if (orderId == null || memberId == null) throw new RRException("缺少订单或会员ID");
+        if (!existsInScope(orderId, storeIds)) throw new RRException("订单不存在或无权操作");
+        if (privateOrderAccountDao.delete(orderId, memberId) == 0) throw new RRException("关联账号不存在");
     }
 
     private static final Logger log = LoggerFactory.getLogger(SysPrivateOrderServiceImpl.class);
@@ -157,6 +164,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         Long storeId = requiredLong(params.get("storeId"), "购买门店");
         Long coachId = optionalLong(params.get("coachId"), "销售人");
         BigDecimal paidAmount = requiredAmount(params.get("paidAmount"));
+        int payMethod = requiredManualPayMethod(params.get("payMethod"));
         String remark = buildManualRemark(params.get("remark"));
 
         sharedUserInfoMapper.lockUser(memberId);
@@ -166,7 +174,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         }
         PtProduct product = sysPrivateOrderDao.queryProductSnapshot(productId, storeId, storeIds);
         if (product == null) {
-            throw new RRException("商品不存在、未上架或不适用于所选门店");
+            throw new RRException("商品不存在或不适用于所选门店");
         }
         if (product.getPurchaseLimit() != null && ptPrivateOrderDao.countMemberProductOrders(memberId, productId) >= product.getPurchaseLimit()) {
             throw new RRException("已达到本课程每人最多购买次数");
@@ -187,7 +195,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         }
 
         PtPrivateOrderEntity order = buildManualOrder(member, product, memberId, storeId,
-                coachId, paidAmount, remark, operatorId);
+                coachId, paidAmount, payMethod, remark, operatorId);
         order.setOrderNo(genOrderNo());
         try {
             sysPrivateOrderDao.saveManualOrder(order);
@@ -205,7 +213,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         grantGroupBenefit(order);
         if (paidAmount.compareTo(BigDecimal.ZERO) > 0) {
             incomePayDetailService.saveIncomePayDetail(order.getOrderNo(),
-                    "MANUAL_PT_" + order.getId(), paidAmount, 9);
+                    "MANUAL_PT_" + order.getId(), paidAmount, payMethod);
             settleWholeOrderCommission(order, paidAmount);
         }
         log.info("后台手工新增私教购买记录 orderId={},orderNo={},operatorId={}",
@@ -294,7 +302,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
 
     private PtPrivateOrderEntity buildManualOrder(Map<String, Object> member, PtProduct product,
                                                    Long memberId, Long storeId, Long coachId,
-                                                   BigDecimal paidAmount, String remark, Long operatorId) {
+                                                   BigDecimal paidAmount, int payMethod, String remark, Long operatorId) {
         PtPrivateOrderEntity order = new PtPrivateOrderEntity();
         order.setMemberId(memberId);
         order.setMemberName(text(member.get("name")));
@@ -317,7 +325,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         order.setDiscountAmount(BigDecimal.ZERO);
         order.setMarketingType(0);
         order.setCouponDiscountAmount(BigDecimal.ZERO);
-        order.setPayMethod(9);
+        order.setPayMethod(payMethod);
         order.setPayStatus(2);
         order.setOrderStatus(2);
         order.setOrderSource(0);
@@ -387,6 +395,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         sysPrivateOrderDao.deleteIncomeDetails(order.getId(), order.getOrderNo());
         sysPrivateOrderDao.deleteInstallmentBills(order.getId());
         sysPrivateOrderDao.deleteInstallmentPlan(order.getId());
+        sysPrivateOrderDao.deleteBenefitServiceCoaches(order.getId());
         sysPrivateOrderDao.deletePrivateBenefit(order.getId());
 
         if (isCountedSale(order)) {
@@ -456,6 +465,17 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         } catch (NumberFormatException e) {
             throw new RRException(label + "参数不正确");
         }
+    }
+
+    private int requiredManualPayMethod(Object value) {
+        if (value == null) throw new RRException("请选择支付方式");
+        int code;
+        try { code = Integer.parseInt(value.toString().trim()); }
+        catch (NumberFormatException ex) { throw new RRException("支付方式不正确"); }
+        // 与客户端 1/2/3/4 支付码分开，收支报表据此识别后台手工收款。
+        if (code != 12 && code != 15 && code != 16 && code != 17)
+            throw new RRException("支付方式不正确");
+        return code;
     }
 
     private BigDecimal requiredAmount(Object value) {

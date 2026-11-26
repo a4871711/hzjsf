@@ -60,6 +60,8 @@ public class PtProduct implements Serializable {
     private Integer lessonLimitPeriodDays;
     /** 每个固定预约周期最多可预约课时数；字段名保留 daily 以兼容旧接口 */
     private Integer dailyLessonLimit;
+    /** 每自然日最多预约课时数，独立于固定周期总上限。 */
+    private Integer maxLessonsPerDay;
     private Integer latestBookingHours;
     private Integer latestFreeCancelHours;
     private Integer noShowDeduct;
@@ -170,6 +172,9 @@ public class PtProduct implements Serializable {
 
     public Integer getDailyLessonLimit() { return dailyLessonLimit; }
     public void setDailyLessonLimit(Integer dailyLessonLimit) { this.dailyLessonLimit = dailyLessonLimit; }
+
+    public Integer getMaxLessonsPerDay() { return maxLessonsPerDay; }
+    public void setMaxLessonsPerDay(Integer maxLessonsPerDay) { this.maxLessonsPerDay = maxLessonsPerDay; }
 
     public Integer getLatestBookingHours() { return latestBookingHours; }
     public void setLatestBookingHours(Integer latestBookingHours) { this.latestBookingHours = latestBookingHours; }

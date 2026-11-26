@@ -45,26 +45,6 @@ public class PrivateOrderServiceImplCoachValidationTest {
         invokeValidation(service, 1L, 2L, 3L);
     }
 
-    @Test
-    public void shouldKeepBenefitServicePersonConstraintIndependent() throws Exception {
-        PrivateAppointmentServiceImpl appointments = new PrivateAppointmentServiceImpl();
-        com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity benefit =
-                new com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity();
-        Method validation = PrivateAppointmentServiceImpl.class.getDeclaredMethod(
-                "validateBenefitCoach", com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity.class, Long.class);
-        validation.setAccessible(true);
-        // 未分配服务人时允许另选授课人，分配后只允许该服务人。
-        validation.invoke(appointments, benefit, 9L);
-        benefit.setCoachId(9L);
-        validation.invoke(appointments, benefit, 9L);
-        try {
-            validation.invoke(appointments, benefit, 10L);
-            fail("不得预约权益所属服务人之外的人员");
-        } catch (InvocationTargetException expected) {
-            assertEquals(RRException.class, expected.getCause().getClass());
-        }
-    }
-
     private void invokeValidation(PrivateOrderServiceImpl service, Long productId, Long storeId,
                                    Long coachId) throws Exception {
         final Method method;

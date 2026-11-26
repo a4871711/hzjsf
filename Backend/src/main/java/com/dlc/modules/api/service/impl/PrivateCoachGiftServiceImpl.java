@@ -1,5 +1,6 @@
 package com.dlc.modules.api.service.impl;
 
+import com.dlc.common.utils.PrivateContractDates;
 import com.dlc.common.exception.RRException;
 import com.dlc.common.utils.ConfigConstant;
 import com.dlc.common.utils.OrderNoGenerator;
@@ -17,6 +18,7 @@ import com.dlc.modules.api.service.PrivateCoachGiftService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.util.Date;
@@ -25,13 +27,14 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 自由教练赠课事务。
+ * 自由教练和伴练赠课事务。
  * 锁顺序固定为来源订单行 -> 来源权益行，和现有退款顺序保持一致，避免同一订单赠课/退款互锁。
  */
 @Service("privateCoachGiftService")
 public class PrivateCoachGiftServiceImpl implements PrivateCoachGiftService {
 
     private static final int COACH_TYPE_FREELANCE = 2;
+    private static final int COACH_TYPE_COMPANION = 3;
     private static final long LESSON_PACKAGE_TYPE_ID = 2L;
 
     @Autowired
@@ -76,6 +79,7 @@ public class PrivateCoachGiftServiceImpl implements PrivateCoachGiftService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> gift(Long userId, Long sourceBenefitId, Long toMemberId,
                                     Integer lessonCount, String requestNo) {
         Map<String, Object> coach = requireFreelanceCoach(userId);
@@ -140,6 +144,40 @@ public class PrivateCoachGiftServiceImpl implements PrivateCoachGiftService {
         return new PageUtils(list, privateCoachGiftDao.countGiftHistory(query), query.getLimit(), query.getPage());
     }
 
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void reclaim(Long userId, Long giftOrderId) {
+        requireFreelanceCoach(userId);
+        PtPrivateOrderEntity giftOrder = ptPrivateOrderDao.selectByIdForUpdate(giftOrderId);
+        if (giftOrder == null || !Integer.valueOf(1).equals(giftOrder.getOrderSource())
+                || !userId.equals(giftOrder.getCreatedBy())) {
+            throw new RRException("赠课记录不存在");
+        }
+        if (Integer.valueOf(4).equals(giftOrder.getOrderStatus())) {
+            return;
+        }
+        PtMemberPrivateBenefitEntity targetSnapshot = ptMemberPrivateBenefitDao.selectByOrderId(giftOrderId);
+        if (targetSnapshot == null) throw new RRException("受赠权益不存在");
+        PtMemberPrivateBenefitEntity source = ptMemberPrivateBenefitDao.selectForUpdate(giftOrder.getSourceBenefitId());
+        PtMemberPrivateBenefitEntity target = ptMemberPrivateBenefitDao.selectForUpdate(targetSnapshot.getId());
+        if (source != null && Integer.valueOf(4).equals(source.getStatus())) {
+            throw new RRException("来源权益已退款，不能回收赠课");
+        }
+        if (source == null || target == null || target.getUsedLessons() == null || target.getUsedLessons() != 0
+                || target.getFrozenLessons() == null || target.getFrozenLessons() != 0
+                || target.getRemainingLessons() == null || !target.getRemainingLessons().equals(target.getTotalLessons())) {
+            throw new RRException("受赠课时已使用或已预约，不能回收");
+        }
+        int lessons = target.getRemainingLessons();
+        if (ptMemberPrivateBenefitDao.closeReclaimedGift(target.getId()) == 0) {
+            throw new RRException("受赠权益状态已变化，请刷新后重试");
+        }
+        if (ptMemberPrivateBenefitDao.giftRestoreLessons(source.getId(), lessons) == 0
+                || privateCoachGiftDao.markReclaimed(giftOrderId, userId) == 0) {
+            throw new RRException("赠课回收失败，请刷新后重试");
+        }
+    }
+
     private Map<String, Object> requireFreelanceCoach(Long userId) {
         if (userId == null) {
             throw new RRException("登录状态已失效");
@@ -149,8 +187,9 @@ public class PrivateCoachGiftServiceImpl implements PrivateCoachGiftService {
             throw new RRException("当前账号未绑定正常状态的教练");
         }
         Object type = coach.get("coachType");
-        if (!(type instanceof Number) || ((Number) type).intValue() != COACH_TYPE_FREELANCE) {
-            throw new RRException("仅自由教练可使用赠课功能");
+        int coachType = type instanceof Number ? ((Number) type).intValue() : 0;
+        if (coachType != COACH_TYPE_FREELANCE && coachType != COACH_TYPE_COMPANION) {
+            throw new RRException("仅自由教练或伴练可使用赠课功能");
         }
         return coach;
     }
@@ -189,7 +228,7 @@ public class PrivateCoachGiftServiceImpl implements PrivateCoachGiftService {
         if (!Integer.valueOf(1).equals(benefit.getStatus())) {
             throw new RRException("来源权益状态不可赠送");
         }
-        if (benefit.getExpireAt() != null && !benefit.getExpireAt().after(new Date())) {
+        if (PrivateContractDates.expired(benefit.getExpireAt())) {
             throw new RRException("来源权益已过期");
         }
         if (benefit.getRemainingLessons() == null || benefit.getRemainingLessons() < lessonCount) {
@@ -262,6 +301,8 @@ public class PrivateCoachGiftServiceImpl implements PrivateCoachGiftService {
         benefit.setProductId(source.getProductId());
         benefit.setStoreId(source.getStoreId());
         benefit.setCoachId(coachId);
+        // 赠课沿用来源权益的课时限制类型，避免显式插入空值。
+        benefit.setLessonLimitType(source.getLessonLimitType());
         benefit.setTotalLessons(lessonCount);
         benefit.setUsedLessons(0);
         benefit.setFrozenLessons(0);

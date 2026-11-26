@@ -24,4 +24,7 @@
         VALUES(#{orderId}, #{memberId}, #{operatorId})
         ON DUPLICATE KEY UPDATE member_id = VALUES(member_id)
     </insert>
+    <delete id="delete">
+        DELETE FROM pt_private_order_account WHERE order_id = #{orderId} AND member_id = #{memberId}
+    </delete>
 </mapper>

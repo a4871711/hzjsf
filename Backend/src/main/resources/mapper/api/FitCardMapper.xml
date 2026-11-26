@@ -21,7 +21,7 @@
   </sql>
   <select id="selectByPrimaryKey" resultType="com.dlc.modules.api.entity.FitCard" parameterType="java.lang.Long" >
     select 
-    fitCardId, cardType, cardName, cardPrice, validity, cardImgUrl, cardRule, createdDate,storeAddrIds,useCount,showStoreAddrIds
+    fitCardId, cardType, cardName, cardPrice, newUserPrice, costPrice, studentPrice, validity, cardImgUrl, cardRule, createdDate,storeAddrIds,useCount,showStoreAddrIds
     from fit_card
     where fitCardId = #{fitCardId,jdbcType=BIGINT}
   </select>

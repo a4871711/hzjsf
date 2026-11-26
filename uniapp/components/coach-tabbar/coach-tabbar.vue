@@ -50,11 +50,10 @@
 			},
 			visibleTabs() {
 				const source = this.hasCoachType(this.coachType) ? this.coachType : this.identityCoachType;
-				// 自由教练只有赠课；普通私教保留原导航并恢复会员入口。
-				if (Number(source) === 2) {
-					return this.tabs.filter(item => item.key === 'gift');
-				}
-				return this.tabs.filter(item => item.key !== 'gift');
+				// 自由教练和伴练拥有完整私教能力，并额外开放赠课；普通私教不展示赠课。
+				return Number(source) === 2 || Number(source) === 3
+					? this.tabs
+					: this.tabs.filter(item => item.key !== 'gift');
 			}
 		},
 		created() {

@@ -7,6 +7,9 @@
 
     <sql id="cols">
         c.*,
+        ((select count(*) from mk_coupon_pack_order o where o.coupon_id = c.id AND o.pack_id IS NULL)
+         + (select count(*) from mk_coupon_pack_order_item oi where oi.coupon_id = c.id AND oi.coupon_source='mk')
+         + (select count(*) from mk_invite_tier it where it.coupon_id = c.id)) as packOrderCount,
         (select group_concat(s.storeName)
            from mk_coupon_store_rel r left join store s on s.storeId = r.store_id
           where r.coupon_id = c.id) as storeNames,
@@ -15,6 +18,15 @@
 
     <select id="queryObject" resultType="com.dlc.modules.sys.entity.MkCouponEntity">
         select <include refid="cols"/> from mk_coupon c where c.id = #{value}
+    </select>
+
+    <select id="queryObjectForUpdate" resultType="com.dlc.modules.sys.entity.MkCouponEntity">
+        select c.* from mk_coupon c where c.id = #{value} for update
+    </select>
+    <select id="countPackOrders" resultType="int">
+        select (select count(*) from mk_coupon_pack_order where coupon_id = #{value} AND pack_id IS NULL)
+          + (select count(*) from mk_coupon_pack_order_item where coupon_id = #{value} AND coupon_source='mk')
+          + (select count(*) from mk_invite_tier where coupon_id = #{value})
     </select>
 
     <select id="queryList" resultType="com.dlc.modules.sys.entity.MkCouponEntity">
@@ -71,12 +83,12 @@
         insert into mk_coupon
         (`coupon_name`, `coupon_type`, `mt_group_buy_id`, `dy_group_buy_id`,
          `discount_amount`, `discount_rate`, `max_discount_amount`, `use_threshold_amount`,
-         `valid_days`, `scope_type`, `is_new_user_coupon`, `status`,
+         `valid_days`, `sale_price`, `pack_quantity`, `scope_type`, `is_new_user_coupon`, `status`,
          `created_by`, `created_at`, `updated_by`, `updated_at`)
         values
         (#{couponName}, #{couponType}, #{mtGroupBuyId}, #{dyGroupBuyId},
          #{discountAmount}, #{discountRate}, #{maxDiscountAmount}, #{useThresholdAmount},
-         #{validDays}, #{scopeType}, #{isNewUserCoupon}, #{status},
+         #{validDays}, #{salePrice}, #{packQuantity}, #{scopeType}, #{isNewUserCoupon}, #{status},
          #{createdBy}, #{createdAt}, #{updatedBy}, #{updatedAt})
     </insert>
 
@@ -93,6 +105,8 @@
             `discount_rate` = #{discountRate},
             `max_discount_amount` = #{maxDiscountAmount},
             `use_threshold_amount` = #{useThresholdAmount},
+            `sale_price` = #{salePrice},
+            `pack_quantity` = #{packQuantity},
             <if test="validDays != null">`valid_days` = #{validDays},</if>
             <if test="scopeType != null">`scope_type` = #{scopeType},</if>
             <if test="isNewUserCoupon != null">`is_new_user_coupon` = #{isNewUserCoupon},</if>

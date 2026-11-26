@@ -208,7 +208,7 @@
           AND o.deleted = 0 AND o.order_status IN (0, 1, 2)
           AND (o.order_status = 0 OR b.frozen_lessons &gt; 0 OR
               (b.status IN (1, 5) AND (b.lesson_limit_type = 2 OR b.remaining_lessons &gt; 0) AND
-               (b.status = 5 OR b.expire_at IS NULL OR b.expire_at &gt; NOW())))
+               (b.status = 5 OR b.expire_at IS NULL OR b.expire_at &gt;= CURDATE())))
         ORDER BY o.id LIMIT 1 FOR UPDATE
     </select>
     <select id="countPendingForCard" resultType="int">

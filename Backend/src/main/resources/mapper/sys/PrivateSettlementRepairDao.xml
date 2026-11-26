@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.sys.dao.PrivateSettlementRepairDao">
+  <sql id="Scope">
+    o.deleted=0 AND o.order_source=0
+    <if test="scopeStoreIds != null">
+      AND o.store_id IN <foreach collection="scopeStoreIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>
+    </if>
+    <if test="beginDate != null">AND o.created_at &gt;= #{beginDate}</if>
+    <if test="endDate != null">AND o.created_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)</if>
+    <if test="storeId != null">AND o.store_id=#{storeId}</if>
+    <if test="productName != null">AND o.product_name LIKE CONCAT('%',#{productName},'%')</if>
+    <if test="orderNo != null">AND o.order_no LIKE CONCAT('%',#{orderNo},'%')</if>
+  </sql>
+  <select id="detailCandidates" resultType="long">
+    SELECT d.id FROM pt_private_settlement_detail d JOIN pt_private_order o ON o.id=d.order_id
+    WHERE <include refid="Scope"/> AND o.settlement_version=1 AND d.course_amount IS NULL
+      <if test="coachId != null">AND d.coach_id=#{coachId}</if>
+    ORDER BY d.id LIMIT #{offset},#{limit}
+  </select>
+  <select id="salesCandidates" resultType="long">
+    SELECT t.id FROM coach_trade_detail t JOIN pt_private_order o ON o.order_no=t.orderNo
+    WHERE <include refid="Scope"/> AND t.status=0 AND t.tradeType=1
+      AND t.transactionNumber REGEXP '^PT_SALE_[0-9]'
+      <if test="coachId != null">AND t.coachId=#{coachId}</if>
+    ORDER BY t.id LIMIT #{offset},#{limit}
+  </select>
+  <sql id="DetailSource">
+    SELECT d.*,d.order_id AS orderId,d.coach_id AS coachId,d.store_id AS storeId,
+      d.settlement_type AS settlementType,d.grade_rate AS gradeRate,d.course_amount AS courseAmount,
+      d.cycle_id AS cycleId,d.lesson_count AS usedLessons,cy.status AS cycleStatus,
+      d.theoretical_amount AS calculatedAmount,d.actual_amount AS actualAmount,
+      o.order_no AS orderNo,o.product_id AS productId,o.product_type_id AS productTypeId,o.product_name AS productName,
+      o.paid_amount AS paidAmount,o.refund_amount AS refundAmount,o.lesson_count AS totalLessons,
+      o.settlement_version AS settlementVersion,o.store_id AS purchaseStoreId,
+      c.coach_name AS coachName,st.storeName,
+      cy.standard_lesson_count AS standardLessonCount,cy.commission_rate AS cycleRate,
+      cy.below_standard_lesson_fee AS belowStandardFee,cy.period_amount AS periodAmount,
+      cy.start_at AS cycleStart,cy.end_at AS cycleEnd,
+      (SELECT COUNT(*) FROM pt_private_appointment a WHERE a.order_id=d.order_id AND a.deleted=0 AND a.appointment_status=3
+        AND TIMESTAMP(a.appointment_date,a.start_time)&gt;=cy.start_at AND TIMESTAMP(a.appointment_date,a.start_time)&lt;cy.end_at) AS totalPeriodLessons,
+      (SELECT COUNT(*) FROM pt_private_appointment a WHERE a.order_id=d.order_id AND a.coach_id=d.coach_id AND a.deleted=0 AND a.appointment_status=3
+        AND TIMESTAMP(a.appointment_date,a.start_time)&gt;=cy.start_at AND TIMESTAMP(a.appointment_date,a.start_time)&lt;cy.end_at) AS coachPeriodLessons,
+      (SELECT SUM(CASE WHEN t.tradeType=2 THEN -t.money ELSE t.money END)
+       FROM coach_trade_detail t WHERE t.transactionNumber=d.trade_no AND t.status=1) AS originalLedger,
+      IFNULL((SELECT SUM(a.actual_amount-a.before_amount) FROM pt_private_settlement_adjustment a
+        WHERE a.settlement_detail_id=d.id),0) AS manualDelta
+    FROM pt_private_settlement_detail d JOIN pt_private_order o ON o.id=d.order_id
+    LEFT JOIN pt_coach c ON c.id=d.coach_id
+    LEFT JOIN store_address st ON st.storeAddrId=d.store_id
+    LEFT JOIN pt_private_settlement_cycle cy ON cy.id=d.cycle_id
+    WHERE d.id=#{id} AND <include refid="Scope"/>
+      <if test="coachId != null">AND d.coach_id=#{coachId}</if>
+  </sql>
+  <select id="detail" resultType="java.util.LinkedHashMap"><include refid="DetailSource"/></select>
+  <select id="lockDetail" resultType="java.util.LinkedHashMap"><include refid="DetailSource"/> FOR UPDATE</select>
+  <select id="monthlyPeers" resultType="java.util.LinkedHashMap">
+    SELECT d.id,d.store_id AS storeId,d.lesson_count AS usedLessons,d.grade_rate AS gradeRate,
+      d.course_amount AS courseAmount,d.grade_amount AS gradeAmount,
+      (SELECT COUNT(*) FROM pt_private_appointment a WHERE a.order_id=d.order_id AND a.coach_id=d.coach_id
+        AND a.store_id=d.store_id AND a.deleted=0 AND a.appointment_status=3
+        AND TIMESTAMP(a.appointment_date,a.start_time)&gt;=cy.start_at AND TIMESTAMP(a.appointment_date,a.start_time)&lt;cy.end_at) AS actualLessons
+    FROM pt_private_settlement_detail d JOIN pt_private_settlement_cycle cy ON cy.id=d.cycle_id AND cy.order_id=d.order_id
+    WHERE d.order_id=#{orderId} AND d.cycle_id=#{cycleId} AND d.coach_id=#{coachId} AND d.settlement_type=2
+    ORDER BY d.store_id,d.id
+  </select>
+  <select id="currentGrade" resultType="java.math.BigDecimal">
+    SELECT gl.lesson_commission_rate FROM pt_coach c JOIN pt_coach_level gl ON gl.level_name=c.coach_level
+    WHERE c.id=#{coachId} AND c.deleted=0 AND gl.deleted=0 AND gl.status=1 ORDER BY gl.id LIMIT 1
+    <if test="locking">FOR UPDATE</if>
+  </select>
+  <sql id="SaleSource">
+    SELECT t.id,t.coachId,t.status,t.money AS actualAmount,t.origMoney AS receivedAmount,
+      t.percent AS priorRate,t.transactionNumber AS tradeNo,o.id AS orderId,o.order_no AS orderNo,
+      t.createTime AS receivedAt,t.transactionTime AS priorTransactionTime,
+      o.product_id AS productId,o.product_type_id AS productTypeId,o.product_name AS productName,o.store_id AS storeId,
+      c.coach_name AS coachName,st.storeName
+    FROM coach_trade_detail t JOIN pt_private_order o ON o.order_no=t.orderNo
+    LEFT JOIN pt_coach c ON c.id=t.coachId
+    LEFT JOIN store_address st ON st.storeAddrId=o.store_id
+    WHERE t.id=#{id} AND t.tradeType=1 AND t.transactionNumber REGEXP '^PT_SALE_[0-9]'
+      AND <include refid="Scope"/>
+      <if test="coachId != null">AND t.coachId=#{coachId}</if>
+  </sql>
+  <select id="sale" resultType="java.util.LinkedHashMap"><include refid="SaleSource"/></select>
+  <select id="lockSale" resultType="java.util.LinkedHashMap"><include refid="SaleSource"/> FOR UPDATE</select>
+  <select id="lockOrder" resultType="long">SELECT id FROM pt_private_order WHERE id=#{id} FOR UPDATE</select>
+  <select id="lockCoach" resultType="long">SELECT id FROM pt_coach WHERE id=#{id} FOR UPDATE</select>
+  <select id="priorRepair" resultType="java.util.LinkedHashMap">
+    SELECT id,plan_hash AS planHash,after_snapshot AS afterSnapshot,difference_amount AS differenceAmount
+    FROM pt_private_settlement_repair
+    WHERE target_type=#{targetType} AND target_id=#{id} AND repair_version=#{repairVersion}
+    FOR UPDATE
+  </select>
+  <insert id="insertRepair" useGeneratedKeys="true" keyProperty="auditId">
+    INSERT INTO pt_private_settlement_repair(target_type,target_id,repair_version,plan_hash,before_snapshot,
+      after_snapshot,difference_amount,trade_no,operator_id)
+    VALUES(#{targetType},#{id},#{repairVersion},#{planHash},#{beforeSnapshot},#{afterSnapshot},
+      #{differenceAmount},#{repairTradeNo},#{operatorId})
+  </insert>
+  <update id="updateDetail">
+    UPDATE pt_private_settlement_detail SET course_rate=#{courseRate,jdbcType=DECIMAL},
+      course_amount=#{courseAmount},grade_rate=#{gradeRate},grade_amount=#{gradeAmount},
+      theoretical_amount=#{targetCalculatedAmount},actual_amount=#{targetActualAmount},updated_by=#{operatorId}
+    WHERE id=#{id} AND course_amount IS NULL AND actual_amount=#{beforeActualAmount}
+      AND theoretical_amount=#{beforeCalculatedAmount}
+  </update>
+  <update id="completeSale">
+    UPDATE coach_trade_detail SET money=#{targetActualAmount},percent=#{courseRate},status=1,
+      reason='销售提成按配置补结',transactionTime=NOW()
+    WHERE id=#{id} AND status=0 AND money=0
+  </update>
+  <!-- 应用方案时使用锁定当前读，避免事务较早建立的RR快照掩盖刚刚修改的配置。 -->
+  <select id="currentRule" resultType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity">
+    SELECT * FROM pt_coach_fee_rule WHERE coach_id=#{coachId} AND rule_type=#{ruleType} AND status=1
+      AND #{productTypeId} > 0 AND product_type_id IN(0,#{productTypeId}) AND store_id IN(0,#{storeId})
+      AND (effective_time IS NULL OR effective_time&lt;=NOW())
+    ORDER BY (CASE WHEN product_type_id=0 THEN 0 ELSE 2 END+CASE WHEN store_id=0 THEN 0 ELSE 1 END) DESC,id
+    LIMIT 1 <if test="locking">FOR UPDATE</if>
+  </select>
+  <select id="salesTotals" resultType="java.util.LinkedHashMap">
+    SELECT IFNULL(SUM(origMoney),0) AS received,IFNULL(SUM(money),0) AS paid
+    FROM coach_trade_detail WHERE orderNo=#{orderNo} AND coachId=#{coachId} AND percent=#{rate}
+      AND status=1 AND tradeType=1 AND transactionNumber REGEXP '^PT_SALE_[0-9]'
+    <if test="locking">FOR UPDATE</if>
+  </select>
+</mapper>

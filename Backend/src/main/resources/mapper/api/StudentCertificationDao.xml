@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.api.dao.StudentCertificationDao">
+    <sql id="columns">
+        a.id, a.user_id AS userId, a.real_name AS realName, a.school_name AS schoolName,
+        DATE_FORMAT(a.graduation_date, '%Y-%m-%d') AS graduationDate, a.photo_key AS photoKey,
+        DATE_FORMAT(a.certified_date, '%Y-%m-%d') AS certifiedDate,
+        DATE_FORMAT(a.expires_date, '%Y-%m-%d') AS expiresDate,
+        a.status, a.reject_reason AS rejectReason, a.reviewer_id AS reviewerId,
+        DATE_FORMAT(a.reviewed_at, '%Y-%m-%d %H:%i:%s') AS reviewedAt,
+        DATE_FORMAT(a.create_time, '%Y-%m-%d %H:%i:%s') AS createTime
+    </sql>
+    <!-- 同一会员的提交串行化，跨进程也不会生成两条待审核申请。 -->
+    <select id="lockMember" resultType="long">
+        SELECT userId FROM user_info WHERE userId = #{userId} FOR UPDATE
+    </select>
+    <select id="latest" resultType="com.dlc.modules.api.entity.StudentCertification">
+        SELECT <include refid="columns"/> FROM member_student_certification a
+        WHERE a.user_id = #{userId} ORDER BY a.id DESC LIMIT 1
+    </select>
+    <select id="findById" resultType="com.dlc.modules.api.entity.StudentCertification">
+        SELECT <include refid="columns"/> FROM member_student_certification a WHERE a.id = #{id}
+    </select>
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO member_student_certification
+        (user_id, real_name, school_name, graduation_date, photo_key, status, pending_user_id, create_time, update_time)
+        VALUES (#{userId}, #{realName}, #{schoolName}, #{graduationDate}, #{photoKey}, 1, #{userId}, NOW(), NOW())
+    </insert>
+    <update id="review">
+        UPDATE member_student_certification
+        SET status = #{status}, pending_user_id = NULL, reject_reason = #{rejectReason}, reviewer_id = #{reviewerId},
+            graduation_date = #{graduationDate}, certified_date = #{certifiedDate}, expires_date = #{expiresDate},
+            reviewed_at = NOW(), update_time = NOW()
+        WHERE id = #{id} AND status = 1
+          AND (#{status} = 3 OR #{graduationDate} &gt;= #{today})
+    </update>
+    <update id="changeStatus">
+        UPDATE member_student_certification SET status = #{status}, operator_id = #{operatorId},
+            operated_at = NOW(), update_time = NOW()
+        WHERE id = #{id} AND status = #{expectedStatus}
+    </update>
+    <sql id="filters">
+        <where>
+            <if test="keyword != null and keyword != ''">
+                AND (u.phone = #{keyword} OR a.real_name LIKE CONCAT(#{keyword}, '%')
+                     OR a.school_name LIKE CONCAT(#{keyword}, '%'))
+            </if>
+            <if test="status != null and status != ''">
+                <choose>
+                    <when test="status == &quot;4&quot;">AND a.status = 2 AND (a.expires_date IS NULL OR a.expires_date &lt; #{today})</when>
+                    <when test="status == &quot;2&quot;">AND a.status = 2 AND a.expires_date &gt;= #{today}</when>
+                    <otherwise>AND a.status = #{status}</otherwise>
+                </choose>
+            </if>
+        </where>
+    </sql>
+    <select id="queryList" resultType="map">
+        SELECT <include refid="columns"/>, u.phone, u.nickname,
+               CASE WHEN a.status = 2 AND (a.expires_date IS NULL OR a.expires_date &lt; #{today}) THEN 4 ELSE a.status END AS displayStatus,
+               CASE WHEN NOT EXISTS (SELECT 1 FROM member_student_certification newer
+                 WHERE newer.user_id = a.user_id AND newer.id &gt; a.id) THEN 1 ELSE 0 END AS currentApplication
+        FROM member_student_certification a LEFT JOIN user_info u ON u.userId = a.user_id
+        <include refid="filters"/>
+        ORDER BY a.id DESC LIMIT #{offset}, #{limit}
+    </select>
+    <select id="queryTotal" resultType="int">
+        SELECT COUNT(*) FROM member_student_certification a LEFT JOIN user_info u ON u.userId = a.user_id
+        <include refid="filters"/>
+    </select>
+</mapper>

@@ -11,6 +11,7 @@ public class PtCoachWithdrawalReviewForm {
     private BigDecimal actualSettlementAmount;
     private String attachmentUrls;
     private String reviewRemark;
+    private String correctionReason;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -24,4 +25,6 @@ public class PtCoachWithdrawalReviewForm {
     public void setAttachmentUrls(String attachmentUrls) { this.attachmentUrls = attachmentUrls; }
     public String getReviewRemark() { return reviewRemark; }
     public void setReviewRemark(String reviewRemark) { this.reviewRemark = reviewRemark; }
+    public String getCorrectionReason() { return correctionReason; }
+    public void setCorrectionReason(String correctionReason) { this.correctionReason = correctionReason; }
 }

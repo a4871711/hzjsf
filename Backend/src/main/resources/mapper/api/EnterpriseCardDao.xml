@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.api.dao.EnterpriseCardDao">
+  <select id="member" resultType="map">
+    SELECT userId,nickname,phone FROM user_info WHERE userId=#{id} AND isDel=0 AND COALESCE(auditStatus,0)&lt;&gt;2
+  </select>
+  <select id="membersByPhone" resultType="map">
+    SELECT userId,nickname FROM user_info WHERE phone=#{phone} AND isDel=0 AND COALESCE(auditStatus,0)&lt;&gt;2
+    ORDER BY userId LIMIT 2
+  </select>
+  <select id="lockMember" resultType="long">
+    SELECT userId FROM user_info WHERE userId=#{id} AND isDel=0 AND COALESCE(auditStatus,0)&lt;&gt;2 FOR UPDATE
+  </select>
+  <select id="stores" resultType="map">
+    SELECT storeAddrId AS id,storeName FROM store_address ORDER BY storeAddrId
+  </select>
+  <select id="products" resultType="map">
+    SELECT fitCardId AS id,cardName,cardType,validity,storeAddrIds FROM fit_card
+    WHERE cardNature=2 AND status=1 AND cardType&lt;&gt;10 AND COALESCE(autoPay,0)=0 ORDER BY fitCardId DESC
+  </select>
+  <select id="byRequest" resultType="com.dlc.modules.api.entity.EnterpriseCardOrder">
+    SELECT id,order_no AS orderNo,request_no AS requestNo,owner_id AS ownerId,fit_card_id AS fitCardId,
+      card_name AS cardName,card_type AS cardType,days,quantity,store_addr_ids AS storeAddrIds,remark,created_by AS createdBy
+    FROM enterprise_card_order WHERE request_no=#{requestNo} FOR UPDATE
+  </select>
+  <insert id="insertOrder" useGeneratedKeys="true" keyProperty="id">
+    INSERT INTO enterprise_card_order(order_no,request_no,owner_id,fit_card_id,card_name,card_type,days,quantity,store_addr_ids,remark,created_by)
+    VALUES(#{orderNo},#{requestNo},#{ownerId},#{fitCardId},#{cardName},#{cardType},#{days},#{quantity},#{storeAddrIds},#{remark,jdbcType=VARCHAR},#{createdBy})
+  </insert>
+  <insert id="insertCards">
+    INSERT INTO enterprise_group_card(order_id,card_no,owner_id,status) VALUES
+    <foreach collection="numbers" item="number" separator=",">(#{order.id},#{number},#{order.ownerId},0)</foreach>
+  </insert>
+  <sql id="orderFilters">
+    <where>
+      <if test="id != null">AND o.id=#{id}</if>
+      <if test="orderNo != null and orderNo != ''">AND o.order_no=#{orderNo}</if>
+      <if test="ownerId != null and ownerId != ''">AND o.owner_id=#{ownerId}</if>
+      <!-- 订单所含门店必须全部在管理员范围内，避免通过跨店订单看到未授权资产。 -->
+      <if test="storeScope != null and storeScope != ''">
+        AND NOT EXISTS(SELECT 1 FROM store_address s WHERE FIND_IN_SET(s.storeAddrId,o.store_addr_ids)&gt;0
+          AND FIND_IN_SET(s.storeAddrId,#{storeScope})=0)
+        AND EXISTS(SELECT 1 FROM store_address s WHERE FIND_IN_SET(s.storeAddrId,o.store_addr_ids)&gt;0)
+      </if>
+    </where>
+  </sql>
+  <sql id="orderColumns">
+    o.id,o.order_no AS orderNo,o.owner_id AS ownerId,u.nickname AS ownerName,o.card_name AS cardName,
+      o.days,o.quantity,o.store_addr_ids AS storeAddrIds,o.remark,
+      DATE_FORMAT(o.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt,
+      (SELECT COUNT(*) FROM enterprise_group_card c WHERE c.order_id=o.id AND c.status=0) AS pendingCount,
+      (SELECT COUNT(*) FROM enterprise_group_card c WHERE c.order_id=o.id AND c.status=1) AS givenCount,
+      (SELECT GROUP_CONCAT(s.storeName ORDER BY s.storeAddrId SEPARATOR '、') FROM store_address s WHERE FIND_IN_SET(s.storeAddrId,o.store_addr_ids)&gt;0) AS storeNames
+  </sql>
+  <select id="orders" resultType="map">
+    SELECT <include refid="orderColumns"/>
+    FROM enterprise_card_order o LEFT JOIN user_info u ON u.userId=o.owner_id
+    <include refid="orderFilters"/> ORDER BY o.id DESC LIMIT #{offset},#{limit}
+  </select>
+  <select id="orderCount" resultType="int">SELECT COUNT(*) FROM enterprise_card_order o <include refid="orderFilters"/></select>
+  <select id="orderInfo" resultType="map">
+    SELECT <include refid="orderColumns"/>,u.phone AS ownerPhone,o.fit_card_id AS fitCardId,o.created_by AS createdBy,
+      (SELECT cardName FROM fit_card WHERE fitCardId=o.fit_card_id) AS sourceCardName
+    FROM enterprise_card_order o LEFT JOIN user_info u ON u.userId=o.owner_id
+    <include refid="orderFilters"/>
+  </select>
+  <select id="order" resultType="com.dlc.modules.api.entity.EnterpriseCardOrder">
+    SELECT id,order_no AS orderNo,request_no AS requestNo,owner_id AS ownerId,fit_card_id AS fitCardId,
+      card_name AS cardName,card_type AS cardType,days,quantity,store_addr_ids AS storeAddrIds,remark,created_by AS createdBy
+    FROM enterprise_card_order WHERE id=#{id} <if test="lock">FOR UPDATE</if>
+  </select>
+  <select id="lockOrderCards" resultType="map">
+    SELECT id,status FROM enterprise_group_card WHERE order_id=#{orderId} ORDER BY id FOR UPDATE
+  </select>
+  <update id="updateOrder">
+    UPDATE enterprise_card_order SET owner_id=#{ownerId},days=#{days},store_addr_ids=#{storeAddrIds},remark=#{remark,jdbcType=VARCHAR}
+    WHERE id=#{id}
+  </update>
+  <update id="movePendingCards">
+    UPDATE enterprise_group_card SET owner_id=#{ownerId} WHERE order_id=#{orderId} AND status=0
+  </update>
+  <select id="cardOrderId" resultType="long">SELECT order_id FROM enterprise_group_card WHERE id=#{cardId}</select>
+  <sql id="cardColumns">
+    c.id,c.card_no AS cardNo,c.owner_id AS ownerId,c.status,c.recipient_id AS recipientId,c.recipient_name AS recipientName,
+    c.device_id AS deviceId,DATE_FORMAT(c.old_validity_date,'%Y-%m-%d') AS oldValidityDate,
+    DATE_FORMAT(c.new_validity_date,'%Y-%m-%d') AS newValidityDate,DATE_FORMAT(c.transferred_at,'%Y-%m-%d %H:%i:%s') AS transferredAt,
+    o.order_no AS orderNo,o.card_name AS cardName,o.fit_card_id AS fitCardId,o.card_type AS cardType,o.days,o.store_addr_ids AS storeAddrIds,
+    (SELECT nickname FROM user_info WHERE userId=c.owner_id) AS ownerName,
+    (SELECT GROUP_CONCAT(s.storeName ORDER BY s.storeAddrId SEPARATOR '、') FROM store_address s WHERE FIND_IN_SET(s.storeAddrId,o.store_addr_ids)&gt;0) AS storeNames
+  </sql>
+  <sql id="cardFilters">
+    <choose>
+      <when test="view == 'received'">WHERE c.recipient_id=#{userId} AND c.status=1</when>
+      <when test="view == 'given'">WHERE c.owner_id=#{userId} AND c.status=1</when>
+      <otherwise>WHERE c.owner_id=#{userId} AND c.status=0</otherwise>
+    </choose>
+  </sql>
+  <select id="cards" resultType="map">
+    SELECT <include refid="cardColumns"/> FROM enterprise_group_card c
+    INNER JOIN enterprise_card_order o ON o.id=c.order_id
+    <include refid="cardFilters"/> ORDER BY c.id DESC LIMIT #{offset},#{limit}
+  </select>
+  <select id="orderCards" resultType="map">
+    SELECT <include refid="cardColumns"/> FROM enterprise_group_card c
+    INNER JOIN enterprise_card_order o ON o.id=c.order_id WHERE c.order_id=#{orderId} ORDER BY c.id
+  </select>
+  <select id="cardCount" resultType="int">SELECT COUNT(*) FROM enterprise_group_card c <include refid="cardFilters"/></select>
+  <select id="summary" resultType="map">
+    SELECT (SELECT COUNT(*) FROM enterprise_group_card WHERE owner_id=#{userId} AND status=0) AS pending,
+      (SELECT COUNT(*) FROM enterprise_group_card WHERE owner_id=#{userId} AND status=1) AS given,
+      (SELECT COUNT(*) FROM enterprise_group_card WHERE recipient_id=#{userId} AND status=1) AS received
+  </select>
+  <select id="card" resultType="map">
+    SELECT <include refid="cardColumns"/> FROM enterprise_group_card c
+    INNER JOIN enterprise_card_order o ON o.id=c.order_id
+    WHERE c.id=#{id} <if test="lock">FOR UPDATE</if>
+  </select>
+  <select id="activeDevices" resultType="com.dlc.modules.api.entity.Device">
+    SELECT * FROM device WHERE proxyId=#{userId} AND validityDate &gt;= #{today}
+    ORDER BY deviceId <if test="lock">FOR UPDATE</if>
+  </select>
+  <select id="paused" resultType="int">
+    SELECT COUNT(*) FROM card_pause_record WHERE user_id=#{userId} AND status=0 AND start_time&lt;=NOW()
+      AND (end_time IS NULL OR end_time&gt;NOW())
+  </select>
+  <update id="extendDevice">
+    UPDATE device SET validityDate=DATE_ADD(validityDate,INTERVAL #{days} DAY)
+    WHERE deviceId=#{id} AND proxyId=#{userId} AND status IN (0,1) AND validityDate=#{oldEnd}
+  </update>
+  <insert id="insertDevice" useGeneratedKeys="true" keyProperty="deviceId">
+    INSERT INTO device(deviceName,proxyId,proxyName,phone,fitCardId,type,storeAddressId,storeAddrIds,storeId,
+      validity,validityDate,status,autoPay,devicePrice,inventory,createTime,useCount,usedCount,buyCount,selecteFree)
+    VALUES(#{deviceName},#{proxyId},#{proxyName},#{phone},#{fitCardId},#{type},#{storeAddressId},#{storeAddrIds},NULL,
+      #{validity},#{validityDate},#{status},0,0,1,NOW(),0,0,1,0)
+  </insert>
+  <update id="activateMember">
+    UPDATE user_info SET wristId=CASE WHEN wristId IS NULL OR wristId='' THEN '0' ELSE wristId END,
+      faceStatus=CASE WHEN faceStatus=1 THEN 1 ELSE 2 END WHERE userId=#{id}
+  </update>
+  <update id="finishCard">
+    UPDATE enterprise_group_card SET status=1,recipient_id=#{recipientId},recipient_name=#{recipientName},device_id=#{deviceId},
+      old_validity_date=#{oldValidityDate,jdbcType=DATE},new_validity_date=#{newValidityDate},transferred_at=NOW()
+    WHERE id=#{id} AND owner_id=#{ownerId} AND status=0
+  </update>
+</mapper>

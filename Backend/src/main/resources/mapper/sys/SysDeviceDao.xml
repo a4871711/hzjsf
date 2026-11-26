@@ -81,6 +81,24 @@
         FROM device
         WHERE deviceId=#{deviceId}
     </select>
+    <!-- 通卡的 storeId 为空，审计记录使用实际办卡门店，不修改卡的通店权限。 -->
+    <select id="lockValidityDevice" resultType="com.dlc.modules.sys.entity.SysDeviceEntity">
+        SELECT d.deviceId, d.proxyId, d.deviceNo, d.validityDate, d.status, d.storeAddressId,
+               COALESCE(d.storeId, (SELECT MIN(s.storeId) FROM store s WHERE s.storeAddrId=d.storeAddressId)) AS storeId
+        FROM device d WHERE d.deviceId=#{deviceId} FOR UPDATE
+    </select>
+    <!-- 换店需要完整的变更前快照，不能复用仅查询有效期字段的锁定查询。 -->
+    <select id="lockStoreChangeDevice" resultMap="deviceMap">
+        SELECT d.deviceId, d.deviceNo, d.deviceName, d.proxyId, d.deviceImgUrl,
+               COALESCE(d.storeId, (SELECT MIN(s.storeId) FROM store s WHERE s.storeAddrId=d.storeAddressId)) AS storeId,
+               d.storeAddressId, d.storeAddrIds, d.proxyName, d.phone,
+               d.devicePrice, d.imei, d.addressDetail, d.addressId, d.status,
+               d.inventory, d.type, d.validityDate, d.onLineTime, d.createTime,
+               d.fitCardId, d.autoPay, d.selecteFree, d.nextPrice, d.nextPriceTitle,
+               d.nextPrice2, d.nextPriceTitle2, d.nextPrice3, d.nextPriceTitle3,
+               d.useCount, d.buyCount, d.validity
+        FROM device d WHERE d.deviceId=#{deviceId} FOR UPDATE
+    </select>
     <!--查询过期用户-->
     <select id="selectOverdueMember" resultType="com.dlc.modules.sys.entity.SysDeviceEntity">
         select * from device
@@ -486,4 +504,17 @@
         </where>
     </select>
 
+    <!-- 仅同步所选会员卡关联的订单，不能按会员ID修改其其他卡。 -->
+    <update id="syncCardOrderStore">
+        UPDATE card_order SET storeAddressId = #{storeAddrId}
+        WHERE deviceId = #{deviceId}
+    </update>
+
+    <!-- 购卡收支使用商户门店ID，订单和会员卡使用门店地址ID，二者不可混用。 -->
+    <update id="syncCardIncomeStore">
+        UPDATE income_pay_detail ipd
+        INNER JOIN card_order c ON c.orderNo = ipd.orderNo
+        SET ipd.storeId = #{storeId}
+        WHERE c.deviceId = #{deviceId} AND ipd.payType IN (2, 13)
+    </update>
 </mapper>

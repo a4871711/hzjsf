@@ -4,7 +4,7 @@
 			<view class="course-name">{{ productName }}</view>
 			<view class="course-tip" v-if="coachBooking">为 {{ memberName }} 约课，提交后直接预约成功，无需会员确认，到店后请会员扫描门店上课码签课。</view>
             <view class="course-tip" v-else>提交后请联系教练确认，确保约课成功；开课前未确认将自动取消。</view>
-			<view class="course-tip">每次预约消耗1节课，本商品每人每日最多可上 {{ dailyLessonLimit }} 节。
+			<view class="course-tip">每次预约消耗1节课，每 {{ lessonLimitPeriodDays }} 天最多 {{ dailyLessonLimit }} 节，每天最多 {{ maxLessonsPerDay }} 节。
 			</view>
 		</view>
 
@@ -73,8 +73,12 @@
                 memberName: '',
 				productId: '',
 				preferredStoreId: '',
+				preferredCoachId: '',
+				preferredStartTime: '',
 				productName: '私教课程',
 				dailyLessonLimit: 1,
+				lessonLimitPeriodDays: 1,
+				maxLessonsPerDay: 1,
 				coaches: [],
 				coachIndex: 0,
 				stores: [],
@@ -142,10 +146,14 @@
             this.benefitId = options.benefitId || '';
 			this.productId = options.productId || '';
 			this.preferredStoreId = options.storeId || '';
+			this.preferredCoachId = options.coachId || '';
+			this.preferredStartTime = options.startTime || '';
 			this.productName = this.decodeProductName(options.productName);
 			this.dailyLessonLimit = Number(options.dailyLessonLimit || 1);
+			this.lessonLimitPeriodDays = Number(options.lessonLimitPeriodDays || 1);
+			this.maxLessonsPerDay = Number(options.maxLessonsPerDay || 1);
 			this.today = this.formatDate(new Date());
-			this.date = this.today;
+			this.date = options.date && options.date >= this.today ? options.date : this.today;
 			const max = new Date();
 			max.setDate(max.getDate() + 90);
 			this.maxDate = this.formatDate(max);
@@ -174,7 +182,9 @@
 				uni.showLoading({ title: '加载中' });
 				(this.coachBooking ? getCoachBookingCoaches : getPrivateCoaches)({ benefitId: this.benefitId }).then((res) => {
 					this.coaches = res.data || [];
-					this.coachIndex = 0;
+					const preferredIndex = this.coaches.findIndex(item => String(item.id) === String(this.preferredCoachId));
+					this.coachIndex = preferredIndex >= 0 ? preferredIndex : 0;
+					if (this.preferredCoachId && preferredIndex < 0) this.config.Toast('该教练当前不可约，请选择其他教练');
 					uni.hideLoading();
 					if (!this.selectedCoach) {
 						this.clearStoresAndSlots();
@@ -265,6 +275,11 @@
 				}).then((res) => {
 					if (requestSeq !== this.slotRequestSeq) return;
 					this.slots = res.data || [];
+					if (this.preferredStartTime) {
+						const preferredIndex = this.slots.findIndex(item => item.startTime === this.preferredStartTime);
+						if (preferredIndex >= 0) this.selectSlot(preferredIndex);
+						this.preferredStartTime = '';
+					}
 					this.loadingSlots = false;
 				}).catch((e) => {
 					if (requestSeq !== this.slotRequestSeq) return;
@@ -291,7 +306,7 @@
 				const slot = this.selectedSlot;
 				uni.showModal({
 					title: '确认预约',
-					content: this.date + ' ' + slot.startTime + '-' + slot.endTime + '\n' + this.selectedCoach.coachName + ' · ' + this.selectedStore.storeName + (this.coachBooking ? '\n到店后请会员扫描门店上课码签课。' : '\n请联系教练确认，确保约课成功。开课前未确认将自动取消。'),
+					content: this.date + ' ' + slot.startTime + '-' + slot.endTime + '\n' + this.selectedCoach.coachName + ' · ' + this.selectedStore.storeName + (this.coachBooking ? '\n到店后请会员扫描门店上课码签课。' : ''),
 					confirmText: '确认预约',
 					success: (res) => {
 						if (res.confirm) this.submitBook();
@@ -309,9 +324,11 @@
 					date: slot.date || this.date,
 					startTime: slot.startTime,
 					endTime: slot.endTime
-				}).then(() => {
+				}).then((res) => {
 					this.submitting = false;
-					this.config.Toast(this.coachBooking ? '预约成功' : '已提交，请联系教练确认');
+					const appointment = res.data || {};
+					const pendingConfirm = Number(appointment.appointmentStatus) === 5;
+					this.config.Toast(pendingConfirm ? '已提交，请联系教练确认' : '预约成功');
 					setTimeout(() => {
                         if (this.coachBooking) uni.navigateBack();
                         else uni.redirectTo({ url: '/pagesA/private_appointment/private_appointment' });

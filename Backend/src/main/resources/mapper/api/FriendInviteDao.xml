@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.api.dao.FriendInviteDao">
+ <sql id="activityCols">a.id,a.title,a.status,(SELECT COUNT(*) FROM mk_invite_member m WHERE m.activity_id=a.id) AS participantCount</sql>
+ <select id="activities" resultType="com.dlc.modules.api.entity.InviteActivity">SELECT <include refid="activityCols"/> FROM mk_invite_activity a ORDER BY a.id DESC LIMIT 100</select>
+ <select id="activity" resultType="com.dlc.modules.api.entity.InviteActivity">SELECT <include refid="activityCols"/> FROM mk_invite_activity a WHERE a.id=#{id}</select>
+ <select id="lockActivity" resultType="com.dlc.modules.api.entity.InviteActivity">SELECT <include refid="activityCols"/> FROM mk_invite_activity a WHERE a.id=#{id} FOR UPDATE</select>
+ <select id="current" resultType="com.dlc.modules.api.entity.InviteActivity">
+  SELECT a.id,a.title,a.status FROM mk_invite_activity a WHERE a.status=1
+  <if test="code != null and code != ''">AND EXISTS(SELECT 1 FROM mk_invite_member m WHERE m.activity_id=a.id AND m.invite_code=#{code})</if>
+  LIMIT 1
+ </select>
+ <select id="tiers" resultType="com.dlc.modules.api.entity.InviteTier">
+  SELECT t.id,t.activity_id AS activityId,t.threshold_count AS thresholdCount,t.reward_days AS rewardDays,
+   t.coupon_id AS couponId,t.coupon_quantity AS couponQuantity,t.coupon_name AS couponName,t.coupon_type AS couponType,t.valid_days AS validDays,
+   t.coupon_source AS couponSource,t.legacy_snapshot AS legacySnapshot,
+   c.discount_amount AS discountAmount,c.discount_rate AS discountRate,c.use_threshold_amount AS useThresholdAmount
+  FROM mk_invite_tier t LEFT JOIN mk_coupon c ON c.id=t.coupon_id AND t.coupon_source='mk'
+  WHERE t.activity_id=#{id} ORDER BY t.threshold_count
+ </select>
+ <insert id="saveActivity" useGeneratedKeys="true" keyProperty="id">
+  INSERT INTO mk_invite_activity(title,status,active_slot) VALUES(#{title},#{status},CASE WHEN #{status}=1 THEN 1 ELSE NULL END)
+ </insert>
+ <update id="updateActivity">UPDATE mk_invite_activity SET title=#{title},status=#{status},active_slot=CASE WHEN #{status}=1 THEN 1 ELSE NULL END WHERE id=#{id}</update>
+ <!-- 仅未参与活动的配置可替换；参与后服务层禁止删除/重建档位。 -->
+ <delete id="clearTiers">DELETE FROM mk_invite_tier WHERE activity_id=#{id}</delete>
+ <insert id="saveTier" useGeneratedKeys="true" keyProperty="id">
+  INSERT INTO mk_invite_tier(activity_id,threshold_count,reward_days,coupon_id,coupon_quantity,coupon_name,coupon_type,valid_days,coupon_source,legacy_snapshot)
+  VALUES(#{activityId},#{thresholdCount},#{rewardDays},#{couponId},#{couponQuantity},#{couponName},#{couponType},#{validDays},#{couponSource},#{legacySnapshot,jdbcType=LONGVARCHAR})
+ </insert>
+ <sql id="memberCols">m.id,m.activity_id AS activityId,m.member_id AS memberId,m.invite_code AS inviteCode,m.processed_count AS processedCount,m.last_error AS lastError,
+  (SELECT COUNT(*) FROM mk_invite_event e WHERE e.invite_member_id=m.id) AS successCount</sql>
+ <select id="member" resultType="com.dlc.modules.api.entity.InviteMember">SELECT <include refid="memberCols"/> FROM mk_invite_member m WHERE m.activity_id=#{activityId} AND m.member_id=#{memberId}</select>
+ <!-- 锁定读避开 current() 产生的旧快照；并发分享都返回同一条参与记录。 -->
+ <select id="memberForUpdate" resultType="com.dlc.modules.api.entity.InviteMember">SELECT <include refid="memberCols"/> FROM mk_invite_member m WHERE m.activity_id=#{activityId} AND m.member_id=#{memberId} FOR UPDATE</select>
+ <select id="codeMember" resultType="com.dlc.modules.api.entity.InviteMember">SELECT <include refid="memberCols"/> FROM mk_invite_member m WHERE m.invite_code=#{code}</select>
+ <select id="lockMember" resultType="com.dlc.modules.api.entity.InviteMember">SELECT <include refid="memberCols"/> FROM mk_invite_member m WHERE m.id=#{id} FOR UPDATE</select>
+ <insert id="saveMember" useGeneratedKeys="true" keyProperty="id">
+  INSERT INTO mk_invite_member(activity_id,member_id,invite_code) VALUES(#{activityId},#{memberId},#{inviteCode})
+ </insert>
+ <insert id="bind">INSERT INTO mk_invite_relation(invite_member_id,invited_user_id) VALUES(#{id},#{userId}) ON DUPLICATE KEY UPDATE id=id</insert>
+ <select id="lockRelation" resultType="map">SELECT id,assessed_order_id AS assessedOrderId FROM mk_invite_relation WHERE invited_user_id=#{userId} FOR UPDATE</select>
+ <update id="assess">UPDATE mk_invite_relation SET assessed_order_id=#{orderId},assessment_note=#{note} WHERE invited_user_id=#{userId} AND assessed_order_id IS NULL</update>
+ <select id="eventForUser" resultType="int">SELECT COUNT(*) FROM mk_invite_event WHERE invited_user_id=#{userId}</select>
+ <select id="firstPaidPeriodOrder" resultType="long">
+  SELECT cardOrderId FROM card_order WHERE userId=#{userId} AND status=4 AND type IN(0,1,2,3)
+   AND realPayment &gt; 0
+  ORDER BY COALESCE(finishTime,payTime,createdDate),cardOrderId LIMIT 1
+ </select>
+ <select id="eligibleEvent" resultType="map">
+  SELECT m.id AS inviteMemberId,m.member_id AS inviterId,
+   SHA2((SELECT phone FROM user_info WHERE userId=#{userId}),256) AS phoneKey
+  FROM mk_invite_relation r JOIN mk_invite_member m ON m.id=r.invite_member_id JOIN mk_invite_activity a ON a.id=m.activity_id
+  WHERE r.invited_user_id=#{userId} AND a.status=1 AND m.member_id != #{userId}
+   AND EXISTS(SELECT 1 FROM user_info WHERE userId=#{userId} AND isDel=0 AND COALESCE(auditStatus,0) != 2 AND phone IS NOT NULL AND phone != '')
+   AND (SELECT phone FROM user_info WHERE userId=#{userId}) != (SELECT phone FROM user_info WHERE userId=m.member_id)
+ </select>
+ <insert id="saveEvent">
+  INSERT INTO mk_invite_event(invite_member_id,invited_user_id,order_id,phone_key) VALUES(#{memberId},#{userId},#{orderId},#{phoneKey})
+  ON DUPLICATE KEY UPDATE id=id
+ </insert>
+ <select id="dueMembers" resultType="long">
+  SELECT m.id FROM mk_invite_member m WHERE m.next_attempt &lt;= NOW()
+   AND m.processed_count &lt; (SELECT COUNT(*) FROM mk_invite_event e WHERE e.invite_member_id=m.id)
+  ORDER BY m.next_attempt,m.id LIMIT 100
+ </select>
+ <select id="successCount" resultType="int">SELECT COUNT(*) FROM mk_invite_event WHERE invite_member_id=#{id}</select>
+ <update id="finish">UPDATE mk_invite_member SET processed_count=#{count},last_error=NULL,next_attempt=NOW() WHERE id=#{id}</update>
+ <update id="failed">UPDATE mk_invite_member SET last_error=#{message},next_attempt=DATE_ADD(NOW(),INTERVAL 5 MINUTE) WHERE id=#{id} AND processed_count &lt; (SELECT COUNT(*) FROM mk_invite_event WHERE invite_member_id=#{id})</update>
+ <select id="validDevice" resultType="long">
+  SELECT d.deviceId FROM device d WHERE d.proxyId=#{memberId} AND d.status IN(0,1) AND (d.type IN(0,1,2,3) OR (d.type=10 AND COALESCE(d.useCount,0) &gt; COALESCE(d.usedCount,0)))
+   AND d.validityDate &gt;= CURDATE()
+   AND EXISTS(SELECT 1 FROM user_info u WHERE u.userId=#{memberId} AND u.isDel=0 AND COALESCE(u.auditStatus,0) != 2 AND u.phone IS NOT NULL AND u.phone != '')
+   <include refid="com.dlc.modules.api.dao.DeviceMapper.excludePausingDevice"><property name="da" value="d"/></include>
+  ORDER BY d.deviceId DESC LIMIT 1
+ </select>
+ <select id="lockDevice" resultType="map">
+  SELECT deviceId,proxyId,COALESCE(storeId, (SELECT MIN(s.storeId) FROM store s WHERE s.storeAddrId=device.storeAddressId)) AS storeId,
+   DATE_FORMAT(validityDate,'%Y-%m-%d %H:%i:%s') AS expiry FROM device
+  WHERE deviceId=#{deviceId} AND proxyId=#{memberId} AND status IN(0,1) AND type IN(0,1,2,3,10) AND validityDate &gt;= CURDATE() FOR UPDATE
+ </select>
+ <!-- 与支付、停卡保持先订单后设备的加锁顺序，同步有效订单与待支付续费单。 -->
+ <select id="lockRewardOrders" resultType="long">
+  SELECT cardOrderId FROM card_order WHERE userId=#{memberId}
+   AND (status=0 OR (status=4 AND validityDate &gt;= CURDATE()) OR (status=5 AND autoPay &gt; 0 AND payType=13))
+  ORDER BY cardOrderId FOR UPDATE
+ </select>
+ <update id="extendDevice">UPDATE device SET validityDate=DATE_ADD(validityDate,INTERVAL #{days} DAY) WHERE deviceId=#{deviceId}</update>
+ <!-- 阿里规约：绑定参数；只延长当前设备、当前卡且与奖励前有效期一致的生效订单。 -->
+ <update id="extendActiveOrders">
+  UPDATE card_order SET validityDate=DATE_ADD(validityDate,INTERVAL #{days} DAY)
+  WHERE userId=#{memberId} AND status=4 AND validityDate=#{beforeExpiry}
+   AND (deviceId=#{deviceId} OR deviceId IS NULL)
+   AND cardId=(SELECT fitCardId FROM device WHERE deviceId=#{deviceId} AND proxyId=#{memberId})
+   AND type IN(0,1,2,3,10)
+ </update>
+ <update id="extendPendingOrders">
+  UPDATE card_order SET validityDate=DATE_ADD(validityDate,INTERVAL #{days} DAY),oldValidityDate=DATE_ADD(oldValidityDate,INTERVAL #{days} DAY)
+  WHERE userId=#{memberId} AND (status=0 OR (status=5 AND autoPay &gt; 0 AND payType=13)) AND (deviceId=#{deviceId} OR deviceId IS NULL) AND type IN(0,1,2,3)
+ </update>
+ <insert id="saveValidityRecord">
+  INSERT INTO user_update_record(userId,storeId,sysUserId,oldValidityDate,newValidityDate,createdDate)
+  VALUES(#{memberId},#{storeId,jdbcType=BIGINT},0,#{beforeExpiry},#{afterExpiry},NOW())
+ </insert>
+ <insert id="saveReward" useGeneratedKeys="true" keyProperty="id">
+  INSERT INTO mk_invite_reward(invite_member_id,tier_id,member_id,threshold_count,reward_days,device_id,before_expiry,after_expiry,coupon_id,coupon_name,coupon_quantity,coupon_source)
+  VALUES(#{inviteMemberId},#{tierId},#{memberId},#{thresholdCount},#{rewardDays},#{deviceId},#{beforeExpiry},#{afterExpiry},#{couponId},#{couponName},#{couponQuantity},#{couponSource})
+ </insert>
+ <insert id="grantSysCoupon">
+  INSERT INTO coupon (userId,sysCouponId,couponTitle,couponPrice,limitPrice,couponType,couponNew,
+   storeAddrIds,fitCardIds,private_product_ids,couponStatus,createdDate,validityTime,invite_reward_id,invite_reward_seq)
+  VALUES (#{memberId},#{tier.couponId},#{coupon.couponTitle},#{coupon.couponPrice},#{coupon.limitPrice,jdbcType=DECIMAL},
+   0,#{coupon.couponNew,jdbcType=BIGINT},#{coupon.storeAddrIds,jdbcType=VARCHAR},#{coupon.fitCardIds,jdbcType=VARCHAR},
+   #{coupon.privateProductIds,jdbcType=VARCHAR},0,NOW(),DATE_ADD(NOW(),INTERVAL #{tier.validDays} DAY),#{rewardId},#{seq})
+ </insert>
+ <select id="rewardExists" resultType="int">SELECT COUNT(*) FROM mk_invite_reward WHERE invite_member_id=#{id} AND tier_id=#{tierId}</select>
+ <insert id="grantCoupon">
+  INSERT INTO mk_member_coupon(member_id,coupon_id,coupon_name,coupon_type,receive_time,expire_time,use_status,invite_reward_id,invite_reward_seq)
+  VALUES(#{memberId},#{tier.couponId},#{tier.couponName},#{tier.couponType},NOW(),DATE_ADD(NOW(),INTERVAL #{tier.validDays} DAY),0,#{rewardId},#{seq})
+ </insert>
+ <select id="rewards" resultType="map">
+  SELECT r.id,a.title,r.threshold_count AS thresholdCount,r.reward_days AS rewardDays,r.coupon_name AS couponName,r.coupon_quantity AS couponQuantity,
+   DATE_FORMAT(r.create_time,'%Y-%m-%d %H:%i:%s') AS createTime,DATE_FORMAT(r.after_expiry,'%Y-%m-%d') AS afterExpiry
+  FROM mk_invite_reward r JOIN mk_invite_member m ON m.id=r.invite_member_id JOIN mk_invite_activity a ON a.id=m.activity_id
+  WHERE r.member_id=#{memberId} ORDER BY r.id DESC LIMIT 100
+ </select>
+ <select id="relations" resultType="map">
+  SELECT CONCAT('好友',RIGHT(r.invited_user_id,4)) AS friendName,r.assessment_note AS assessmentNote,DATE_FORMAT(r.create_time,'%Y-%m-%d %H:%i:%s') AS createTime,
+   EXISTS(SELECT 1 FROM mk_invite_event e WHERE e.invited_user_id=r.invited_user_id) AS succeeded
+  FROM mk_invite_relation r JOIN mk_invite_member m ON m.id=r.invite_member_id WHERE m.member_id=#{memberId} ORDER BY r.id DESC LIMIT 100
+ </select>
+ <select id="adminRecords" resultType="map">
+  SELECT m.id,m.member_id AS memberId,m.processed_count AS processedCount,m.last_error AS lastError,
+   (SELECT COUNT(*) FROM mk_invite_relation r WHERE r.invite_member_id=m.id) AS registeredCount,
+   (SELECT COUNT(*) FROM mk_invite_event e WHERE e.invite_member_id=m.id) AS successCount,
+   (SELECT COALESCE(SUM(reward_days),0) FROM mk_invite_reward r WHERE r.invite_member_id=m.id) AS rewardDays,
+   (SELECT COALESCE(SUM(coupon_quantity),0) FROM mk_invite_reward r WHERE r.invite_member_id=m.id) AS couponQuantity
+  FROM mk_invite_member m WHERE m.activity_id=#{activityId} ORDER BY m.id DESC LIMIT 100
+ </select>
+ <select id="lockMemberActivities" resultType="long">SELECT id FROM mk_invite_member WHERE member_id=#{memberId} ORDER BY id FOR UPDATE</select>
+ <select id="hasDayRewards" resultType="int">SELECT COUNT(*) FROM mk_invite_reward WHERE member_id=#{memberId} AND reward_days &gt; 0</select>
+</mapper>

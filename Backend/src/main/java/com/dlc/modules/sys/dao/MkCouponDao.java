@@ -15,6 +15,9 @@ import java.util.Map;
 @Repository
 public interface MkCouponDao extends BaseDao<MkCouponEntity> {
 
+    MkCouponEntity queryObjectForUpdate(Long id);
+    int countPackOrders(Long couponId);
+
     /** 上下架切换（独立语句，避免走全量 update 误清空可空列）；map: id/status/updatedBy */
     int changeStatus(Map<String, Object> map);
 }

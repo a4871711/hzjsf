@@ -34,6 +34,7 @@ export default {
               data:null
             },
       tableLoading: false,
+      validitySubmitting: false,
 	  selectList: [],
 	  storeList: [],
       searchData: {
@@ -77,7 +78,8 @@ export default {
 		]},
 		{ type: "select", placeholder: "卡片分类", prop: "cardNature", width: 200,options: [
 			{value: 1, 'label': '权益卡'},
-			{value: 0, 'label': '普通卡'}
+			{value: 0, 'label': '普通卡'},
+			{value: 2, 'label': '企业卡'}
 		]},
         //{ type: "input", placeholder: "备注", prop: "remark", width: 200 },
         { type: "daterange", placeholder: "到期时间", prop: "regTime", width: 200, change:e=> {
@@ -616,42 +618,47 @@ export default {
       })
     },
     elFormSubmitValidity() {
-	  if(this.formData.newValidityType == 0){
-	  	let dateString = this.formData.validityDate;
-		let daysToAdd = this.formData.newValidityDay;
-		if(!daysToAdd || daysToAdd == 0){
-			this.$message({
-			  type: 'error',
-			  message: '请填写天数!'
-			});
-			return;
-		}
-		let date = new Date(dateString);
-		date.setDate(date.getDate() + daysToAdd * 1);
-		let newDateString = date.toISOString().split('T')[0];
-	  	this.formData.newValidityDate = newDateString
-	  }	
-      this.$refs.elForm.$refs.ruleForm.validate(async(valid) => {
-        if (valid) {
-          if (this.formData.userId) {
-		  	if(this.selectList.length > 0){
-		  		this.selectList.map(async item => {
-					this.formData.userId = item.userId
-					await this.apis.updateMemberValidity(this.formData);
-				})
-		  	}else{
-				await this.apis.updateMemberValidity(this.formData);
-			}
-		  }
-		  this.elFormVisible();
-		  
-		  this.$refs.myTable.clearSelection();
-		  this.selectList = []
-
-		  setTimeout(() => { this.getData(); }, 300)
+      if (this.validitySubmitting) return;
+      const byDays = Number(this.formData.newValidityType) === 0;
+      const days = Number(this.formData.newValidityDay);
+      if (byDays && (!Number.isInteger(days) || days === 0)) {
+        this.$message.error('请填写非零的整数天数');
+        return;
+      }
+      this.$refs.elForm.$refs.ruleForm.validate(async valid => {
+        if (!valid || this.validitySubmitting) return;
+        const rows = this.selectList.length ? this.selectList.slice() : [this.formData];
+        if (rows.some(row => !row.deviceId || !row.userId)) {
+          this.$message.error('所选会员存在未开卡记录，请重新选择');
+          return;
         }
-      })
+        const form = Object.assign({}, this.formData);
+        this.validitySubmitting = true;
+        let completed = 0;
+        try {
+          for (const row of rows) {
+            // 每次发送独立快照，日期增减由后端按各自的实际有效期计算。
+            const result = await this.apis.updateMemberValidity(Object.assign({}, form, {
+              deviceId: row.deviceId, userId: row.userId,
+              validityDate: row.validityDate, newValidityDay: byDays ? days : null
+            }));
+            if (!result || Number(result.code) !== 0) throw new Error('有效期更新未确认');
+            completed++;
+          }
+          this.$message.success('有效期更新完成');
+          this.elFormVisible();
+        } catch (e) {
+          this.$message.error('已更新' + completed + '位会员，其余未完成，请刷新核对后重试');
+          this.elFormVisible();
+        } finally {
+          this.validitySubmitting = false;
+          this.$refs.myTable.clearSelection();
+          this.selectList = [];
+          this.getData();
+        }
+      });
     },
+
     elFormSubmitChange() {
 	  if(this.formData.newStoreAddrId <= 0){	  	
 		this.$message({

@@ -37,6 +37,8 @@ public class SysPrivateReportServiceImpl implements SysPrivateReportService {
             vo = new PrivateReportSummaryVo();
         }
         if (vo.getSalesOrderCount() == null) { vo.setSalesOrderCount(0L); }
+        // 已退款订单数空值兜底为 0
+        if (vo.getRefundOrderCount() == null) { vo.setRefundOrderCount(0L); }
         if (vo.getStoreCount() == null) { vo.setStoreCount(0L); }
         if (vo.getPaidAmount() == null) { vo.setPaidAmount(BigDecimal.ZERO); }
         if (vo.getRefundAmount() == null) { vo.setRefundAmount(BigDecimal.ZERO); }

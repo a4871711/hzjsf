@@ -119,17 +119,18 @@
   <select id="selectValidityRecordList" resultType="java.util.Map" parameterType="java.util.Map">
       select ur.uprId, date_format(ur.oldValidityDate, '%Y-%m-%d') as oldValidityDate,
       date_format(ur.newValidityDate, '%Y-%m-%d') as newValidityDate,
-      ur.createdDate, ss.username,
-      u.nickname,u.phone, s.storeName from user_update_record ur
-        INNER JOIN user_info u ON u.userId=ur.userId
-        INNER JOIN store s ON s.storeId = ur.storeId
-        INNER JOIN sys_user ss ON ss.user_id = ur.sysUserId
+      ur.createdDate, COALESCE(ss.username, CASE WHEN COALESCE(ur.sysUserId,0)=0 THEN '系统' ELSE '原操作员' END) AS username,
+      CASE WHEN COALESCE(ur.sysUserId,0)=0 THEN '系统延期' ELSE '后台更改' END AS operType,
+      u.nickname,u.phone, COALESCE(s.storeName,'通用会员卡 / 原门店已移除') AS storeName from user_update_record ur
+        LEFT JOIN user_info u ON u.userId=ur.userId
+        LEFT JOIN store s ON s.storeId = ur.storeId
+        LEFT JOIN sys_user ss ON ss.user_id = ur.sysUserId
         <where>
             <if test="storeId != null and storeId != ''">
                 AND ur.storeId=#{storeId}
             </if>
             <if test="storeIds != null and storeIds != ''">
-                AND ur.storeId in (${storeIds})
+                AND FIND_IN_SET(ur.storeId, #{storeIds}) > 0
             </if>
             <if test="phone != null and phone != ''">
                 AND u.phone like concat('%',#{phone},'%')
@@ -147,7 +148,7 @@
                 AND ur.createdDate <![CDATA[<=]]> #{endTime}
             </if>
         </where>
-      ORDER BY ur.createdDate DESC
+      ORDER BY ur.createdDate DESC, ur.uprId DESC
       <if test="offset != null and limit != null">
           limit #{offset}, #{limit}
       </if>
@@ -155,14 +156,14 @@
     <!--总数-->
   <select id="selectValidityRecordTotal" resultType="java.lang.Integer" parameterType="java.util.Map">
       select COUNT(*) from user_update_record ur
-        INNER JOIN user_info u ON u.userId=ur.userId
-        INNER JOIN store s ON s.storeId = ur.storeId
+        LEFT JOIN user_info u ON u.userId=ur.userId
+        LEFT JOIN store s ON s.storeId = ur.storeId
         <where>
             <if test="storeId != null and storeId != ''">
                 AND ur.storeId=#{storeId}
             </if>
             <if test="storeIds != null and storeIds != ''">
-                AND ur.storeId in (${storeIds})
+                AND FIND_IN_SET(ur.storeId, #{storeIds}) > 0
             </if>
             <if test="phone != null and phone != ''">
                 AND u.phone like concat('%',#{phone},'%')

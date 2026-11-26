@@ -8,7 +8,7 @@
 
     <sql id="Base_Column_List">
         id, order_no, member_id, member_name, member_mobile,
-        settlement_version, settlement_mode, settlement_cycle_config, lesson_limit_type, settlement_started_at, settlement_closed_at,
+        settlement_version, settlement_mode, settlement_cycle_config, settlement_adjust_days, settlement_pause_seconds, lesson_limit_type, settlement_started_at, settlement_closed_at,
         product_id, product_name, product_type_id, product_type_name, service_type, store_id, coach_id,
         lesson_count, duration_minutes, validity_days, benefit_vip_card_id, benefit_price,
         original_amount, payable_amount, paid_amount, refund_amount, discount_amount,
@@ -190,14 +190,6 @@
           AND start_time &lt;= NOW() AND end_time &gt;= NOW()
     </select>
 
-    <select id="selectFlashSaleActivity" resultType="java.util.HashMap">
-        SELECT id, activity_name AS activityName, product_id AS productId,
-               flash_sale_price AS activityPrice, activity_stock AS activityStock,
-               sold_count AS soldCount, purchase_limit AS purchaseLimit
-        FROM mk_flash_sale_activity
-        WHERE id = #{activityId} AND deleted = 0 AND status = 1
-          AND start_time &lt;= NOW() AND end_time &gt;= NOW()
-    </select>
 
     <!-- ==================== 第13步 支付成功回调(updatePrivateOrder) ==================== -->
 
@@ -237,13 +229,13 @@
           AND (activity_stock IS NULL OR sold_count &lt; activity_stock)
     </update>
 
-    <!-- 秒杀 activity_stock 必填 -->
-    <update id="increaseFlashSaleSoldCount">
-        UPDATE mk_flash_sale_activity
-        SET sold_count = sold_count + 1
-        WHERE id = #{activityId}
-          AND sold_count &lt; activity_stock
-    </update>
+    <!-- 阿里规约：参数绑定；限购按活动内单品统计，避免不同课程互相占额。 -->
+    <select id="countMemberFlashProductOrders" resultType="int">
+        SELECT COUNT(*) FROM pt_private_order
+        WHERE member_id = #{memberId} AND marketing_type = 2
+          AND marketing_activity_id = #{activityId} AND product_id = #{productId}
+          AND order_status IN (0, 1, 2) AND deleted = 0
+    </select>
 
     <!-- 附赠团课权益规则:is_enabled=1 且规则启用才发放;scope_type 留在规则表,核销侧按 source_product_id 回查 -->
     <select id="selectGroupBenefitRule" resultType="java.util.HashMap">

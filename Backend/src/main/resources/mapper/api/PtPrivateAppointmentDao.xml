@@ -12,7 +12,8 @@
         DATE_FORMAT(appointment_date, '%Y-%m-%d') AS appointmentDate,
         DATE_FORMAT(start_time, '%H:%i') AS startTime,
         DATE_FORMAT(end_time, '%H:%i') AS endTime,
-        slot_key, lesson_count, appointment_status, auto_process, cancel_reason, cancel_at, finish_at,
+        slot_key, lesson_count, appointment_status, auto_process, source_type, cancel_reason,
+        cancel_actor_type, cancel_actor_id, cancel_at, finish_at,
         created_by, created_at, updated_by, updated_at, deleted
     </sql>
 
@@ -36,11 +37,11 @@
             useGeneratedKeys="true" keyProperty="id">
         INSERT INTO pt_private_appointment
             (appointment_no, order_id, benefit_id, member_id, product_id, coach_id, store_id,
-             appointment_date, start_time, end_time, slot_key, lesson_count, appointment_status, auto_process,
+             appointment_date, start_time, end_time, slot_key, lesson_count, appointment_status, auto_process, source_type,
              created_by, updated_by)
         VALUES
             (#{appointmentNo}, #{orderId}, #{benefitId}, #{memberId}, #{productId}, #{coachId}, #{storeId},
-             #{appointmentDate}, #{startTime}, #{endTime}, #{slotKey}, #{lessonCount}, #{appointmentStatus}, #{autoProcess},
+             #{appointmentDate}, #{startTime}, #{endTime}, #{slotKey}, #{lessonCount}, #{appointmentStatus}, #{autoProcess}, #{sourceType},
              #{createdBy}, #{updatedBy})
     </insert>
 
@@ -93,7 +94,8 @@
     <!-- 取消:置2 + 清 slot_key 释放一对一占位(NULL 不参与唯一约束,允许同点重约);status IN(1,5) 幂等闸 -->
     <update id="cancelAppointment">
         UPDATE pt_private_appointment
-        SET appointment_status = 2, cancel_at = NOW(), cancel_reason = #{cancelReason}, slot_key = NULL
+        SET appointment_status = 2, cancel_at = NOW(), cancel_reason = #{cancelReason},
+            cancel_actor_type = #{cancelActorType}, cancel_actor_id = #{cancelActorId}, slot_key = NULL
         WHERE id = #{id} AND appointment_status IN (1, 5) AND deleted = 0
     </update>
 
@@ -102,7 +104,7 @@
         UPDATE pt_private_appointment
         SET appointment_status = 3, finish_at = NOW(), updated_by = #{operatorId}
         WHERE id = #{id} AND appointment_status = 1 AND deleted = 0
-          AND TIMESTAMP(appointment_date, start_time) &lt;= NOW()
+          AND DATE_SUB(TIMESTAMP(appointment_date, start_time), INTERVAL 30 MINUTE) &lt;= NOW()
     </update>
 
     <select id="sumFinishedLessonsByOrderAndCoach" resultType="int">
@@ -182,9 +184,9 @@
         LIMIT #{limit}
     </select>
 
-    <!-- 教练首页今日课程：仅新私教域预约，不混入旧团课数据。 -->
-    <select id="queryTodayByCoach" resultType="com.dlc.modules.api.entity.PtPrivateAppointmentEntity">
-        SELECT a.id, a.appointment_no, a.benefit_id, a.member_id, a.product_id, a.coach_id, a.store_id,
+    <!-- 教练首页指定日期课程：仅新私教域预约，不混入旧团课数据。 -->
+    <select id="queryByCoachDate" resultType="com.dlc.modules.api.entity.PtPrivateAppointmentEntity">
+        SELECT COALESCE(tp.version, 0) AS trainingPlanVersion, a.id, a.appointment_no, a.benefit_id, a.member_id, a.product_id, a.coach_id, a.store_id,
                DATE_FORMAT(a.appointment_date, '%Y-%m-%d') AS appointmentDate,
                DATE_FORMAT(a.start_time, '%H:%i') AS startTime,
                DATE_FORMAT(a.end_time, '%H:%i') AS endTime,
@@ -195,6 +197,7 @@
                o.lesson_count AS packageLessonCount,
                s.storeName AS storeName
         FROM pt_private_appointment a
+        LEFT JOIN pt_training_plan tp ON tp.appointment_id = a.id
         LEFT JOIN user_info u ON u.userId = a.member_id
         LEFT JOIN pt_coach_member_alias cma
                ON cma.coach_id = a.coach_id AND cma.member_id = a.member_id
@@ -202,7 +205,7 @@
         LEFT JOIN store_address sa ON sa.storeAddrId = a.store_id
         LEFT JOIN store s ON s.storeId = sa.storeId
         WHERE a.coach_id = #{coachId}
-          AND a.appointment_date = CURDATE()
+          AND a.appointment_date = #{date}
           AND a.deleted = 0
         ORDER BY a.start_time ASC, a.id ASC
     </select>
@@ -250,8 +253,8 @@
         LEFT JOIN store s ON s.storeId = sa.storeId
         WHERE a.member_id = #{memberId} AND a.deleted = 0
           AND a.appointment_status IN (1, 3)
-          AND DATE_SUB(TIMESTAMP(a.appointment_date, a.start_time), INTERVAL 30 MINUTE) &lt;= NOW()
-          AND NOW() &lt; DATE_ADD(TIMESTAMP(a.appointment_date, a.start_time), INTERVAL 90 MINUTE)
+          AND DATE_SUB(TIMESTAMP(a.appointment_date, a.start_time), INTERVAL 30 MINUTE) &lt;= #{now}
+          AND #{now} &lt; DATE_ADD(TIMESTAMP(a.appointment_date, a.start_time), INTERVAL 90 MINUTE)
         ORDER BY TIMESTAMP(a.appointment_date, a.start_time) ASC, a.id ASC
         LIMIT 1
     </select>
@@ -265,7 +268,7 @@
         LEFT JOIN store s ON s.storeId = sa.storeId
         WHERE a.member_id = #{memberId} AND a.deleted = 0
           AND a.appointment_status IN (1, 3)
-          AND DATE_SUB(TIMESTAMP(a.appointment_date, a.start_time), INTERVAL 30 MINUTE) &gt; NOW()
+          AND DATE_SUB(TIMESTAMP(a.appointment_date, a.start_time), INTERVAL 30 MINUTE) &gt; #{now}
         ORDER BY TIMESTAMP(a.appointment_date, a.start_time) ASC, a.id ASC
         LIMIT 1
     </select>
@@ -279,8 +282,8 @@
         LEFT JOIN store s ON s.storeId = sa.storeId
         WHERE a.member_id = #{memberId} AND a.deleted = 0
           AND a.appointment_status IN (1, 3)
-          AND a.appointment_date = CURDATE()
-          AND DATE_ADD(TIMESTAMP(a.appointment_date, a.start_time), INTERVAL 90 MINUTE) &lt;= NOW()
+          AND a.appointment_date = DATE(#{now})
+          AND DATE_ADD(TIMESTAMP(a.appointment_date, a.start_time), INTERVAL 90 MINUTE) &lt;= #{now}
         ORDER BY TIMESTAMP(a.appointment_date, a.start_time) DESC, a.id DESC
         LIMIT 1
     </select>
@@ -294,6 +297,17 @@
         LEFT JOIN store s ON s.storeId = sa.storeId
         WHERE a.id = #{appointmentId} AND a.member_id = #{memberId} AND a.deleted = 0
         LIMIT 1
+    </select>
+
+    <select id="selectSignCandidateForUpdate" resultType="com.dlc.modules.api.entity.PtPrivateAppointmentEntity">
+        SELECT <include refid="Base_Column_List"/>
+        FROM pt_private_appointment
+        WHERE member_id = #{memberId} AND store_id = #{storeId}
+          AND appointment_status = 1 AND deleted = 0
+          AND DATE_SUB(TIMESTAMP(appointment_date, start_time), INTERVAL 30 MINUTE) &lt;= NOW()
+          AND NOW() &lt;= DATE_ADD(TIMESTAMP(appointment_date, end_time), INTERVAL 30 MINUTE)
+        ORDER BY ABS(TIMESTAMPDIFF(SECOND, NOW(), TIMESTAMP(appointment_date, start_time))), id
+        LIMIT 1 FOR UPDATE
     </select>
 
     <!-- 教练该星期可用排班窗口:与 CoachApiDao.queryBookableCoaches 交集口径一致(互指注释,改一处须同改) -->
@@ -321,8 +335,10 @@
                p.booking_capacity AS bookingCapacity,
                p.lesson_limit_period_days AS lessonLimitPeriodDays,
                p.daily_lesson_limit AS dailyLessonLimit,
+               p.max_lessons_per_day AS maxLessonsPerDay,
                p.latest_booking_hours AS latestBookingHours,
-               p.latest_free_cancel_hours AS latestFreeCancelHours, p.no_show_deduct AS noShowDeduct
+               p.latest_free_cancel_hours AS latestFreeCancelHours, p.no_show_deduct AS noShowDeduct,
+               p.coach_confirm_required AS coachConfirmRequired
         FROM pt_product p
         WHERE p.id = #{productId} AND p.deleted = 0
         LIMIT 1
@@ -336,9 +352,8 @@
         FROM pt_member_private_benefit
         WHERE member_id = #{memberId} AND product_id = #{productId}
           AND status = 1
-          AND (expire_at IS NULL OR expire_at &gt; NOW())
+          AND (expire_at IS NULL OR expire_at &gt;= CURDATE())
           AND (lesson_limit_type=2 OR remaining_lessons &gt;= 1)
-          AND (coach_id IS NULL OR coach_id = #{coachId})
         ORDER BY (expire_at IS NULL) ASC, expire_at ASC, id ASC
         LIMIT 1
     </select>

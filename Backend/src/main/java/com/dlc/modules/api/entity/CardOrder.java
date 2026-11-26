@@ -17,6 +17,9 @@ public class CardOrder implements Serializable {
 
     private BigDecimal paySum;
 
+    /** 学生优惠和用券前报价，避免认证过期后自动续费沿用优惠后的实付价。 */
+    private BigDecimal studentBasePrice;
+
     private Long couponId;
 
     /** 新营销券实例ID；旧 couponId 字段继续服务旧券体系 */
@@ -418,4 +421,6 @@ public class CardOrder implements Serializable {
 	public void setDeviceId(Long deviceId) {
 		this.deviceId = deviceId;
 	}
+    public BigDecimal getStudentBasePrice() { return studentBasePrice; }
+    public void setStudentBasePrice(BigDecimal studentBasePrice) { this.studentBasePrice = studentBasePrice; }
 }

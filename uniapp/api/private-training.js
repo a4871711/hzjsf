@@ -43,9 +43,18 @@ export function getStorePrivateCoachDetail(params = {}) {
 	return post('/coach/detail', params, false);
 }
 
+export function getPrivateCoachComments(params = {}) {
+    return post('/coach/comments', params, false);
+}
+
 // 商品未指定教练时，后端会返回适用门店内所有符合预约条件的教练
 export function getProductBookableCoaches(params = {}) {
 	return post('/coach/listByProduct', params, false);
+}
+
+// 公开浏览教练可约时段，不创建预约。
+export function getCoachAvailableSlots(params = {}) {
+	return post('/coach/availableSlots', params, false);
 }
 
 // 私教下单与订单
@@ -140,6 +149,10 @@ export function getPrivateCoachSchedules(params = {}) {
 	return post('/privateCoachSchedule/list', params, true);
 }
 
+export function getPrivateCoachSignCode(params = {}) {
+	return post('/privateCoachSchedule/signCode', params, true);
+}
+
 export function savePrivateCoachSchedule(params = {}) {
 	return post('/privateCoachSchedule/save', params, true);
 }
@@ -177,7 +190,7 @@ export function applyPrivateCoachWithdrawal(params = {}) {
 	return post('/privateCoachCenter/withdrawalApply', params, true);
 }
 
-// 自由教练赠课：身份始终由后端根据 token 绑定关系判断
+// 自由教练/伴练赠课：身份与教练类型始终由后端根据 token 绑定关系判断
 export function getGiftablePrivateBenefits(params = {}) {
 	return post('/privateCoachGift/giftableBenefits', params, true);
 }
@@ -228,6 +241,10 @@ export function signPrivateAppointment(params = {}) {
   return post('/privateAppointment/sign', params, true);
 }
 
+export function reclaimPrivateGift(params = {}) {
+	return post('/privateCoachGift/reclaim', params, true);
+}
+
 // 仅实际授课教练可在开课前确认会员自约。
 export function confirmPrivateAppointment(params = {}) {
 	return post('/privateAppointment/confirmByCoach', params, true);
@@ -236,6 +253,10 @@ export function confirmPrivateAppointment(params = {}) {
 // 改签只修改本教练未来的预约时段，服务端按原预约时长检查排班和冲突。
 export function reschedulePrivateAppointmentByCoach(params = {}) {
 	return post('/privateAppointment/rescheduleByCoach', params, true);
+}
+
+export function cancelPrivateAppointmentByCoach(params = {}) {
+	return post('/privateAppointment/cancelByCoach', params, true);
 }
 
 // 旧券明确指定的私教体验课使用入口。

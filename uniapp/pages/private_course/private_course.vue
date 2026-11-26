@@ -19,11 +19,12 @@
 					<view class="coach-main">
 						<view class="coach-title-row">
 							<text class="coach-name">{{ item.coachName || '教练' }}</text>
-							<text class="coach-type-tag">私教</text>
+							<text class="coach-type-tag">{{ coachTypeText(item.coachType) }}</text>
 							<text class="coach-level-tag" v-if="item.coachLevel">{{ item.coachLevel }}</text>
 						</view>
 						<text class="coach-mobile">手机号：{{ item.mobile || '暂无手机号' }}</text>
 					</view>
+					<view class="coach-rating"><text>{{ coachScoreText(item.comprehensiveScore) }}</text><text>综合评分</text></view>
 					<u-icon name="arrow-right" color="#B4B6BF" size="17"></u-icon>
 				</view>
 			</view>
@@ -67,30 +68,7 @@
 		</view>
 
 		<view class="course-list" v-if="list.length">
-			<view class="course-card" v-for="item in list" :key="item.id" @click="openDetail(item)">
-				<image class="course-cover" :src="item.coverUrl || fallbackCover" mode="aspectFill"></image>
-				<view class="course-content">
-					<view class="course-name ellipsis">{{ item.productName }}</view>
-					<view class="tag-row">
-						<text class="tag primary">{{ courseKindText(item) }}</text>
-						<text class="tag">{{ serviceTypeText(item.serviceType) }}</text>
-					</view>
-					<view class="course-meta">
-						<text v-if="Number(item.lessonLimitType) === 2">不限总课次 · </text><text v-else-if="Number(item.lessonCountVisible) !== 0">{{ item.lessonCount || 0 }} 课时 · </text>单次 {{ item.durationMinutes || 0 }} 分钟 · {{ validityText(item.validityDays) }}
-					</view>
-					<view class="store-text ellipsis">适用门店：{{ item.storeNames || '进入详情查看' }}</view>
-					<view class="price-row">
-						<text class="price-label">课程价</text>
-						<text class="currency">¥</text>
-						<text class="price">{{ priceText(item.salePrice) }}</text>
-						<text class="origin-price" v-if="showOrigin(item)">¥{{ priceText(item.originalPrice) }}</text>
-                        <text class="benefit-price-inline" v-if="hasBenefitPrice(item)">权益价 ¥{{ priceText(item.benefitPrice) }}</text>
-						<view class="buy-btn" :class="{ disabled: !canBuy(item) }" @click.stop="buyOrView(item)">
-							{{ buyButtonText(item) }}
-						</view>
-					</view>
-				</view>
-			</view>
+			<private-course-card v-for="item in list" :key="item.id" :item="item" @select="openDetail" />
 		</view>
 
 		<view class="empty" v-else-if="loaded">
@@ -108,8 +86,10 @@
 <script>
 	import { getPrivateProductList, getStorePrivateCoaches } from '@/api/private-training.js'
 	import { getMyStore } from '@/api/index.js'
+	import PrivateCourseCard from '@/components/private-course-card.vue'
 
 	export default {
+		components: { PrivateCourseCard },
 		data() {
 			return {
 				activeTab: 'course',
@@ -152,8 +132,7 @@
 				loaded: false,
 				noMore: false,
 				initialized: false,
-				requestSequence: 0,
-				fallbackCover: '/static/image/card_bg.png'
+				requestSequence: 0
 			}
 		},
 		computed: {
@@ -182,6 +161,9 @@
 			this.storeRequestSequence += 1;
 		},
 		methods: {
+			coachTypeText(type) {
+				return Number(type) === 2 ? '自由教练' : Number(type) === 3 ? '伴练' : '私教';
+			},
 			switchSection(tab) {
 				if (this.activeTab === tab) return;
 				this.activeTab = tab;
@@ -229,6 +211,10 @@
 				const url = '/pagesA/private_coach_detail/private_coach_detail?coachId=' +
 					encodeURIComponent(item.id) + '&storeId=' + encodeURIComponent(this.currentStore.storeAddrId);
 				uni.navigateTo({ url });
+			},
+			coachScoreText(value) {
+				const score = Number(value);
+				return value == null || String(value).trim() === '' || !isFinite(score) ? '--' : score.toFixed(1);
 			},
 			coachInitial(name) {
 				return String(name || '教').slice(0, 1);
@@ -350,60 +336,6 @@
 				let url = '/pagesA/private_course_detail/private_course_detail?id=' + item.id;
 				if (this.currentStore.storeAddrId) url += '&storeId=' + this.currentStore.storeAddrId;
 				uni.navigateTo({ url });
-			},
-			buyOrView(item) {
-				if (this.isUpcoming(item)) {
-					this.config.Toast('课程尚未开售');
-					return;
-				}
-				if (this.isSoldOut(item)) {
-					this.config.Toast('当前课程已售罄');
-					return;
-				}
-				this.openDetail(item);
-			},
-			courseKindText(item) {
-				if (item.typeName === '团课' || item.typeName === '小班课') return '小班课';
-				if (item.typeName === '体验服务' || item.typeName === '体验课') return '体验课';
-                if (item.typeName === '伴练服务' || item.typeName === '伴练') return '伴练';
-				return '私教';
-			},
-			serviceTypeText(value) {
-				return Number(value) === 2 ? '一对多' : '一对一';
-			},
-			validityText(value) {
-				return Number(value) === -1 ? '长期有效' : '有效期 ' + Number(value || 0) + ' 天';
-			},
-			priceText(value) {
-				const n = Number(value);
-				return isNaN(n) ? '0' : (Number.isInteger(n) ? String(n) : n.toFixed(2));
-			},
-			hasBenefitPrice(item) {
-				const value = item && item.benefitPrice;
-				return value !== null && value !== undefined && String(value).trim() !== '' && !isNaN(Number(value));
-			},
-			showOrigin(item) {
-				return Number(item.originalPrice) > Number(item.salePrice);
-			},
-			isSoldOut(item) {
-				const stock = item.saleStock;
-				// 后端 sale_stock 为 NULL 时表示不限量，响应序列化后可能是空字符串。
-				if (stock === null || stock === undefined || String(stock).trim() === '') return false;
-				return Number(item.soldCount || 0) >= Number(stock);
-			},
-			isUpcoming(item) {
-				if (!item.listingAt) return false;
-				const value = typeof item.listingAt === 'string' ? item.listingAt.replace(/-/g, '/') : item.listingAt;
-				const time = new Date(value).getTime();
-				return !isNaN(time) && time > Date.now();
-			},
-			canBuy(item) {
-				return !this.isSoldOut(item) && !this.isUpcoming(item);
-			},
-			buyButtonText(item) {
-				if (this.isSoldOut(item)) return '已售罄';
-				if (this.isUpcoming(item)) return '待开售';
-				return '去购买';
 			}
 		}
 	}
@@ -427,6 +359,9 @@
 	.coach-type-tag, .coach-level-tag { flex-shrink: 0; margin-left: 12rpx; padding: 5rpx 12rpx; border-radius: 8rpx; font-size: 20rpx; line-height: 26rpx; }
 	.coach-type-tag { color: #777984; background: #F0F1F4; }
 	.coach-level-tag { color: #2C8FEA; background: #E7F3FF; }
+	.coach-rating { flex-shrink: 0; margin: 0 16rpx; text-align: center; }
+	.coach-rating text { display: block; color: #FF541A; font-size: 32rpx; font-weight: 800; }
+	.coach-rating text + text { margin-top: 6rpx; color: #999; font-size: 20rpx; font-weight: 400; }
 	.coach-mobile { display: block; margin-top: 18rpx; overflow: hidden; color: #8F919B; font-size: 24rpx; line-height: 34rpx; text-overflow: ellipsis; white-space: nowrap; }
 	.retry-text { color: #FF541A; }
 	.store-row { display: flex; height: 86rpx; padding: 0 30rpx; align-items: center; background: #FFF; }
@@ -442,27 +377,9 @@
 	.filter-label { display: block; width: 100%; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 	.filter-arrow { position: absolute; top: 50%; right: 15rpx; transform: translateY(-50%); }
 	.course-list { padding: 22rpx 22rpx 0; }
-	.course-card { position: relative; display: flex; min-height: 250rpx; margin-bottom: 20rpx; padding: 22rpx; border-radius: 24rpx; background: #FFF; box-shadow: 0 8rpx 28rpx rgba(35, 36, 42, .05); box-sizing: border-box; }
-	.course-cover { width: 196rpx; height: 224rpx; flex-shrink: 0; border-radius: 20rpx; background: #F0F0F0; }
-	.course-content { flex: 1; min-width: 0; margin-left: 22rpx; }
-	.ellipsis { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-	.course-name { color: #22232A; font-size: 30rpx; line-height: 42rpx; font-weight: 800; }
     .category-row { display: flex; gap: 10rpx; padding: 4rpx 24rpx 24rpx; }
     .category-pill { flex: 1; min-width: 0; padding: 16rpx 0; text-align: center; border-radius: 40rpx; background: #ECEEF2; color: #656975; font-size: 25rpx; white-space: nowrap; }
     .category-pill.selected { color: #FFF; background: #FF541A; font-weight: 700; }
-    .benefit-price-inline { flex-basis: 100%; margin-top: 5rpx; color: #858994; font-size: 20rpx; }
-	.tag-row { display: flex; margin-top: 12rpx; overflow: hidden; }
-	.tag { flex-shrink: 0; margin-right: 8rpx; padding: 5rpx 12rpx; border-radius: 8rpx; background: #F2F2F4; color: #777984; font-size: 20rpx; line-height: 26rpx; }
-	.tag.primary { background: #FFF0E7; color: #FF541A; }
-	.course-meta { margin-top: 12rpx; color: #84858E; font-size: 22rpx; line-height: 32rpx; }
-	.store-text { margin-top: 5rpx; color: #A0A1A9; font-size: 21rpx; line-height: 30rpx; }
-	.price-row { position: relative; display: flex; flex-wrap: wrap; min-height: 64rpx; margin-top: 12rpx; padding-right: 126rpx; align-items: center; }
-	.price-label { margin-right: 8rpx; padding: 4rpx 8rpx; border-radius: 7rpx; background: #FF541A; color: #FFF; font-size: 18rpx; }
-	.currency { margin-right: 4rpx; color: #F54718; font-size: 22rpx; font-weight: 800; }
-	.price { color: #F54718; font-size: 38rpx; font-weight: 900; }
-	.origin-price { margin-left: 8rpx; color: #B1B2B9; font-size: 20rpx; text-decoration: line-through; }
-	.buy-btn { position: absolute; right: 0; bottom: 0; display: flex; min-width: 118rpx; height: 58rpx; margin-left: auto; padding: 0 16rpx; align-items: center; justify-content: center; border-radius: 29rpx; background: #FF541A; color: #FFF; font-size: 23rpx; font-weight: 700; box-sizing: border-box; }
-	.buy-btn.disabled { background: #C9CAD0; }
 	.empty { display: flex; min-height: 560rpx; flex-direction: column; align-items: center; justify-content: center; color: #999AA2; font-size: 26rpx; }
 	.empty > text { margin-top: 24rpx; }
 	.reset-btn { margin-top: 28rpx; padding: 14rpx 34rpx; border: 1rpx solid #FF541A; border-radius: 32rpx; color: #FF541A; }

@@ -17,6 +17,16 @@ public class FitCard implements Serializable {
     /** 新人专享价（无有效购卡记录时使用） */
     private BigDecimal newUserPrice;
 
+    /** 认证有效会员享受的学生价，null 表示不启用。 */
+    private BigDecimal studentPrice;
+
+    /** 微信自动续费模板 ID，仅用于该会员卡的新签约。 */
+    private String renewalPlanId;
+
+    public String getRenewalPlanId() { return renewalPlanId; }
+    public void setRenewalPlanId(String renewalPlanId) { this.renewalPlanId = renewalPlanId; }
+
+
     private BigDecimal costPrice;
 
     private Integer validity;
@@ -258,4 +268,6 @@ public class FitCard implements Serializable {
 	public void setShowStoreAddrIds(String showStoreAddrIds) {
 		this.showStoreAddrIds = showStoreAddrIds;
 	}
+    public BigDecimal getStudentPrice() { return studentPrice; }
+    public void setStudentPrice(BigDecimal studentPrice) { this.studentPrice = studentPrice; }
 }

@@ -3,6 +3,7 @@ package com.dlc.modules.sys.controller;
 import com.dlc.common.utils.R;
 import com.dlc.modules.sys.entity.PtCoachIncomeAdjustmentForm;
 import com.dlc.modules.sys.entity.PtSettlementAdjustmentForm;
+import com.dlc.modules.sys.entity.PtSettlementRepairForm;
 import com.dlc.modules.sys.service.SysPrivateSettlementService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
@@ -42,6 +43,22 @@ public class SysPrivateSettlementController extends AbstractController {
     @GetMapping("/incomeAdjustments")
     @RequiresPermissions("sys:privateReport:list")
     public R incomeAdjustments(@RequestParam Map<String, Object> params) { return page("incomeAdjustments", params); }
+
+    @GetMapping("/salesDetails")
+    @RequiresPermissions("sys:privateReport:list")
+    public R salesDetails(@RequestParam Map<String,Object> params){return page("salesDetails",params);}
+
+    @GetMapping("/repairPreview")
+    @RequiresPermissions("sys:privateSettlement:repair")
+    public R repairPreview(@RequestParam Map<String,Object> params){
+        return R.ok().put("list",sysPrivateSettlementService.repairPreview(params,scope()));
+    }
+
+    @PostMapping("/repair")
+    @RequiresPermissions("sys:privateSettlement:repair")
+    public R repair(@RequestBody PtSettlementRepairForm form){
+        return R.ok().put("result",sysPrivateSettlementService.repair(form,getUserId(),scope()));
+    }
 
     @GetMapping("/coachOptions")
     @RequiresPermissions("sys:privateReport:list")

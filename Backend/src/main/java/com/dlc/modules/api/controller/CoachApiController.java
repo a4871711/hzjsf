@@ -39,6 +39,11 @@ public class CoachApiController extends BaseController {
         return R.reOk(coachApiService.detail(coachId, storeId));
     }
 
+    @RequestMapping("/comments")
+    public R comments(Long coachId, Long storeId, Integer page, Integer limit) {
+        return R.reOk(coachApiService.comments(coachId, storeId, page, limit));
+    }
+
     /** 商品可选销售人：未配置时返回全部正常启用人员，不使用授课排班过滤。 */
     @RequestMapping("/salesByProduct")
     public R salesByProduct(Long productId) {

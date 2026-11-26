@@ -22,6 +22,7 @@ import com.dlc.modules.api.entity.PtPrivateOrderCouponRelEntity;
 import com.dlc.modules.api.entity.PtPrivateOrderEntity;
 import com.dlc.modules.api.entity.PtProduct;
 import com.dlc.modules.api.service.IncomePayDetailService;
+import com.dlc.modules.api.service.ApiFlashSaleService;
 import com.dlc.modules.api.service.MemberPrivateBenefitService;
 import com.dlc.modules.api.service.MkCouponService;
 import com.dlc.modules.api.service.PayService;
@@ -63,6 +64,8 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
     private static final int MARKETING_GROUP_BUY = 1;
     /** 营销类型:限时秒杀 */
     private static final int MARKETING_FLASH_SALE = 2;
+    /** 秒杀商品类型：私教课，与营销类型分别编码。 */
+    private static final int FLASH_BIZ_PRIVATE = 1;
     /** 微信 V2 规定统一下单后至少等待5分钟才能关单。 */
     private static final long WECHAT_CLOSE_MIN_INTERVAL_MILLIS = 5L * 60L * 1000L;
 
@@ -82,6 +85,8 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
 
     @Autowired
     private PtPrivateOrderDao ptPrivateOrderDao;
+    @Autowired
+    private ApiFlashSaleService apiFlashSaleService;
     @Autowired
     private PtOrderInstallmentPlanDao installmentPlanDao;
     @Autowired
@@ -478,14 +483,14 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         if (ptPrivateOrderDao.increaseProductSoldCount(order.getProductId()) == 0) {
             throw new RRException("私教商品已售罄,回调扣库存失败,orderNo=" + orderNo);
         }
-        // 活动单:同口径 CAS 扣活动表已售(拼团 activity_stock 可为 NULL 不限量)
+        // 活动单:拼团扣主表，秒杀按商品扣总量/下单日库存(拼团 activity_stock 可为 NULL 不限量)
         if (order.getMarketingType() != null && order.getMarketingActivityId() != null) {
             if (order.getMarketingType() == MARKETING_GROUP_BUY
                     && ptPrivateOrderDao.increaseGroupBuySoldCount(order.getMarketingActivityId()) == 0) {
                 throw new RRException("拼团活动已售罄,回调扣活动库存失败,orderNo=" + orderNo);
             }
             if (order.getMarketingType() == MARKETING_FLASH_SALE
-                    && ptPrivateOrderDao.increaseFlashSaleSoldCount(order.getMarketingActivityId()) == 0) {
+                    && apiFlashSaleService.increaseSold(order.getMarketingActivityId(), order.getProductId(), order.getCreatedAt()) == 0) {
                 throw new RRException("秒杀活动已售罄,回调扣活动库存失败,orderNo=" + orderNo);
             }
         }
@@ -762,7 +767,7 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         return priced;
     }
 
-    /** 活动(拼团/秒杀)校验+取价:时间窗/status 在 SQL 内收口,此处校验商品匹配/活动库存/活动限购 */
+    /** 活动校验+取价：拼团由 SQL 判活，秒杀复用公共服务的单次/循环与每日库存校验 */
     private BigDecimal applyActivity(PriceResult priced, UserInfoVo user, Long productId,
                                      int mkType, Long marketingActivityId) {
         if (marketingActivityId == null) {
@@ -770,29 +775,34 @@ public class PrivateOrderServiceImpl implements PrivateOrderService {
         }
         Map<String, Object> activity = mkType == MARKETING_GROUP_BUY
                 ? ptPrivateOrderDao.selectGroupBuyActivity(marketingActivityId)
-                : ptPrivateOrderDao.selectFlashSaleActivity(marketingActivityId);
+                : apiFlashSaleService.checkBuyable(marketingActivityId, productId);
         String activityLabel = mkType == MARKETING_GROUP_BUY ? "拼团" : "秒杀";
         if (activity == null) {
             // 活动不存在/已下架/不在时间窗:错误码收口表暂无活动专用码,复用通用"对象不存在"
             throw new RRException(activityLabel + "活动不存在或已结束", CodeAndMsg.ERROR_NOT_EXIS.getCode());
         }
+        if (mkType == MARKETING_FLASH_SALE && toInt(activity.get("bizType")) != FLASH_BIZ_PRIVATE) {
+            throw new RRException("秒杀活动与私教商品类型不匹配");
+        }
         // 活动必须挂在当前商品上
         if (((Number) activity.get("productId")).longValue() != productId.longValue()) {
             throw new RRException(activityLabel + "活动与商品不匹配", CodeAndMsg.ERROR_NOT_EXIS.getCode());
         }
-        // 活动库存:拼团 activity_stock 可为 NULL(不限量),秒杀必填
+        // 拼团库存单独校验；秒杀已按总量/每日口径校验，不能拿累计销量比较每日额度。
         Object stock = activity.get("activityStock");
-        if (stock != null && toInt(activity.get("soldCount")) >= ((Number) stock).intValue()) {
+        if (mkType == MARKETING_GROUP_BUY && stock != null && toInt(activity.get("soldCount")) >= ((Number) stock).intValue()) {
             throw new RRException(CodeAndMsg.ERROR_STOCK_NOT_ENOUGH);
         }
         // 活动限购:该会员在该活动下已支付+待支付单数
         Object limit = activity.get("purchaseLimit");
-        if (limit != null && ptPrivateOrderDao.countMemberActivityOrders(user.getUserId(), mkType, marketingActivityId)
-                >= ((Number) limit).intValue()) {
+        int purchased = limit == null ? 0 : (mkType == MARKETING_FLASH_SALE
+                ? ptPrivateOrderDao.countMemberFlashProductOrders(user.getUserId(), marketingActivityId, productId)
+                : ptPrivateOrderDao.countMemberActivityOrders(user.getUserId(), mkType, marketingActivityId));
+        if (limit != null && purchased >= ((Number) limit).intValue()) {
             throw new RRException(CodeAndMsg.ERROR_PURCHASE_LIMIT);
         }
 
-        BigDecimal activityPrice = scale((BigDecimal) activity.get("activityPrice"));
+        BigDecimal activityPrice = scale((BigDecimal) activity.get(mkType == MARKETING_FLASH_SALE ? "flashSalePrice" : "activityPrice"));
         priced.marketingActivityId = marketingActivityId;
         priced.marketingActivityName = (String) activity.get("activityName");
         // 活动优惠=基础价-活动价(活动价高于基础价的异常配置按0优惠,仍按活动价成交)

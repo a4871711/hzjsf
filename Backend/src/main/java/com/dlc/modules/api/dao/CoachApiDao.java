@@ -34,6 +34,20 @@ public interface CoachApiDao {
     Map<String, Object> queryStoreCoachDetail(@Param("coachId") Long coachId,
                                               @Param("storeId") Long storeId);
 
+    /** 教练详情中的门店课程，不绑定在线聊天或视频能力。 */
+    List<Map<String, Object>> queryCoachProfileCourses(@Param("storeId") Long storeId);
+
+    /** 当前门店下教练每周可授课时间。 */
+    List<Map<String, Object>> queryCoachProfileSchedules(@Param("coachId") Long coachId,
+                                                         @Param("storeId") Long storeId);
+
+    /** 教练全部公开评价，按时间倒序分页。 */
+    List<Map<String, Object>> queryCoachProfileComments(@Param("coachId") Long coachId,
+                                                        @Param("offset") int offset,
+                                                        @Param("limit") int limit);
+
+    int countCoachProfileComments(@Param("coachId") Long coachId);
+
 
     /**
      * 需求 8.3 交集：商品适用门店 ∩ 教练所属门店 ∩ 教练正常状态 ∩ 教练有排班。
@@ -41,7 +55,7 @@ public interface CoachApiDao {
     List<PtCoachOption> queryBookableCoaches(@Param("productId") Long productId,
                                              @Param("storeId") Long storeId);
 
-    /** 校验授课教练确实能在所选门店服务该商品 */
+    /** 校验授课教练可预约该商品；storeId 为空时查询商品全部适用门店 */
     int countBookableCoach(@Param("productId") Long productId,
                            @Param("storeId") Long storeId,
                            @Param("coachId") Long coachId);
@@ -69,7 +83,7 @@ public interface CoachApiDao {
     /** 教练首页三项统计：本月已上课时、未来待上课时、本月已完成课程产生的预计课时费 */
     Map<String, Object> queryCoachHomeStats(@Param("coachId") Long coachId);
 
-    /** 普通私教负责的会员，按会员权益 coach_id 归属并按会员聚合。 */
+    /** 普通私教负责的会员，按默认或额外服务人员归属并按会员聚合。 */
     List<Map<String, Object>> queryCoachMembers(@Param("coachId") Long coachId,
                                                 @Param("keyword") String keyword,
                                                 @Param("status") String status,
@@ -85,6 +99,10 @@ public interface CoachApiDao {
     /** 校验会员当前是否仍由该教练服务。 */
     int countCoachMemberOwnership(@Param("coachId") Long coachId,
                                   @Param("memberId") Long memberId);
+
+    /** 教练代约前的权益级授权，不能只凭会员归属扩大到其他未分配课程。 */
+    int countCoachBenefitAccess(@Param("coachId") Long coachId,
+                                @Param("benefitId") Long benefitId);
 
     /** 保存或覆盖当前教练对会员的专属称呼。 */
     int saveCoachMemberAlias(@Param("coachId") Long coachId,

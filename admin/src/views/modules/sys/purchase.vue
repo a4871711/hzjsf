@@ -1,9 +1,14 @@
 <template>
   <div>
     <div class="page-head">
-      <h2 class="page-title">购买记录</h2>
-      <p class="page-sub">分期付款逐期显示；备注、隐藏和退款登记作用于整张订单，购买记录不允许删除</p>
+      <h2 class="page-title">{{ activeTab === 'gift' ? '赠课记录' : '购买记录' }}</h2>
+      <p class="page-sub">分期付款逐期显示；备注、隐藏和退款登记作用于整张订单，购买记录不允许删除；退款登记仅适用于已收款且仍有可登记金额的订单，已上课程会在登记后结算</p>
     </div>
+    <!-- 顶部页签切换：区分正常购买记录与赠课记录独立展示和统计 -->
+    <el-tabs v-model="activeTab" @tab-click="onTabChange">
+      <el-tab-pane label="购买记录" name="purchase" />
+      <el-tab-pane label="赠课记录" name="gift" />
+    </el-tabs>
     <el-row :gutter="16" class="stat-row">
       <el-col :xs="12" :sm="6" v-for="(card, idx) in statCards" :key="idx">
         <el-card class="stat-card" shadow="hover">
@@ -115,8 +120,13 @@
             <template slot="prepend">¥</template>
           </el-input>
         </el-form-item>
-        <el-form-item label="支付方式">
-          <el-input value="其他（后台录入，直接结清）" disabled style="width:420px" />
+        <el-form-item label="支付方式" prop="payMethod">
+          <el-select v-model="createForm.payMethod" placeholder="选择已实际收款的方式" style="width:420px">
+            <el-option label="支付宝" :value="12" />
+            <el-option label="POS" :value="15" />
+            <el-option label="现金" :value="16" />
+            <el-option label="门店二维码" :value="17" />
+          </el-select>
         </el-form-item>
         <el-form-item label="备注">
           <el-input
@@ -155,6 +165,9 @@
           <el-table-column label="会员ID" prop="memberId" width="100" />
           <el-table-column label="昵称" prop="nickname" />
           <el-table-column label="手机号" prop="phone" />
+          <el-table-column v-if="checkBtn('sys:privateOrder:save')" label="操作" width="90">
+            <template slot-scope="scope"><el-button type="text" class="text-danger" @click="removeSharedAccount(scope.row)">删除关联</el-button></template>
+          </el-table-column>
         </el-table>
         <div v-if="checkBtn('sys:privateOrder:save')" style="display:flex;gap:10px;margin-top:12px">
           <el-input v-model="sharedAccountInput" maxlength="20" placeholder="输入已注册手机号或会员ID" />
@@ -235,7 +248,7 @@
             <el-col :span="6"><span class="lab">剩余</span>{{ detail.remainingLessons }}</el-col>
           </el-row>
           <el-row class="detail-row">
-            <el-col :span="24"><span class="lab">到期时间</span>{{ detail.expireAt || '长期有效' }}</el-col>
+            <el-col :span="24"><span class="lab">到期日期</span>{{ detail.expireAt ? String(detail.expireAt).slice(0, 10) : '长期有效' }}</el-col>
           </el-row>
         </template>
         <div v-else class="detail-empty">暂无关联权益（订单未支付或已取消）</div>
@@ -285,11 +298,14 @@ export default {
   components: {},
   data() {
     return {
+      // 当前激活页签：purchase-购买记录(不含赠课)，gift-赠课记录
+      activeTab: 'purchase',
       tableLoading: false,
       exporting: false,
       searchData: {
         orderNo: '',
         memberKeyword: '',
+        salesCoachName: '',
         storeId: '',
         marketingType: '',
         productTypeId: '',
@@ -299,6 +315,7 @@ export default {
       searchForm: [
         { type: "input", placeholder: "订单编号", prop: "orderNo", width: 200 },
         { type: "input", placeholder: "会员姓名/手机号", prop: "memberKeyword", width: 200 },
+        { type: "input", placeholder: "销售人", prop: "salesCoachName", width: 160 },
         { type: "select", placeholder: "购买门店", prop: "storeId", width: 180, options: [] },
         { type: "select", placeholder: "营销活动", prop: "marketingType", width: 160, options: [
           { value: 0, label: '普通购买' },
@@ -349,7 +366,7 @@ export default {
         { label: "整单累计退款", prop: "refundAmount", width: 120, type: "html", html: e => e.refundAmount > 0 ? '<span style="color:#F56C6C">' + this.money(e.refundAmount) + '</span>' : this.money(e.refundAmount) },
         { label: "备注", prop: "remark", width: 180, formatter: e => e.remark || '—' },
         { label: "课时(剩余/总)", prop: "remainingLessons", width: 110, formatter: e => this.showBenefitLedger(e) ? (Number(e.lessonLimitType) === 2 ? '不限总课次' : e.remainingLessons + '/' + e.totalLessons) : '—' },
-        { label: "到期时间", prop: "expireAt", width: 160, formatter: e => this.showBenefitLedger(e) ? (e.expireAt || '长期') : '—' },
+        { label: "到期日期", prop: "expireAt", width: 160, formatter: e => this.showBenefitLedger(e) ? (e.expireAt ? String(e.expireAt).slice(0, 10) : '长期') : '—' },
         { label: "订单状态", prop: "orderStatus", width: 90, type: "html", html: e => this.orderStatusTag(e.orderStatus) },
         { label: "客户端显示", prop: "clientHidden", width: 100, formatter: e => Number(e.clientHidden) === 1 ? "已隐藏" : "显示中" },
         { label: "购买时间", prop: "recordPurchasedAt", width: 160, formatter: e => e.recordPurchasedAt || '—' },
@@ -362,12 +379,12 @@ export default {
             { label: "编辑备注", type: "primary", size: "mini", isShow: () => this.checkBtn('sys:privateOrder:save'), handle: row => this.openRemark(row) },
             { label: "详情", type: "primary", size: "mini", handle: (row) => this.openDetail(row) },
             {
-              label: "退款登记",
+              label: row => this.refundButtonText(row),
               type: "danger",
               size: "mini",
               isShow: (row) => this.checkBtn('sys:privateOrder:refund') && Number(row.orderSource) !== 1,
               // 后台手工订单和用户购买订单都可登记；赠送单无实付金额不展示按钮。
-              disabled: (row) => row.orderStatus != 1 && row.orderStatus != 2,
+              disabled: row => !this.canRecordRefund(row),
               handle: (row) => this.openRefund(row)
             },
             {
@@ -418,13 +435,15 @@ export default {
         productId: '',
         coachId: '',
         paidAmount: '',
+        payMethod: '',
         remark: ''
       },
       createRules: {
         memberId: [{ required: true, message: '请选择会员', trigger: 'change' }],
         storeId: [{ required: true, message: '请选择购买门店', trigger: 'change' }],
         productId: [{ required: true, message: '请选择私教商品', trigger: 'change' }],
-        paidAmount: [{ required: true, message: '请输入实付金额', trigger: 'blur' }]
+        paidAmount: [{ required: true, message: '请输入实付金额', trigger: 'blur' }],
+        payMethod: [{ required: true, message: '请选择支付方式', trigger: 'change' }]
       },
     };
   },
@@ -435,8 +454,10 @@ export default {
         var amount = Number(value);
         return '¥' + (isFinite(amount) ? amount : 0).toFixed(2);
       };
+      // 根据当前页签展示对应统计卡片文案
+      var countLabel = this.activeTab === 'gift' ? '赠课记录数（筛选结果）' : '购买记录数（筛选结果）';
       return [
-        { label: '购买记录数（筛选结果）', value: Number(stats.orderCount) || 0, unit: '单', color: '#409EFF' },
+        { label: countLabel, value: Number(stats.orderCount) || 0, unit: '单', color: '#409EFF' },
         { label: '已支付记录', value: Number(stats.paidOrderCount) || 0, unit: '单', color: '#67C23A' },
         { label: '实付金额', value: money(stats.paidAmount), unit: '', color: '#E6A23C' },
         { label: '整单退款（去重）', value: money(stats.refundAmount), unit: '', color: '#F56C6C' }
@@ -458,6 +479,20 @@ export default {
     });
   },
   methods: {
+    canRecordRefund(row) {
+      const status = Number(row && row.orderStatus);
+      return (status === 1 || status === 2) &&
+        Number(row.paidAmount || 0) > Number(row.refundAmount || 0);
+    },
+    refundButtonText(row) {
+      const status = Number(row && row.orderStatus);
+      if (status === 0) return '待支付';
+      if (status === 3) return '已取消';
+      if (status === 4) return '已退款';
+      if (status !== 1 && status !== 2) return '不可登记';
+      if (Number(row.paidAmount || 0) <= 0) return '无实付';
+      return this.canRecordRefund(row) ? '退款登记' : '无可退额';
+    },
     installmentBillStatus(status) {
       return ({ 0: '待支付', 1: '已支付', 2: '已逾期，待支付', 3: '已关闭' })[Number(status)] || '状态未知';
     },
@@ -481,10 +516,10 @@ export default {
       return Number(period) > 0 ? '第' + period + '期' : '否';
     },
     payMethodText(m) {
-      var map = { 1: '微信', 2: '支付宝', 3: '储值', 4: '微信', 9: '其他' };
+      var map = { 1: '微信', 2: '支付宝', 3: '储值', 4: '微信', 9: '其他', 12: '支付宝', 15: 'POS', 16: '现金', 17: '门店二维码' };
       return map[m] || '—';
     },
-    // 待支付和已取消订单尚无有效课时权益，列表不展示课时与到期时间。
+    // 待支付和已取消订单尚无有效课时权益，列表不展示课时与到期日期。
     showBenefitLedger(order) {
       var status = Number(order && order.orderStatus);
       return !!(order && order.benefitId) && status !== 0 && status !== 3;
@@ -521,11 +556,19 @@ export default {
       var s = map[status] || ['—', '#f4f4f5', '#909399', '#e9e9eb'];
       return '<span style="padding:2px 8px;border-radius:3px;font-size:12px;background:' + s[1] + ';color:' + s[2] + ';border:1px solid ' + s[3] + '">' + s[0] + '</span>';
     },
+    // 切换购买记录/赠课记录页签时重置分页并重新拉取数据
+    onTabChange() {
+      this.pagination.offset = 1;
+      this.getData();
+    },
     buildListParams(page, limit) {
       var dr = this.searchData.dateRange || [];
       var params = {
+        // 按当前页签传入订单来源：0正常购买，1赠送
+        orderSource: this.activeTab === 'gift' ? 1 : 0,
         orderNo: this.searchData.orderNo,
         memberKeyword: this.searchData.memberKeyword,
+        salesCoachName: this.searchData.salesCoachName.trim(),
         storeId: this.searchData.storeId,
         marketingType: this.searchData.marketingType,
         productTypeId: this.searchData.productTypeId,
@@ -606,7 +649,7 @@ export default {
       var list = (res.page && res.page.list) || [];
       var opts = list.map(function (item) { return { value: item.storeAddrId, label: item.storeName }; });
       this.storeOptions = opts;
-      this.searchForm[2].options = opts;
+      this.searchForm.find(item => item.prop === 'storeId').options = opts;
     },
     openCreate() {
       this.createForm = {
@@ -615,6 +658,7 @@ export default {
         productId: '',
         coachId: '',
         paidAmount: '',
+        payMethod: '',
         remark: ''
       };
       this.memberOptions = [];
@@ -713,6 +757,7 @@ export default {
           productId: this.createForm.productId,
           coachId: this.createForm.coachId || null,
           paidAmount: amountText,
+          payMethod: this.createForm.payMethod,
           remark: this.createForm.remark
         }).then((res) => {
           if (res && res.code === 0) {
@@ -761,6 +806,18 @@ export default {
         if (this.detail && this.detail.id === orderId) { this.detail = info.entity; this.sharedAccountInput = ''; }
       } catch (e) { this.$message.error((e && e.message) || '关联失败'); }
       finally { this.sharedAccountLoading = false; }
+    },
+    async removeSharedAccount(row) {
+      if (!this.detail || !row) return;
+      try {
+        await this.$confirm('确认删除该共享账号关联？不会删除会员账号和订单。', '提示', { type: 'warning' });
+        await this.apis.privateOrder_removeSharedAccount({ orderId: this.detail.id, memberId: row.memberId });
+        const info = await this.apis.privateOrder_info({ id: this.detail.id });
+        this.detail = info.entity;
+        this.$message.success('关联已删除');
+      } catch (e) {
+        if (e !== 'cancel' && e !== 'close') this.$message.error((e && e.message) || '删除关联失败');
+      }
     },
     async openDetail(row) {
       this.sharedAccountInput = '';

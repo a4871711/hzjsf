@@ -1,0 +1,25 @@
+-- 券包支持原优惠券管理sys_coupon；旧商品和旧订单默认mk，绝不重新解释已有ID。
+SET @coupon_pack_ddl=IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mk_coupon_pack' AND COLUMN_NAME='coupon_source')=0,'ALTER TABLE mk_coupon_pack ADD COLUMN coupon_source VARCHAR(8) NOT NULL DEFAULT ''mk'' COMMENT ''mk营销券 sys原优惠券''','SELECT 1');
+PREPARE coupon_pack_stmt FROM @coupon_pack_ddl;
+EXECUTE coupon_pack_stmt;
+DEALLOCATE PREPARE coupon_pack_stmt;
+SET @coupon_pack_ddl=IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mk_coupon_pack_order_item' AND COLUMN_NAME='coupon_source')=0,'ALTER TABLE mk_coupon_pack_order_item ADD COLUMN coupon_source VARCHAR(8) NOT NULL DEFAULT ''mk''','SELECT 1');
+PREPARE coupon_pack_stmt FROM @coupon_pack_ddl;
+EXECUTE coupon_pack_stmt;
+DEALLOCATE PREPARE coupon_pack_stmt;
+SET @coupon_pack_ddl=IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='mk_coupon_pack_order_item' AND COLUMN_NAME='legacy_snapshot')=0,'ALTER TABLE mk_coupon_pack_order_item ADD COLUMN legacy_snapshot TEXT DEFAULT NULL','SELECT 1');
+PREPARE coupon_pack_stmt FROM @coupon_pack_ddl;
+EXECUTE coupon_pack_stmt;
+DEALLOCATE PREPARE coupon_pack_stmt;
+SET @coupon_pack_ddl=IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='coupon' AND COLUMN_NAME='purchase_order_id')=0,'ALTER TABLE coupon ADD COLUMN purchase_order_id BIGINT UNSIGNED DEFAULT NULL','SELECT 1');
+PREPARE coupon_pack_stmt FROM @coupon_pack_ddl;
+EXECUTE coupon_pack_stmt;
+DEALLOCATE PREPARE coupon_pack_stmt;
+SET @coupon_pack_ddl=IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='coupon' AND COLUMN_NAME='purchase_seq')=0,'ALTER TABLE coupon ADD COLUMN purchase_seq INT UNSIGNED DEFAULT NULL','SELECT 1');
+PREPARE coupon_pack_stmt FROM @coupon_pack_ddl;
+EXECUTE coupon_pack_stmt;
+DEALLOCATE PREPARE coupon_pack_stmt;
+SET @coupon_pack_ddl=IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='coupon' AND INDEX_NAME='uk_coupon_pack_purchase')=0,'ALTER TABLE coupon ADD UNIQUE KEY uk_coupon_pack_purchase (purchase_order_id,purchase_seq)','SELECT 1');
+PREPARE coupon_pack_stmt FROM @coupon_pack_ddl;
+EXECUTE coupon_pack_stmt;
+DEALLOCATE PREPARE coupon_pack_stmt;

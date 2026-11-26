@@ -115,6 +115,11 @@ public class ConfigConstant {
      * 固定取15(1~12为constant表旧占用,13自动续费,14私教商品,15未占用;展示名需在constant表配ckey=15)*/
     public static final int CARD_PAUSE_PAY_TYPE = 15;
 
+    /** 优惠券包购买订单独立后缀，避免进入健身卡生效流程。 */
+    public static final String COUPON_PACK_ORDER_TYPE = "d";
+    /** 优惠券包购买在income_pay_detail中的支付用途。 */
+    public static final int COUPON_PACK_PAY_TYPE = 16;
+
     /**用户缓存前缀*/
     public static final String USER = "hzjsf_user_";
     /**用户缓存前缀*/

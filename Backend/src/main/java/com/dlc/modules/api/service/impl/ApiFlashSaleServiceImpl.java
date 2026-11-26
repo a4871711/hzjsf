@@ -3,7 +3,6 @@ package com.dlc.modules.api.service.impl;
 import com.dlc.common.exception.RRException;
 import com.dlc.modules.api.dao.ApiFlashSaleDao;
 import com.dlc.modules.api.service.ApiFlashSaleService;
-import com.dlc.modules.api.service.VipBenefitService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -30,22 +29,16 @@ public class ApiFlashSaleServiceImpl implements ApiFlashSaleService {
 
     @Autowired
     private ApiFlashSaleDao apiFlashSaleDao;
-    @Autowired
-    private VipBenefitService vipBenefitService;
 
     @Override
-    public List<Map<String, Object>> queryCurrentCards(Long storeAddrId, Long userId) {
+    public List<Map<String, Object>> queryCurrentCards(Long storeAddrId) {
         List<Map<String, Object>> rows = apiFlashSaleDao.queryCurrentProductCards(storeAddrId);
         Date now = new Date();
         String serverTime = fmt(now);
         Map<Long, List<Map<String, Object>>> slotCache = new HashMap<>();
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map<String, Object> row : rows) {
-            // 首页秒杀属于独立购买入口：权益类型会员卡也必须按当前用户的精确绑定关系过滤。
-            if (toInt(row.get("bizType")) == 2 && toInt(row.get("cardNature")) == 1
-                    && !vipBenefitService.hasValidBenefitForFitCard(userId, toLong(row.get("productId")))) {
-                continue;
-            }
+            // 权益类型会员卡也公开展示，购买资格由会员卡下单入口校验并提示先购买权益。
             int deliveryType = toInt(row.get("deliveryType"));
             List<Map<String, Object>> slots = null;
             if (deliveryType == 2) {
@@ -161,6 +154,12 @@ public class ApiFlashSaleServiceImpl implements ApiFlashSaleService {
                 return null;
             }
             return new Date[]{ws, we};
+        }
+        // 循环必须先校验整个活动周期，下单不能仅凭星期和时段绕过开始/结束日期。
+        Date periodStart = parseDT(str(row.get("activityStartDate")) + " 00:00:00");
+        Date periodEnd = parseDT(str(row.get("activityEndDate")) + " 23:59:59");
+        if (periodStart == null || periodEnd == null || now.before(periodStart) || now.after(periodEnd)) {
+            return null;
         }
         // 循环：生效日校验（周一=1..周日=7）
         if (!csvContains(str(row.get("weekDays")), weekdayOf(now))) {

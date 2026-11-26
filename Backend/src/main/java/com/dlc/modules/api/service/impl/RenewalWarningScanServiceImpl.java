@@ -1,5 +1,6 @@
 package com.dlc.modules.api.service.impl;
 
+import com.dlc.common.utils.PrivateContractDates;
 import com.dlc.modules.api.dao.RenewalWarningScanDao;
 import com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity;
 import com.dlc.modules.api.service.RenewalWarningScanService;
@@ -27,9 +28,6 @@ import java.util.Map;
 public class RenewalWarningScanServiceImpl implements RenewalWarningScanService {
 
     private static final Logger log = LoggerFactory.getLogger(RenewalWarningScanServiceImpl.class);
-
-    /** 一天的毫秒数，用于剩余天数计算 */
-    private static final long ONE_DAY_MILLIS = 24L * 60 * 60 * 1000;
 
     @Autowired
     private RenewalWarningScanDao renewalWarningScanDao;
@@ -111,16 +109,13 @@ public class RenewalWarningScanServiceImpl implements RenewalWarningScanService 
         return true;
     }
 
-    /** 剩余天数 = ceil((expire_at - now)/1天)；已过期/长期返回口径：expire_at 空返回 null(长期不预警) */
+    /** 剩余天数按自然日计算，含到期日当天；已过期/长期返回口径：expire_at 空返回 null(长期不预警) */
     private Integer calcRemainingDays(Date expireAt) {
         if (expireAt == null) {
             return null;
         }
-        long diff = expireAt.getTime() - System.currentTimeMillis();
-        if (diff <= 0) {
-            return 0;
-        }
-        return (int) Math.ceil((double) diff / ONE_DAY_MILLIS);
+        return (int) Math.max(0, java.time.temporal.ChronoUnit.DAYS.between(
+                java.time.LocalDate.now(), PrivateContractDates.date(expireAt)) + 1);
     }
 
     /** 推送提醒给教练（本期占位；接入友盟 UPush 时在此实现，由调用方 try/catch 兜底） */

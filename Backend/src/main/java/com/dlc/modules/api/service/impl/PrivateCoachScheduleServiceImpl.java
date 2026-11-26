@@ -3,6 +3,7 @@ package com.dlc.modules.api.service.impl;
 import com.dlc.common.exception.RRException;
 import com.dlc.modules.api.dao.CoachApiDao;
 import com.dlc.modules.api.service.PrivateCoachScheduleService;
+import com.dlc.modules.api.service.PrivateSignCodeService;
 import com.dlc.modules.sys.entity.PtCoachScheduleEntity;
 import com.dlc.modules.sys.service.SysCoachScheduleService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +24,8 @@ public class PrivateCoachScheduleServiceImpl implements PrivateCoachScheduleServ
     private CoachApiDao coachApiDao;
     @Autowired
     private SysCoachScheduleService sysCoachScheduleService;
+    @Autowired
+    private PrivateSignCodeService privateSignCodeService;
 
     @Override
     public Map<String, Object> list(Long userId) {
@@ -36,6 +39,15 @@ public class PrivateCoachScheduleServiceImpl implements PrivateCoachScheduleServ
         result.put("stores", coachApiDao.queryCoachStores(coachId));
         result.put("schedules", sysCoachScheduleService.queryList(query));
         return result;
+    }
+
+    @Override
+    public Map<String, Object> issueSignCode(Long userId, Long storeId) {
+        if (storeId == null || storeId <= 0) throw new RRException("请选择上课门店");
+        Long coachId = boundCoachId(userId);
+        if (!coachApiDao.queryCoachStoreIds(coachId).contains(storeId))
+            throw new RRException("当前教练不属于所选门店");
+        return privateSignCodeService.issue(storeId);
     }
 
     @Override

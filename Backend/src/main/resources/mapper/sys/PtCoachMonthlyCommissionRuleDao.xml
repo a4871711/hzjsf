@@ -71,4 +71,17 @@
         DELETE FROM pt_coach_monthly_commission_rule WHERE coach_id = #{coachId}
     </delete>
 
+    <!-- 仅允许仍在履约的历史按节订单配置兼容规则，不改变新订单结算方式。 -->
+    <select id="countLegacyLessonOrders" resultType="int">
+        SELECT COUNT(*) FROM pt_private_order
+        WHERE product_id=#{value} AND deleted=0 AND settlement_version=1
+          AND settlement_mode=1 AND product_type_id=3 AND order_source=0
+          AND order_status IN (1,2) AND settlement_closed_at IS NULL
+    </select>
+    <select id="queryLegacyLessonProductIds" resultType="long">
+        SELECT DISTINCT product_id FROM pt_private_order
+        WHERE deleted=0 AND settlement_version=1 AND settlement_mode=1
+          AND product_type_id=3 AND order_source=0 AND order_status IN (1,2)
+          AND settlement_closed_at IS NULL
+    </select>
 </mapper>

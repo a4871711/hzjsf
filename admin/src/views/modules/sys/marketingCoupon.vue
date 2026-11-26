@@ -3,7 +3,7 @@
     <!-- 顶部标题 + 副标题 -->
     <div class="page-head">
       <div class="page-title">优惠券</div>
-      <div class="page-desc">维护私教商品和会员卡优惠券（满减 / 折扣）：适用门店与商品范围、使用门槛、有效天数、新人券，支持上架/下架与后台手动发券。券状态 1 上架 / 0 下架；下架不影响已领券使用到期。</div>
+      <div class="page-desc">维护私教商品和会员卡优惠券（满减 / 折扣）：适用门店与商品范围、使用门槛、有效天数、新人券，支持上架/下架与后台手动发券。售卖组合请到会员卡管理中选择优惠券，配置名称、单价、原价及关联券张数。已有券包订单或已用于邀请奖励后，优惠及适用范围不可修改。券状态 1 上架 / 0 下架；下架不影响已领券使用到期。</div>
     </div>
 
     <r-search ref="search" :searchData="searchData" :searchForm="searchForm" :searchHandle="searchHandle" />
@@ -116,25 +116,25 @@ export default {
         formData: this.blankForm(),
         formCols: [
           { type: 'input', label: '券名称', width: 350, prop: 'couponName' },
-          { type: 'radio', label: '券类型', width: 350, prop: 'couponType', radios: [
+          { type: 'radio', label: '券类型', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'couponType', radios: [
             { value: 1, label: '满减券' },
             { value: 2, label: '折扣券' }
           ] },
           // 满减券：优惠金额（券类型=1时显示）
-          { type: 'input', label: '优惠金额（元）', width: 350, prop: 'discountAmount', placeholder: '满减券必填，>0', isShow: () => Number(this.formData.couponType) === 1 },
+          { type: 'input', label: '优惠金额（元）', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'discountAmount', placeholder: '满减券必填，>0', isShow: () => Number(this.formData.couponType) === 1 },
           // 折扣券：折扣值 + 最高优惠（券类型=2时显示）
-          { type: 'input', label: '折扣值', width: 350, prop: 'discountRate', placeholder: '折扣券必填，8.50=8.5折', isShow: () => Number(this.formData.couponType) === 2 },
-          { type: 'input', label: '最高优惠金额（元）', width: 350, prop: 'maxDiscountAmount', placeholder: '折扣券选填，封顶金额', isShow: () => Number(this.formData.couponType) === 2 },
-          { type: 'input', label: '使用门槛（元）', width: 350, prop: 'useThresholdAmount', placeholder: '选填，0或不填=无门槛' },
-          { type: 'input', label: '有效天数', width: 350, prop: 'validDays', placeholder: '领券后有效天数，≥1' },
-          { type: 'select', label: '可用门店', width: 350, prop: 'storeIds', multiple: true, options: [] },
-          { type: 'radio', label: '适用范围', width: 350, prop: 'scopeType', radios: [
+          { type: 'input', label: '折扣值', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'discountRate', placeholder: '折扣券必填，8.50=8.5折', isShow: () => Number(this.formData.couponType) === 2 },
+          { type: 'input', label: '最高优惠金额（元）', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'maxDiscountAmount', placeholder: '折扣券选填，封顶金额', isShow: () => Number(this.formData.couponType) === 2 },
+          { type: 'input', label: '使用门槛（元）', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'useThresholdAmount', placeholder: '选填，0或不填=无门槛' },
+          { type: 'input', label: '有效天数', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'validDays', placeholder: '领券后有效天数，≥1' },
+          { type: 'select', label: '可用门店', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'storeIds', multiple: true, options: [] },
+          { type: 'radio', label: '适用范围', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'scopeType', radios: [
             { value: 1, label: '全部商品' },
             { value: 2, label: '指定商品' }
           ] },
           // 指定商品（适用范围=2时显示）
-          { type: 'select', label: '指定商品', width: 350, prop: 'productKeys', multiple: true, options: [], isShow: () => Number(this.formData.scopeType) === 2 },
-          { type: 'radio', label: '新人券', width: 350, prop: 'isNewUserCoupon', radios: [
+          { type: 'select', label: '指定商品', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'productKeys', multiple: true, options: [], isShow: () => Number(this.formData.scopeType) === 2 },
+          { type: 'radio', label: '新人券', width: 350, isDisabled: () => Number(this.formData.packOrderCount) > 0, prop: 'isNewUserCoupon', radios: [
             { value: 1, label: '是' },
             { value: 0, label: '否' }
           ] },
@@ -190,6 +190,7 @@ export default {
         maxDiscountAmount: '',
         useThresholdAmount: '',
         validDays: 30,
+        packOrderCount: 0,
         storeIds: [],
         scopeType: 1,
         productKeys: [],
@@ -302,8 +303,8 @@ export default {
       this.elFormVisible('编辑优惠券');
       // 详情补全门店/商品关联（列表行可能不含 storeIds/productIds）
       this.apis.mkCoupon_info({ id: row.id }).then((res) => {
-        if (res && res.code === 0 && res.entity) {
-          var e = res.entity;
+        if (res && res.code === 0 && res.coupon) {
+          var e = res.coupon;
           var f = Object.assign({}, this.formData);
           Object.keys(this.blankForm()).forEach(function (key) {
             if (e[key] !== undefined && e[key] !== null) f[key] = e[key];
@@ -362,6 +363,9 @@ export default {
         if (parts[0] === 'private') data.productIds.push(id);
       });
       delete data.productKeys;
+      delete data.packOrderCount;
+      delete data.salePrice;
+      delete data.packQuantity;
       // 满减/折扣互斥字段清理
       if (Number(f.couponType) === 1) {
         data.discountRate = null;

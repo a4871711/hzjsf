@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.sys.dao.PtAdminChangeLogDao">
+  <sql id="BenefitLogFilter">
+    FROM pt_admin_change_log l
+    INNER JOIN pt_member_private_benefit b ON b.id = l.target_id
+    LEFT JOIN pt_private_order o ON o.id = b.order_id
+    LEFT JOIN user_info u ON u.userId = b.member_id
+    WHERE l.target_type = 'benefit'
+    <if test="storeIds != null and storeIds != ''">
+      AND FIND_IN_SET(b.store_id, #{storeIds}) &gt; 0
+    </if>
+    <if test="memberKeyword != null and memberKeyword != ''">
+      AND (u.nickname LIKE CONCAT('%', #{memberKeyword}, '%') OR u.phone LIKE CONCAT('%', #{memberKeyword}, '%'))
+    </if>
+    <if test="orderNo != null and orderNo != ''">AND o.order_no = #{orderNo}</if>
+    <if test="actionName != null and actionName != ''">AND l.action_name = #{actionName}</if>
+  </sql>
+  <select id="countBenefitLogs" resultType="int">
+    SELECT COUNT(*) <include refid="BenefitLogFilter" />
+  </select>
+  <select id="queryBenefitLogs" resultType="java.util.LinkedHashMap">
+    SELECT l.id, l.target_id AS benefitId, b.benefit_no AS benefitNo,
+           u.nickname AS memberName,
+           u.phone AS memberMobile,
+           o.order_no AS orderNo,
+           (SELECT p.product_name FROM pt_product p WHERE p.id = b.product_id) AS productName,
+           l.action_name AS actionName, l.old_value AS oldValue, l.new_value AS newValue,
+           l.operator_id AS operatorId,
+           (SELECT su.username FROM sys_user su WHERE su.user_id = l.operator_id) AS operatorName,
+           DATE_FORMAT(l.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt
+    <include refid="BenefitLogFilter" />
+    ORDER BY l.id DESC LIMIT #{offset}, #{limit}
+  </select>
+  <insert id="insert">
+    INSERT INTO pt_admin_change_log(target_type,target_id,action_name,old_value,new_value,operator_id)
+    VALUES(#{targetType},#{targetId},#{actionName},#{oldValue},#{newValue},#{operatorId})
+  </insert>
+  <select id="list" resultType="java.util.LinkedHashMap">
+    SELECT id, action_name AS actionName, old_value AS oldValue, new_value AS newValue,
+           operator_id AS operatorId, DATE_FORMAT(created_at,'%Y-%m-%d %H:%i:%s') AS createdAt
+    FROM pt_admin_change_log WHERE target_type=#{targetType} AND target_id=#{targetId}
+    ORDER BY id DESC LIMIT 100
+  </select>
+</mapper>

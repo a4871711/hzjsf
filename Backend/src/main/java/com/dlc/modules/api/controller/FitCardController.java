@@ -44,8 +44,9 @@ public class FitCardController extends BaseController{
      *  健身卡详情
      */
     @RequestMapping("/info")
-    public R queryFitCardInfo(Long id){
-        return R.reOk(fitCardService.queryFitCardInfo(id));
+    public R queryFitCardInfo(Long id, HttpServletRequest request){
+        UserInfoVo user = getUserVoIgnore(request);
+        return R.reOk(fitCardService.queryFitCardInfo(id, user == null ? null : user.getUserId()));
     }
 
 }

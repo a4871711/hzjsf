@@ -10,6 +10,10 @@
  */
 package com.dlc.modules.api.service.impl;
 
+import com.dlc.modules.api.entity.FitCard;
+import com.dlc.modules.api.service.FitCardPricingService;
+import com.dlc.modules.api.service.FriendInviteService;
+import com.dlc.modules.api.dao.FitCardMapper;
 import com.alibaba.fastjson.JSONObject;
 import com.aliyun.oss.common.utils.HttpUtil;
 import com.dlc.common.exception.RRException;
@@ -66,6 +70,8 @@ import javax.servlet.http.HttpServletRequest;
  */
 @Service
 public class WxPayServiceImpl implements WxPayService {
+    @Autowired
+    private FriendInviteService friendInviteService;
     private final Logger log = LoggerFactory.getLogger(getClass());
     //签约回调通知url
     private static final String NOTIFY_PREENTRUST_URL = "http://shilijsf.shilisports.com/api/wx/preenTrustNotify";
@@ -85,16 +91,15 @@ public class WxPayServiceImpl implements WxPayService {
     private static final String PAPORDERFUND_URL = "https://api.mch.weixin.qq.com/secapi/pay/refund";
     //小程序支付回调
     private static final String NOTIFY_PROPAY_URL = "https://shilijsf.shilisports.com/api/wx/proPayNotify";
-    //协议模板id
-    private static final String PLAN_ID_209 = "190490";
-    //协议模板id
-    private static final String PLAN_ID_459 = "190491";
-    private static final String PLAN_ID_239 = "199950";
-    private static final String PLAN_ID_499 = "199951";
     /*//签约协议号
     private static final String CONTRACT_CODE = "1179165297853071360";
     //签约协议号
     private static final String REQUEST_SERIAL = "1179165297853071361";*/
+
+    @Autowired
+    private FitCardMapper fitCardMapper;
+    @Autowired
+    private FitCardPricingService fitCardPricingService;
 
     @Autowired
     private UserInfoMapper userInfoMapper;
@@ -120,11 +125,17 @@ public class WxPayServiceImpl implements WxPayService {
     		MyConfig config = new MyConfig();    	
 	        packageParams.put("appid", config.getProAppID());
 	        packageParams.put("mch_id", config.getMchID());
-	        if("17688089557".equals(userVo.getPhone())) {
-	        	packageParams.put("plan_id", type == 0 ? PLAN_ID_239 : PLAN_ID_499);  //协议模板id，后面有变更需要修正这个值
-	        }else {
-	        	packageParams.put("plan_id", type == 0 ? PLAN_ID_209 : PLAN_ID_459);  //协议模板id，后面有变更需要修正这个值
-	        }
+            CardOrder order = cardOrderMapper.selectByOrderNo(orderNo);
+            if (order == null || !java.util.Objects.equals(order.getUserId(), userVo.getUserId())) {
+                throw new RRException("会员卡订单不存在或不属于当前会员");
+            }
+            com.dlc.modules.api.entity.FitCard card = fitCardMapper.getFitCardInfo(order.getCardId());
+            if (card == null || card.getAutoPay() == null || card.getAutoPay() <= 0
+                    || card.getRenewalPlanId() == null || !card.getRenewalPlanId().matches("[1-9][0-9]{0,19}")) {
+                throw new RRException("会员卡未开启自动续费或未配置有效签约模板");
+            }
+            // 模板按订单关联会员卡读取，已有签约协议仍按原 contractId 扣款。
+            packageParams.put("plan_id", card.getRenewalPlanId());
 	        packageParams.put("contract_code", orderNo); //商户侧的签约协议号，由商户生成，只能是数字、大小写字母的描述。
 	        packageParams.put("request_serial", String.valueOf(Calendar.getInstance().getTimeInMillis())); //商户请求签约时的序列号，要求唯一性。禁止使用0开头，序列号主要用于排序，不作为查询条件，纯数字,范围不能超过Int64的范围（9223372036854775807）。
 	        packageParams.put("contract_display_account", StringUtils.isNotBlank(userVo.getPhone())?userVo.getPhone():"矢历运动"); //签约用户的名称，用于页面展示，参数值不支持UTF8非3字节编码的字符，例如表情符号，所以请勿传微信昵称到该字段
@@ -300,10 +311,12 @@ public class WxPayServiceImpl implements WxPayService {
                     // 订单、会员权益和收支明细必须同成同败，交给微信后续重试。
                     throw new RRException("自动扣费收支明细写入失败,orderNo=" + orderNo);
                 }
+                friendInviteService.onVerifiedPaid(orderNo, amount, transactionId);
                 return true;
             }
             if (result == CardOrderServiceImpl.AUTO_PAY_SETTLEMENT_IDEMPOTENT) {
                 log.info("微信自动扣费重复回调已幂等处理,orderNo={}", orderNo);
+                friendInviteService.onVerifiedPaid(orderNo, amount, transactionId);
                 return true;
             }
             log.warn("微信自动扣费订单拒绝结算,orderNo={}", orderNo);
@@ -371,7 +384,11 @@ public class WxPayServiceImpl implements WxPayService {
         user.setUserId(device.getProxyId());
         Map<String,Object> params = new HashMap<>();
         params.put("fitCardId", String.valueOf(device.getFitCardId()));
-        BigDecimal price = device.getDevicePrice();
+        FitCard pricingCard = fitCardMapper.getFitCardInfo(device.getFitCardId());
+        if (pricingCard == null) throw new RRException("自动续费会员卡不存在");
+        FitCardPricingService.Quote quote = fitCardPricingService.autoPayQuote(pricingCard, device);
+        BigDecimal price = quote.getPrice();
+        params.put("studentBasePrice", quote.getBasePrice());
 
         params.put("nextPrice", device.getNextPrice());
         params.put("nextPriceTitle", device.getNextPriceTitle());
@@ -379,19 +396,6 @@ public class WxPayServiceImpl implements WxPayService {
         params.put("nextPriceTitle2", device.getNextPriceTitle2());
         params.put("nextPrice3", device.getNextPrice3());
         params.put("nextPriceTitle3", device.getNextPriceTitle3());
-        //续费
-    	String[] s1 = CommonUtil.tryStrings(device.getNextPriceTitle());
-    	if (s1.length > 0 && device.getBuyCount() >= 1 && device.getNextPrice() != null && device.getNextPrice().compareTo(BigDecimal.ZERO) > 0) {//次月扣款金额
-    		price = device.getNextPrice();
-        }
-    	String[] s2 = CommonUtil.tryStrings(device.getNextPriceTitle2());
-        if (device.getBuyCount() > s1.length && device.getNextPrice2() != null && device.getNextPrice2().compareTo(BigDecimal.ZERO) > 0) {//次月扣款金额
-        	price = device.getNextPrice2();
-        }
-        String[] s3 = CommonUtil.tryStrings(device.getNextPriceTitle3());
-        if (device.getBuyCount() > s1.length + s2.length && device.getNextPrice3() != null && device.getNextPrice3().compareTo(BigDecimal.ZERO) > 0) {//次月扣款金额
-        	price = device.getNextPrice3();
-        }
         SimpleDateFormat df=new SimpleDateFormat("yyyy-MM-dd");
     	String validityDate = df.format(device.getValidityDate().getTime() + device.getValidity() * 24l * 60l * 60l * 1000l);
     	params.put("validityDate", validityDate);

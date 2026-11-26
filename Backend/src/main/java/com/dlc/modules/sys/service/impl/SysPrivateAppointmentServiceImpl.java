@@ -1,11 +1,15 @@
 package com.dlc.modules.sys.service.impl;
 
 import com.dlc.modules.api.service.PrivateAppointmentService;
+import com.dlc.modules.api.dao.CoachApiDao;
+import com.dlc.common.exception.RRException;
 import com.dlc.modules.sys.dao.SysPrivateAppointmentDao;
 import com.dlc.modules.sys.service.SysPrivateAppointmentService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 
@@ -19,9 +23,15 @@ import java.util.Map;
 public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentService {
 
     @Autowired
+    private com.dlc.modules.api.service.PrivateTrainingPlanService trainingPlanService;
+
+    @Autowired
     private SysPrivateAppointmentDao sysPrivateAppointmentDao;
     @Autowired
     private PrivateAppointmentService privateAppointmentService;
+
+    @Autowired
+    private CoachApiDao coachApiDao;
 
     @Override
     public List<Map<String, Object>> queryList(Map<String, Object> params) {
@@ -40,7 +50,11 @@ public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentSe
 
     @Override
     public Map<String, Object> queryDetail(Long id, String storeIds) {
-        return sysPrivateAppointmentDao.queryDetail(id, storeIds);
+        Map<String, Object> detail = sysPrivateAppointmentDao.queryDetail(id, storeIds);
+        if (detail != null) {
+            detail.put("trainingPlan", trainingPlanService.detailForAdmin(id, storeIds));
+        }
+        return detail;
     }
 
     @Override
@@ -69,6 +83,19 @@ public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentSe
     }
 
     @Override
+    public List<Map<String, Object>> queryBookingStores(Long coachId, Long productId, String storeIds) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        List<String> scope = storeIds == null || storeIds.trim().isEmpty()
+                ? null : Arrays.asList(storeIds.replace(" ", "").split(","));
+        for (Map<String, Object> store : coachApiDao.queryBookingStores(productId, coachId)) {
+            if (scope == null || scope.contains(String.valueOf(store.get("storeId")))) {
+                result.add(store);
+            }
+        }
+        return result;
+    }
+
+    @Override
     public void finish(Long appointmentId, Long operatorId) {
         privateAppointmentService.finishAppointment(appointmentId, operatorId);
     }
@@ -84,9 +111,20 @@ public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentSe
     }
 
     @Override
-    public Map<String, Object> coachBook(Long coachId, Long memberId, Long productId,
-                                         String appointmentDate, String startTime, String endTime, Long operatorId) {
-        return privateAppointmentService.coachBook(coachId, memberId, productId,
+    public Map<String, Object> coachBook(Long coachId, Long memberId, Long productId, Long storeId,
+                                         String appointmentDate, String startTime, String endTime, Long operatorId, String storeIds) {
+        // 阿里规约：写入前校验实际目标门店，不能只凭教练在任一管辖门店任职放行。
+        boolean allowed = false;
+        for (Map<String, Object> store : queryBookingStores(coachId, productId, storeIds)) {
+            if (String.valueOf(storeId).equals(String.valueOf(store.get("storeId")))) {
+                allowed = true;
+                break;
+            }
+        }
+        if (!allowed) {
+            throw new RRException("所选上课门店不可预约或不在门店权限范围");
+        }
+        return privateAppointmentService.coachBook(coachId, memberId, productId, storeId,
                 appointmentDate, startTime, endTime, operatorId);
     }
 }

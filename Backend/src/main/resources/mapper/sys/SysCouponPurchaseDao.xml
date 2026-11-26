@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.dlc.modules.sys.dao.SysCouponPurchaseDao">
+    <sql id="orderFilter">
+        WHERE o.order_status = 1
+        <if test="scope != null">AND FIND_IN_SET(o.purchase_store_addr_id, #{scope})</if>
+        <if test="storeAddrId != null">AND o.purchase_store_addr_id = #{storeAddrId}</if>
+        <if test="keyword != null and keyword != ''">
+            AND (u.nickname LIKE CONCAT(#{keyword}, '%') OR u.phone LIKE CONCAT(#{keyword}, '%')
+                OR o.coupon_name LIKE CONCAT(#{keyword}, '%') OR o.order_no = #{keyword}
+                OR EXISTS (SELECT 1 FROM mk_coupon_pack_order_item i WHERE i.order_id = o.id AND i.coupon_name LIKE CONCAT(#{keyword}, '%')))
+        </if>
+        <if test="dateFrom != null">AND o.paid_time &gt;= #{dateFrom}</if>
+        <if test="dateTo != null">AND o.paid_time &lt; DATE_ADD(#{dateTo}, INTERVAL 1 DAY)</if>
+    </sql>
+    <select id="orders" resultType="map">
+        SELECT o.id, o.order_no AS orderNo, o.member_id AS memberId, u.nickname AS memberName, u.phone,
+            o.purchase_store_addr_id AS purchaseStoreAddrId, s.storeName AS purchaseStoreName,
+            o.coupon_name AS couponName,
+            o.payable_amount AS paidAmount, DATE_FORMAT(o.paid_time, '%Y-%m-%d %H:%i:%s') AS paidTime
+        FROM mk_coupon_pack_order o LEFT JOIN user_info u ON u.userId = o.member_id
+            LEFT JOIN store_address s ON s.storeAddrId = o.purchase_store_addr_id
+        <include refid="orderFilter"/> ORDER BY o.id DESC LIMIT #{offset}, #{limit}
+    </select>
+    <select id="orderCount" resultType="int">
+        SELECT COUNT(*) FROM mk_coupon_pack_order o LEFT JOIN user_info u ON u.userId = o.member_id
+        <include refid="orderFilter"/>
+    </select>
+    <select id="orderItems" resultType="map">
+        SELECT order_id AS orderId, coupon_name AS couponName, quantity FROM mk_coupon_pack_order_item
+        WHERE order_id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+        ORDER BY order_id, id
+    </select>
+    <sql id="changeFilter">
+        <where>
+            <if test="scope != null">AND (FIND_IN_SET(c.before_store_addr_id, #{scope}) OR FIND_IN_SET(c.after_store_addr_id, #{scope}))</if>
+            <if test="storeAddrId != null">AND (c.before_store_addr_id = #{storeAddrId} OR c.after_store_addr_id = #{storeAddrId})</if>
+            <if test="keyword != null and keyword != ''">AND (c.member_name LIKE CONCAT(#{keyword}, '%') OR c.phone LIKE CONCAT(#{keyword}, '%') OR c.operator_account LIKE CONCAT(#{keyword}, '%') OR c.order_no = #{keyword})</if>
+            <if test="dateFrom != null">AND c.create_time &gt;= #{dateFrom}</if>
+            <if test="dateTo != null">AND c.create_time &lt; DATE_ADD(#{dateTo}, INTERVAL 1 DAY)</if>
+        </where>
+    </sql>
+    <select id="changes" resultType="map">
+        SELECT c.id, c.order_no AS orderNo, c.member_name AS memberName, c.phone,
+            c.before_store_name AS beforeStoreName, c.after_store_name AS afterStoreName,
+            c.operator_account AS operatorAccount, c.reason, DATE_FORMAT(c.create_time, '%Y-%m-%d %H:%i:%s') AS createTime
+        FROM coupon_purchase_store_change c <include refid="changeFilter"/>
+        ORDER BY c.id DESC LIMIT #{offset}, #{limit}
+    </select>
+    <select id="changeCount" resultType="int">SELECT COUNT(*) FROM coupon_purchase_store_change c <include refid="changeFilter"/></select>
+    <select id="stores" resultType="map">
+        SELECT storeAddrId, storeName FROM store_address
+        <if test="scope != null">WHERE FIND_IN_SET(storeAddrId, #{scope})</if> ORDER BY storeAddrId
+    </select>
+    <select id="store" resultType="map">
+        SELECT storeAddrId, storeName, storeId FROM store_address WHERE storeAddrId = #{id}
+        <if test="scope != null">AND FIND_IN_SET(storeAddrId, #{scope})</if>
+    </select>
+    <select id="lockOrder" resultType="map">
+        SELECT o.id, o.order_no AS orderNo, o.member_id AS memberId, o.purchase_store_addr_id AS purchaseStoreAddrId,
+            (SELECT storeName FROM store_address WHERE storeAddrId = o.purchase_store_addr_id) AS purchaseStoreName
+        FROM mk_coupon_pack_order o WHERE o.id = #{id} AND o.order_status = 1
+        <if test="scope != null">AND FIND_IN_SET(o.purchase_store_addr_id, #{scope})</if> FOR UPDATE
+    </select>
+    <update id="changeStore">UPDATE mk_coupon_pack_order SET purchase_store_addr_id = #{storeAddrId} WHERE id = #{id} AND order_status = 1</update>
+    <update id="changeIncomeStore">UPDATE income_pay_detail SET storeId = #{storeId} WHERE orderNo = #{orderNo} AND userId = #{memberId} AND payType = 16</update>
+    <insert id="saveChange">
+        INSERT INTO coupon_purchase_store_change
+            (order_id, order_no, member_id, member_name, phone, before_store_addr_id, after_store_addr_id,
+             before_store_name, after_store_name, operator_id, operator_account, reason)
+        SELECT o.id, o.order_no, o.member_id, u.nickname, u.phone, #{beforeStoreAddrId,jdbcType=BIGINT}, #{afterStoreAddrId},
+            #{beforeStoreName,jdbcType=VARCHAR}, #{afterStoreName}, #{operatorId},
+            (SELECT username FROM sys_user WHERE user_id = #{operatorId}), #{reason}
+        FROM mk_coupon_pack_order o LEFT JOIN user_info u ON u.userId = o.member_id WHERE o.id = #{orderId}
+    </insert>
+</mapper>

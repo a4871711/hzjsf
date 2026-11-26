@@ -7,7 +7,7 @@
            from pt_product_benefit_price r
            inner join vip_benefit_card c on c.vip_card_id = r.vip_card_id and c.status = 1
           where r.product_id = p.id
-          order by r.id asc
+          order by r.benefit_price asc, r.id asc
           limit 1)
     </sql>
 
@@ -20,7 +20,7 @@
         p.settlement_mode, p.settlement_cycle_config, p.lesson_limit_type, p.lesson_count, p.lesson_count_visible, p.duration_minutes, p.validity_days,
         p.refund_type, p.refund_rule, p.purchase_limit, p.sale_stock, p.sold_count,
         p.listing_at,
-        p.booking_gap_minutes, p.booking_capacity, p.lesson_limit_period_days, p.daily_lesson_limit,
+        p.booking_gap_minutes, p.booking_capacity, p.lesson_limit_period_days, p.daily_lesson_limit, p.max_lessons_per_day,
         p.latest_booking_hours, p.latest_free_cancel_hours,
         p.no_show_deduct, p.coach_confirm_required, p.sort_no,
         (select is_enabled from pt_installment_rule where product_id = p.id) as installmentEnabled,

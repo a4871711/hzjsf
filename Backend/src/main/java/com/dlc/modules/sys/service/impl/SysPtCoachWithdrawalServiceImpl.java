@@ -5,15 +5,18 @@ import com.alibaba.fastjson.JSONArray;
 import com.dlc.common.exception.RRException;
 import com.dlc.modules.api.dao.CoachWithdrawalDao;
 import com.dlc.modules.api.service.impl.PtCoachWithdrawalAmountPolicy;
+import com.dlc.modules.sys.dao.PtAdminChangeLogDao;
 import com.dlc.modules.sys.entity.PtCoachWithdrawalReviewForm;
 import com.dlc.modules.sys.service.SysPtCoachWithdrawalService;
 import org.apache.commons.lang.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** 提现审核实现。事务由 sys.service.impl 事务切面统一管理。 */
@@ -22,6 +25,9 @@ public class SysPtCoachWithdrawalServiceImpl implements SysPtCoachWithdrawalServ
 
     @Autowired
     private CoachWithdrawalDao coachWithdrawalDao;
+
+    @Autowired
+    private PtAdminChangeLogDao ptAdminChangeLogDao;
 
     @Override
     public List<Map<String, Object>> queryList(Map<String, Object> params) {
@@ -42,10 +48,12 @@ public class SysPtCoachWithdrawalServiceImpl implements SysPtCoachWithdrawalServ
         if (item == null) {
             throw new RRException("提现记录不存在或无权操作");
         }
+        item.put("changeLogs", ptAdminChangeLogDao.list("withdrawal", id));
         return item;
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
     public void review(PtCoachWithdrawalReviewForm form, Long operatorId, String storeIds) {
         if (form == null || form.getId() == null) {
             throw new RRException("缺少参数：id");
@@ -102,6 +110,69 @@ public class SysPtCoachWithdrawalServiceImpl implements SysPtCoachWithdrawalServ
         if (coachWithdrawalDao.approve(entity) != 1) {
             throw new RRException("提现审核通过失败，请刷新后重试");
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void correctApproved(PtCoachWithdrawalReviewForm form, Long operatorId, String storeIds) {
+        if (form == null || form.getId() == null) {
+            throw new RRException("缺少参数：id");
+        }
+        String reason = form.getCorrectionReason() == null ? "" : form.getCorrectionReason().trim();
+        if (reason.isEmpty() || reason.length() > 500) {
+            throw new RRException("更正原因不能为空且不能超过500个字");
+        }
+        Map<String, Object> scoped = queryObject(form.getId(), storeIds);
+        Long coachId = asLong(scoped.get("coachId"), "教练ID");
+        if (coachWithdrawalDao.lockCoach(coachId) == null) {
+            throw new RRException("教练不存在");
+        }
+        Map<String, Object> approved = coachWithdrawalDao.queryApprovedForUpdate(form.getId());
+        if (approved == null || !coachId.equals(asLong(approved.get("coachId"), "教练ID"))) {
+            throw new RRException("提现记录不是已通过状态，请刷新后重试");
+        }
+        PtCoachWithdrawalAmountPolicy.requirePositive(form.getSettlementAmount(), "结算金额");
+        PtCoachWithdrawalAmountPolicy.requirePositive(form.getActualSettlementAmount(), "实际结算金额");
+        BigDecimal settlementAmount = money(form.getSettlementAmount(), "结算金额");
+        BigDecimal actualAmount = money(form.getActualSettlementAmount(), "实际结算金额");
+        BigDecimal oldActual = money(approved.get("actualSettlementAmount"), "原实际结算金额");
+        BigDecimal oldSettlement = money(approved.get("settlementAmount"), "原结算金额");
+        Map<String, Object> balance = coachWithdrawalDao.queryBalance(coachId);
+        BigDecimal available = money(balance.get("incomeTotal"), "累计收入")
+                .subtract(money(balance.get("settledAmount"), "已结算金额"))
+                .subtract(money(balance.get("frozenAmount"), "冻结金额"));
+        // 净收入后来下降时仍允许调低原记录；调高只能使用当前尚未占用的正余额。
+        BigDecimal maxActual = oldActual.add(available.max(BigDecimal.ZERO));
+        if (actualAmount.compareTo(maxActual) > 0
+                || settlementAmount.compareTo(oldSettlement.max(maxActual)) > 0) {
+            throw new RRException("更正金额超过教练可用余额");
+        }
+        String attachments = normalizeAttachmentUrls(form.getAttachmentUrls());
+        String remark = trimRemark(form.getReviewRemark());
+        com.dlc.modules.api.entity.PtCoachWithdrawalEntity entity = new com.dlc.modules.api.entity.PtCoachWithdrawalEntity();
+        entity.setId(form.getId());
+        entity.setSettlementAmount(settlementAmount);
+        entity.setActualSettlementAmount(actualAmount);
+        entity.setAttachmentUrls(attachments);
+        entity.setReviewRemark(remark);
+        if (coachWithdrawalDao.correctApproved(entity) != 1) {
+            throw new RRException("提现更正失败，请刷新后重试");
+        }
+        Map<String, Object> oldValue = withdrawalSnapshot(approved);
+        Map<String, Object> newValue = withdrawalSnapshot(coachWithdrawalDao.queryApprovedForUpdate(form.getId()));
+        newValue.put("correctionReason", reason);
+        if (ptAdminChangeLogDao.insert("withdrawal", form.getId(), "提现审核更正",
+                JSON.toJSONString(oldValue), JSON.toJSONString(newValue), operatorId) != 1) {
+            throw new RRException("提现更正记录保存失败，操作已回滚");
+        }
+    }
+
+    private Map<String, Object> withdrawalSnapshot(Map<String, Object> row) {
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        for (String key : new String[]{"settlementAmount", "actualSettlementAmount", "attachmentUrls", "reviewRemark"}) {
+            result.put(key, row.get(key));
+        }
+        return result;
     }
 
     private com.dlc.modules.api.entity.PtCoachWithdrawalEntity reviewEntity(

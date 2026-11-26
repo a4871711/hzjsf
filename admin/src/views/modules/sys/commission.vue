@@ -1,6 +1,6 @@
 <template>
   <div>
-    <el-alert type="info" :closable="false" show-icon title="销售提成继续使用本页规则。新按节订单的课时费使用教练等级比例；新包月/包多月订单使用商品购买时的周期规则快照。历史课时规则仅用于兼容旧账。" style="margin-bottom:16px" />
+    <el-alert type="info" :closable="false" show-icon title="销售提成继续使用本页规则。按商品类型配置后，现有及以后新增的同类型商品自动适用，无需逐个添加课程。按订单购买时的商品类型、教练和门店匹配；课时提成叠加教练等级比例，包月课时提成只适用包月服务。存在未结束的历史按节包月订单时，可维护对应课时提成。历史周期快照保留原计算方式。" style="margin-bottom:16px" />
     <r-search ref="search" :searchData="searchData" :searchForm="searchForm" :searchHandle="searchHandle" />
     <r-table
       :isSelection="false"
@@ -26,8 +26,9 @@ export default {
       tableLoading: false,
       coachMap: {},
       storeMap: {},
-      productMap: {},
-      allProductOptions: [],
+      productTypeMap: {},
+      allProductTypeOptions: [],
+      hasLegacyMonthlyLessonOrders: false,
       searchData: {
         coachName: '',
         ruleType: '',
@@ -69,10 +70,10 @@ export default {
         { label: '教练', prop: 'coachNameCsv', width: 160, formatter: e => this.coachText(e) },
         { label: '适用门店', prop: 'storeNameCsv', width: 180, formatter: e => this.storeText(e) },
         {
-          label: '适用课程',
-          prop: 'courseName',
+          label: '商品类型',
+          prop: 'productTypeName',
           width: 180,
-          formatter: e => e.courseName
+          formatter: e => e.productTypeName
         },
         { label: '提成类型', type: 'tag', width: 150, prop: 'ruleType', theme: (row) => row.ruleType === 2 ? 'warning' : '', formatter: e => this.ruleTypeText(e) },
         { label: '提成规则', prop: 'commissionRate', width: 250, formatter: e => this.commissionText(e) },
@@ -103,7 +104,7 @@ export default {
         { type: 'input', label: '规则名称', width: 320, prop: 'ruleName' },
         { type: 'select', label: '教练', width: 320, prop: 'coachIds', multiple: true, options: [], placeholder: '请选择一个或多个教练' },
         { type: 'select', label: '适用门店', width: 320, prop: 'storeIds', multiple: true, options: [], placeholder: '留空=全部门店' },
-        { type: 'select', label: '适用课程', width: 320, prop: 'productIds', multiple: true, options: [], placeholder: '留空=全部可适用课程' },
+        { type: 'select', label: '商品类型', width: 320, prop: 'productTypeIds', multiple: true, options: [], placeholder: '留空=全部可适用商品类型' },
         { type: 'radio',
           label: '提成类型',
           prop: 'ruleType',
@@ -155,7 +156,7 @@ export default {
         ruleName: '',
         coachIds: [],
         storeIds: [],
-        productIds: [],
+        productTypeIds: [],
         ruleType: 1,
         lessonFee: '',
         commissionRate: '',
@@ -186,33 +187,33 @@ export default {
       if (row.storeNameCsv) return row.storeNameCsv
       return row.storeId ? (row.storeName || this.storeMap[row.storeId] || ('#' + row.storeId)) : '全部门店'
     },
-    courseNames (row) {
-      var text = row.productNameCsv || (row.productId
-        ? (row.productName || this.productMap[row.productId] || ('#' + row.productId))
-        : '全部课程')
+    productTypeNames (row) {
+      var text = row.productTypeNameCsv || (row.productTypeId
+        ? (row.productTypeName || this.productTypeMap[row.productTypeId] || ('#' + row.productTypeId))
+        : '全部可适用类型（默认规则）')
       return String(text).split('、').map(function (name) {
         return name.trim()
       }).filter(function (name) {
         return name !== ''
       })
     },
-    expandCourseRows (rows) {
+    expandProductTypeRows (rows) {
       var displayRows = []
       rows.forEach((row, groupIndex) => {
-        var courseNames = this.courseNames(row)
-        courseNames.forEach(function (courseName, courseIndex) {
+        var productTypeNames = this.productTypeNames(row)
+        productTypeNames.forEach(function (productTypeName, typeIndex) {
           displayRows.push(Object.assign({}, row, {
-            courseName: courseName,
-            _displayKey: String(row.id) + '-' + groupIndex + '-' + courseIndex,
-            _groupStart: courseIndex === 0,
-            _groupSize: courseNames.length
+            productTypeName: productTypeName,
+            _displayKey: String(row.id) + '-' + groupIndex + '-' + typeIndex,
+            _groupStart: typeIndex === 0,
+            _groupSize: productTypeNames.length
           }))
         })
       })
       return displayRows
     },
     spanMethod ({ row, columnIndex }) {
-      // 课程列每门课程保持一条真实表格行，其他列按同一规则纵向合并。
+      // 商品类型列每个类型一行，其他列按同一规则纵向合并。
       if (columnIndex === 4) return [1, 1]
       return row._groupStart ? [row._groupSize, 1] : [0, 0]
     },
@@ -223,7 +224,7 @@ export default {
       }
       if (row.commissionRate != null && Number(row.commissionRate) > 0) {
         return row.ruleType === 2
-          ? '订单净实收 × ' + row.commissionRate + '%'
+          ? '本次实收金额 × ' + row.commissionRate + '%（退费另行登记扣减）'
           : '单节实付金额 × ' + row.commissionRate + '%'
       }
       // 兼容历史固定课时费数据；编辑保存后会转换为百分比规则。
@@ -247,7 +248,7 @@ export default {
           status: this.searchData.status
         })
         var page = res.page || {}
-        this.tableData = this.expandCourseRows(page.list || [])
+        this.tableData = this.expandProductTypeRows(page.list || [])
         this.pagination.total = page.totalCount || 0
       } finally {
         this.tableLoading = false
@@ -283,57 +284,64 @@ export default {
       })
       this.coachMap = map
       this.formCols[this.labIndex(this.formCols, '教练')].options = opts
-      var products = res.products || []
-      var productMap = {}
-      var productOpts = products.map(function (item) {
-        productMap[item.id] = item.productName
-        return { value: item.id, label: item.productName, productTypeId: Number(item.productTypeId) }
+      this.hasLegacyMonthlyLessonOrders = res.hasLegacyMonthlyLessonOrders === true
+      var productTypeMap = {}
+      var productTypeOpts = (res.productTypes || []).map(function (item) {
+        productTypeMap[item.id] = item.typeName
+        return { value: Number(item.id), label: item.typeName + (Number(item.status) === 0 ? '（停用）' : '') }
       })
-      this.productMap = productMap
-      this.allProductOptions = productOpts
-      this.refreshProductOptions()
+      this.productTypeMap = productTypeMap
+      this.allProductTypeOptions = productTypeOpts
+      this.refreshProductTypeOptions()
     },
-    refreshProductOptions () {
+    refreshProductTypeOptions () {
       var type = Number(this.formData.ruleType)
-      var options = this.allProductOptions.filter(function (item) {
-        if (type === 1) return item.productTypeId !== 3
-        if (type === 3) return item.productTypeId === 3
+      var hasLegacy = this.hasLegacyMonthlyLessonOrders
+      var options = this.allProductTypeOptions.filter(function (item) {
+        if (type === 1) return item.value !== 3 || hasLegacy
+        if (type === 3) return item.value === 3
         return true
       })
-      this.formCols[this.labIndex(this.formCols, '适用课程')].options = options
+      this.formCols[this.labIndex(this.formCols, '商品类型')].options = type === 3
+        ? options : [{ value: 0, label: '全部可适用类型（默认规则）' }].concat(options)
     },
     onRuleTypeChange () {
-      this.formData.productIds = []
+      this.formData.productTypeIds = Number(this.formData.ruleType) === 3 ? [3] : []
       this.formData.standardLessonCount = ''
       this.formData.belowStandardLessonFee = ''
-      this.refreshProductOptions()
+      this.refreshProductTypeOptions()
     },
     openAdd () {
       this.formData = this.blankForm()
-      this.refreshProductOptions()
+      this.refreshProductTypeOptions()
       this.elFormVisible()
     },
     elFormDetail (row) {
+      var typeIds = this.csvIds(row.productTypeIdCsv, row.productTypeId)
+      if (typeIds.indexOf(0) !== -1 && typeIds.length > 1) {
+        this.$message.error('默认规则与指定类型规则已分组，请刷新列表后分别编辑')
+        return
+      }
       var form = this.blankForm()
       Object.keys(form).forEach(function (key) {
         if (row[key] !== undefined && row[key] !== null) form[key] = row[key]
       })
-      // 合并列表返回CSV；0表示“全部”，在多选框中继续用空数组表达。
+      // 默认范围显式回显0，提交时转换成后端既有的空数组约定。
       form.id = row.id
       form.ids = this.groupIds(row)
       form.coachIds = this.csvIds(row.coachIdCsv, row.coachId).filter(function (id) { return id > 0 })
       form.storeIds = this.csvIds(row.storeIdCsv, row.storeId).filter(function (id) { return id > 0 })
-      form.productIds = this.csvIds(row.productIdCsv, row.productId).filter(function (id) { return id > 0 })
+      form.productTypeIds = typeIds
       form.effectiveTime = row.effectiveTime ? this.parseTime(row.effectiveTime) : ''
       this.formData = form
-      this.refreshProductOptions()
+      this.refreshProductTypeOptions()
       this.elFormVisible('编辑')
     },
     elFormSubmit () {
       this.$refs.elForm.$refs.ruleForm.validate((valid) => {
         if (!valid) return
         var rate = Number(this.formData.commissionRate)
-        if (this.formData.commissionRate === '' || rate <= 0 || rate > 100) {
+        if (this.formData.commissionRate === '' || !Number.isFinite(rate) || rate <= 0 || rate > 100) {
           this.$message.error('提成比例需在 0-100 之间')
           return
         }
@@ -344,18 +352,18 @@ export default {
             this.$message.error('包月课达标课时必须是大于0的整数')
             return
           }
-          if (this.formData.belowStandardLessonFee === '' || belowFee < 0) {
+          if (this.formData.belowStandardLessonFee === '' || !Number.isFinite(belowFee) || belowFee < 0) {
             this.$message.error('未达标单节提成不能小于0')
             return
           }
-          if (!this.formData.productIds.length) {
-            this.$message.error('包月课时提成必须选择具体包月课程')
+          if (this.formData.productTypeIds.length !== 1 || Number(this.formData.productTypeIds[0]) !== 3) {
+            this.$message.error('包月课时提成必须选择包月服务商品类型')
             return
           }
         }
         var message = this.formData.id
           ? '将整体更新这组分成规则，确定保存？'
-          : '将按「教练 × 门店 × 课程」组合生成规则，确定保存？'
+          : '将按「教练 × 门店 × 商品类型」组合生成规则，确定保存？'
         this.$confirm(message, '提示', {
           confirmButtonText: '确定',
           cancelButtonText: '取消',
@@ -367,6 +375,13 @@ export default {
     },
     async submit () {
       var data = Object.assign({}, this.formData)
+      if (data.productTypeIds.indexOf(0) !== -1) {
+        if (data.productTypeIds.length !== 1) {
+          this.$message.error('默认范围不能与指定商品类型同时选择')
+          return
+        }
+        data.productTypeIds = []
+      }
       data.commissionRate = Number(data.commissionRate)
       data.lessonFee = 0
       data.standardLessonCount = data.ruleType === 3 ? Number(data.standardLessonCount) : null

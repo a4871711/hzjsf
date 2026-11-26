@@ -18,6 +18,14 @@
         LIMIT 1
     </select>
 
+    <select id="lockPauseConflict" resultType="long">
+        SELECT id FROM pt_member_private_benefit
+        WHERE id = #{id} AND pause_started_at IS NOT NULL AND pause_ends_at IS NOT NULL
+          AND ((pause_started_at &lt;= NOW() AND pause_ends_at &gt; NOW())
+            OR (pause_started_at &lt; #{endsAt} AND pause_ends_at &gt; #{startsAt}))
+        FOR UPDATE
+    </select>
+
     <!-- 按主键行锁(课时变更入口统一先锁行,串行化并发) -->
     <select id="selectForUpdate" resultType="com.dlc.modules.api.entity.PtMemberPrivateBenefitEntity" parameterType="long">
         SELECT <include refid="Base_Column_List"/>
@@ -66,25 +74,27 @@
                         AND b.expire_at IS NULL THEN -1
                    WHEN (CASE WHEN o.settlement_version=1 THEN o.settlement_mode
                          ELSE IF(COALESCE(o.product_type_id,p.product_type_id)=3,2,1) END)=2 THEN
-                       GREATEST(0, CEIL(TIMESTAMPDIFF(SECOND,
+                       GREATEST(0, DATEDIFF(b.expire_at,
                            CASE WHEN b.status = 5 AND b.pause_started_at IS NOT NULL
                                 THEN b.pause_started_at
-                                WHEN b.effective_at &gt; NOW() THEN b.effective_at ELSE NOW() END,
-                           b.expire_at) / 86400.0))
+                                WHEN b.effective_at &gt;= DATE_ADD(CURDATE(), INTERVAL 1 DAY)
+                                THEN b.effective_at ELSE CURDATE() END) + 1)
                    ELSE NULL
                END AS remainingDays,
                p.service_type AS serviceType,
                p.duration_minutes AS durationMinutes,
                p.daily_lesson_limit AS dailyLessonLimit,
+               p.lesson_limit_period_days AS lessonLimitPeriodDays,
+               p.max_lessons_per_day AS maxLessonsPerDay,
                COALESCE(s.storeName, sa.storeName) AS storeName,
                b.total_lessons AS totalLessons,
                b.used_lessons AS usedLessons,
                b.frozen_lessons AS frozenLessons,
                b.remaining_lessons AS remainingLessons,
                CASE WHEN b.member_id = #{userId} THEN COALESCE(o.paid_at, b.created_at) ELSE NULL END AS purchasedAt,
-               (b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt; NOW())) AS activationPending,
-               b.effective_at AS effectiveAt,
-               b.expire_at AS expireAt,
+               (b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt;= DATE_ADD(CURDATE(), INTERVAL 1 DAY))) AS activationPending,
+               DATE_FORMAT(b.effective_at, '%Y-%m-%d') AS effectiveAt,
+               DATE_FORMAT(b.expire_at, '%Y-%m-%d') AS expireAt,
                b.pause_started_at AS pauseStartedAt,
                b.status AS status,
                b.created_at AS createdAt
@@ -104,9 +114,12 @@
               AND NOT EXISTS (SELECT 1 FROM member_blacklist bl WHERE bl.user_id = su.userId AND bl.status = 1)
         ))
         <if test="status != null and status != ''">
-            AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt; NOW()) THEN 6 ELSE b.status END = #{status}
+            AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt;= DATE_ADD(CURDATE(), INTERVAL 1 DAY)) THEN 6 ELSE b.status END = #{status}
         </if>
-        ORDER BY (b.status = 5 OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt; NOW()))) DESC,
+        <if test="productId != null and productId != ''">
+            AND b.product_id = #{productId}
+        </if>
+        ORDER BY (b.status = 5 OR (b.status = 1 AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE()))) DESC,
                  b.id DESC
         <if test="offset != null and limit != null">
             LIMIT #{offset}, #{limit}
@@ -125,7 +138,10 @@
               AND NOT EXISTS (SELECT 1 FROM member_blacklist bl WHERE bl.user_id = su.userId AND bl.status = 1)
         ))
         <if test="status != null and status != ''">
-            AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt; NOW()) THEN 6 ELSE b.status END = #{status}
+            AND CASE WHEN b.status=1 AND (b.effective_at IS NULL OR b.effective_at &gt;= DATE_ADD(CURDATE(), INTERVAL 1 DAY)) THEN 6 ELSE b.status END = #{status}
+        </if>
+        <if test="productId != null and productId != ''">
+            AND b.product_id = #{productId}
         </if>
     </select>
 
@@ -147,16 +163,16 @@
     <update id="activateOnFirstCompletion">
         UPDATE pt_member_private_benefit
         SET expire_at = CASE WHEN expire_at IS NULL THEN NULL
-                ELSE DATE_SUB(expire_at, INTERVAL TIMESTAMPDIFF(SECOND, #{completedAt}, effective_at) SECOND) END,
-            effective_at = #{completedAt}, updated_at = NOW()
-        WHERE id = #{id} AND status = 1 AND effective_at &gt; #{completedAt}
+                ELSE DATE_SUB(expire_at, INTERVAL DATEDIFF(effective_at, #{completedAt}) DAY) END,
+            effective_at = DATE(#{completedAt}), updated_at = NOW()
+        WHERE id = #{id} AND status = 1 AND DATE(effective_at) &gt; DATE(#{completedAt})
     </update>
 
-    <!-- 分期后续期续费：提前支付从原到期日续，逾期后支付从当前时间重新起算。 -->
+    <!-- 分期后续期续费：提前支付从原到期日续，逾期后支付从当前日期重新起算。 -->
     <update id="extendValidityByOrderId">
         UPDATE pt_member_private_benefit
         SET expire_at = DATE_ADD(
-                CASE WHEN expire_at IS NULL OR expire_at &lt; NOW() THEN NOW() ELSE expire_at END,
+                CASE WHEN expire_at IS NULL OR expire_at &lt; CURDATE() THEN CURDATE() ELSE DATE(expire_at) END,
                 INTERVAL #{durationDays} DAY),
             status = CASE WHEN status = 3 AND (lesson_limit_type=2 OR remaining_lessons &gt; 0) THEN 1 ELSE status END,
             updated_at = NOW()
@@ -205,6 +221,24 @@
         WHERE id = #{id} AND status = 1 AND lesson_limit_type=1 AND remaining_lessons &gt;= #{n}
     </update>
 
+    <update id="giftRestoreLessons">
+        UPDATE pt_member_private_benefit
+        SET total_lessons = total_lessons + #{n},
+            remaining_lessons = remaining_lessons + #{n},
+            status = CASE WHEN status = 2 AND (expire_at IS NULL OR expire_at &gt;= CURDATE()) THEN 1 ELSE status END,
+            updated_at = NOW()
+        WHERE id = #{id} AND status IN (1, 2, 3, 5)
+    </update>
+
+    <update id="closeReclaimedGift">
+        UPDATE pt_member_private_benefit
+        SET status = 4, remaining_lessons = 0, total_lessons = 0, updated_at = NOW()
+        WHERE id = #{id}
+          AND used_lessons = 0 AND frozen_lessons = 0
+          AND remaining_lessons = total_lessons
+          AND status IN (1, 2, 3)
+    </update>
+
     <!-- 核销收口:仅生效中且无剩余无冻结才置已用完(已过期权益保持3) -->
     <update id="markUsedUp">
         UPDATE pt_member_private_benefit
@@ -217,7 +251,7 @@
     <update id="markRefunded">
         UPDATE pt_member_private_benefit
         SET status = 4,
-            pause_started_at = NULL
+            pause_started_at = NULL, pause_ends_at = NULL
         WHERE id = #{id} AND status &lt;&gt; 4
           AND remaining_lessons = 0 AND frozen_lessons = 0
     </update>
@@ -229,7 +263,8 @@
         SET status = 3
         WHERE status = 1
           AND expire_at IS NOT NULL
-          AND expire_at &lt; NOW()
+          AND expire_at &lt; CURDATE()
+          AND (pause_started_at IS NULL OR pause_ends_at IS NULL OR pause_started_at &gt; NOW())
           AND frozen_lessons = 0
     </update>
 
@@ -238,7 +273,8 @@
         FROM pt_member_private_benefit
         WHERE status = 1
           AND expire_at IS NOT NULL
-          AND expire_at &lt; NOW()
+          AND expire_at &lt; CURDATE()
+          AND (pause_started_at IS NULL OR pause_ends_at IS NULL OR pause_started_at &gt; NOW())
           AND frozen_lessons = 0
         ORDER BY id ASC
         LIMIT #{limit}
@@ -250,7 +286,8 @@
         WHERE id = #{id}
           AND status = 1
           AND expire_at IS NOT NULL
-          AND expire_at &lt; NOW()
+          AND expire_at &lt; CURDATE()
+          AND (pause_started_at IS NULL OR pause_ends_at IS NULL OR pause_started_at &gt; NOW())
           AND frozen_lessons = 0
     </update>
 

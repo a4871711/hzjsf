@@ -1,0 +1,15 @@
+JUnit version 4.12
+.........SLF4J: Class path contains multiple SLF4J bindings.
+SLF4J: Found binding in [jar:file:/Users/macmima0000/.m2/repository/org/slf4j/slf4j-log4j12/1.7.25/slf4j-log4j12-1.7.25.jar!/org/slf4j/impl/StaticLoggerBinder.class]
+SLF4J: Found binding in [jar:file:/Users/macmima0000/.m2/repository/ch/qos/logback/logback-classic/1.0.13/logback-classic-1.0.13.jar!/org/slf4j/impl/StaticLoggerBinder.class]
+SLF4J: See http://www.slf4j.org/codes.html#multiple_bindings for an explanation.
+SLF4J: Actual binding is of type [org.slf4j.impl.Log4jLoggerFactory]
+[org.springframework.jdbc.datasource.init.ScriptUtils]-Executing SQL script from class path resource [lesson-commission-regression.sql]
+[org.springframework.jdbc.datasource.init.ScriptUtils]-Executed SQL script from class path resource [lesson-commission-regression.sql] in 41 ms.
+[org.springframework.jdbc.datasource.init.ScriptUtils]-Executing SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql]
+[org.springframework.jdbc.datasource.init.ScriptUtils]-Executed SQL script from class path resource [db/migration/V20261024_01__lesson_commission_breakdown.sql] in 6 ms.
+..............
+Time: 0.589
+
+OK (23 tests)
+

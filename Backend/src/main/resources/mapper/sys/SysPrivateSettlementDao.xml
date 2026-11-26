@@ -44,8 +44,8 @@
           SELECT 1 FROM pt_private_settlement_cycle fc WHERE fc.order_id=o.id)
           AND NOT EXISTS(SELECT 1 FROM pt_private_settlement_cycle oc WHERE oc.order_id=o.id AND oc.status=0))
         THEN 1 ELSE 0 END AS closed,
-      CASE WHEN b.status=5 THEN GREATEST(IFNULL(TIMESTAMPDIFF(DAY,b.pause_started_at,b.expire_at),o.validity_days),0)
-        ELSE GREATEST(IFNULL(TIMESTAMPDIFF(DAY,NOW(),b.expire_at),o.validity_days),0) END AS remainingDays,
+      CASE WHEN b.status=5 THEN GREATEST(IFNULL(DATEDIFF(b.expire_at,b.pause_started_at)+1,o.validity_days),0)
+        ELSE GREATEST(IFNULL(DATEDIFF(b.expire_at,CURDATE())+1,o.validity_days),0) END AS remainingDays,
       IFNULL((SELECT SUM(a.lesson_count) FROM pt_private_appointment a
         WHERE a.order_id=o.id AND a.deleted=0 AND a.appointment_status=3
         <if test="coachId != null">AND a.coach_id=#{coachId}</if>),0) AS usedLessons,
@@ -56,31 +56,55 @@
         INNER JOIN pt_coach_level gl ON gl.level_name=gc.coach_level AND gl.deleted=0 AND gl.status=1
         WHERE gc.id=<choose><when test="coachId != null">#{coachId}</when><otherwise>b.coach_id</otherwise></choose>
           AND gc.deleted=0 ORDER BY gl.id LIMIT 1) AS estimateGradeRate,
+      lessonRule.commission_rate AS estimateLessonRate,lessonRule.lesson_fee AS estimateLessonFee,
       (SELECT COUNT(*) FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id) AS cycleCount,
       (SELECT COUNT(*) FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id AND cy.status=1) AS settledCycles,
-      (SELECT SUM(o.paid_amount*cy.amount_percent/100*cy.commission_rate/100)
-        FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id AND cy.status=0) AS pendingPool
+      <!-- 周期可能在首付款时创建；后续分期到账后按最新累计实收减已关期基数预估，避免沿用旧基数少算。 -->
+      (SELECT GREATEST(o.paid_amount-IFNULL(SUM(CASE WHEN cy.status&lt;&gt;0 THEN cy.period_amount ELSE 0 END),0),0)
+        FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id) AS pendingSalesAmount,
+      CASE WHEN b.coach_id IS NULL OR b.coach_id=0 THEN NULL
+      ELSE (SELECT fr.commission_rate FROM pt_coach_fee_rule fr
+        WHERE fr.coach_id=b.coach_id AND fr.rule_type=3 AND fr.status=1
+          AND o.product_type_id > 0 AND (fr.product_type_id=0 OR fr.product_type_id=o.product_type_id)
+          AND (fr.store_id=0 OR fr.store_id=o.store_id)
+          AND (fr.effective_time IS NULL OR fr.effective_time &lt;= NOW())
+        ORDER BY (CASE WHEN fr.product_type_id=0 THEN 0 ELSE 2 END
+          + CASE WHEN fr.store_id=0 THEN 0 ELSE 1 END) DESC,fr.id ASC LIMIT 1) END AS estimateMonthlyRate
     FROM pt_private_order o
     LEFT JOIN pt_member_private_benefit b ON b.order_id=o.id
     LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
+    LEFT JOIN pt_coach_fee_rule lessonRule ON lessonRule.id=(
+      SELECT fr.id FROM pt_coach_fee_rule fr
+      WHERE fr.coach_id=b.coach_id AND fr.rule_type=1 AND fr.status=1
+        AND o.product_type_id > 0 AND fr.product_type_id IN (0,o.product_type_id) AND fr.store_id IN (0,o.store_id)
+        AND (fr.effective_time IS NULL OR fr.effective_time &lt;= NOW())
+      ORDER BY (CASE WHEN fr.product_type_id=0 THEN 0 ELSE 2 END
+        + CASE WHEN fr.store_id=0 THEN 0 ELSE 1 END) DESC,fr.id ASC LIMIT 1)
     WHERE <include refid="OrderScope"/><include refid="CoachOrderScope"/>
     <if test="mode != null">AND (<include refid="OrderMode"/>)=#{mode}</if>
   </sql>
-  <!-- 未结仅预估：按当前绑定教练等级估算剩余课时/周期，未来授课分配变化后可能变化。 -->
+  <!-- 包月按达标后的课程+等级比例估算：以购买门店匹配当前绑定教练，排除已关周期。
+       未绑定教练或等级缺失时不能凭课程比例给出不完整的金额；最终按实际授课和未达标政策结算。 -->
   <sql id="Orders">
     SELECT q.*,
       CASE WHEN q.closed=1 THEN '结算结束' ELSE '结算中' END AS settlementStatus,
       CASE WHEN q.closed=1 THEN 0
-        WHEN q.settlementVersion=0 OR q.estimateGradeRate IS NULL THEN NULL
+        WHEN q.settlementVersion=0 THEN NULL
         <if test="coachId != null">
           WHEN q.assignedCoachId IS NULL OR q.assignedCoachId != #{coachId} THEN NULL
         </if>
-        WHEN q.mode=1 AND q.purchasedLessons &gt; 0
-          THEN ROUND(q.paidAmount/q.purchasedLessons*(q.remainingLessons+q.frozenLessons)*q.estimateGradeRate/100,2)
-        WHEN q.mode=2 AND q.cycleCount &gt; 0
-          THEN ROUND(IFNULL(q.pendingPool,0)*q.estimateGradeRate/100,2)
-        WHEN q.mode=2 AND (q.cycleConfig IS NULL OR q.cycleConfig IN('','[]'))
-          THEN ROUND(q.paidAmount*0.4*q.estimateGradeRate/100,2)
+        WHEN q.mode=2 AND q.assignedCoachId IS NOT NULL AND q.assignedCoachId&gt;0
+          AND q.estimateMonthlyRate BETWEEN 0 AND 100 AND q.estimateGradeRate BETWEEN 0 AND 100
+          THEN ROUND((CASE WHEN q.cycleCount &gt; 0 THEN q.pendingSalesAmount ELSE q.paidAmount END)
+            *(q.estimateMonthlyRate+q.estimateGradeRate)/100,2)
+        WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
+          AND q.estimateLessonRate &gt; 0 AND q.estimateLessonRate &lt;= 100
+          THEN ROUND(ROUND(q.paidAmount/q.purchasedLessons,8)
+            *(q.estimateLessonRate+q.estimateGradeRate)/100,2)*(q.remainingLessons+q.frozenLessons)
+        WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
+          AND IFNULL(q.estimateLessonRate,0)=0 AND q.estimateLessonFee &gt; 0
+          THEN ROUND(q.estimateLessonFee+ROUND(q.paidAmount/q.purchasedLessons,8)
+            *q.estimateGradeRate/100,2)*(q.remainingLessons+q.frozenLessons)
         ELSE NULL END AS unsettledAmount
     FROM (<include refid="RawOrders"/>) q
   </sql>
@@ -124,8 +148,16 @@
       a.appointment_no AS appointmentNo,DATE_FORMAT(a.created_at,'%Y-%m-%d %H:%i:%s') AS appointmentAt,
       DATE_FORMAT(TIMESTAMP(a.appointment_date,a.start_time),'%Y-%m-%d %H:%i:%s') AS classAt,
       o.lesson_count AS totalLessons,b.remaining_lessons AS remainingLessons,a.lesson_count AS usedLessons,
+      d.course_rate AS courseRate,d.grade_rate AS gradeRate,
+      d.course_amount AS courseAmount,
+      CASE WHEN d.id IS NOT NULL THEN IFNULL(d.grade_amount,d.actual_amount) ELSE NULL END AS gradeAmount,
+      CASE WHEN d.id IS NULL AND t.amount IS NULL THEN 'pending'
+        WHEN d.id IS NULL THEN 'legacy' WHEN d.course_amount IS NULL THEN 'gradeOnly'
+        ELSE 'courseAndGrade' END AS commissionBreakdown,
       COALESCE(d.actual_amount,t.amount) AS actualAmount,
       DATE_FORMAT(COALESCE(d.settled_at,t.settledAt),'%Y-%m-%d %H:%i:%s') AS settledAt,
+      (SELECT DATE_FORMAT(MAX(r.created_at),'%Y-%m-%d %H:%i:%s') FROM pt_private_settlement_repair r
+        WHERE r.target_type=1 AND r.target_id=d.id) AS repairedAt,
       CASE WHEN d.id IS NULL AND t.transactionNumber IS NULL THEN '待结算/缺少配置' ELSE '已结算' END AS settlementStatus
     <include refid="LessonDetailFrom"/>
     ORDER BY a.appointment_date DESC,a.start_time DESC,a.id DESC LIMIT #{offset},#{limit}
@@ -136,7 +168,11 @@
   <sql id="MonthlyRows">
     SELECT <include refid="CommonColumns"/>,d.id,d.coach_id AS coachId,c.coach_name AS coachName,
       ls.storeName AS lessonStoreName,cy.period_amount AS settlementBase,cy.cycle_no AS cycleNo,
-      cy.total_cycles AS cycleCount,d.lesson_count AS usedLessons,d.grade_rate AS gradeRate,
+      cy.total_cycles AS cycleCount,d.lesson_count AS usedLessons,
+      d.course_rate AS courseRate,d.course_amount AS courseAmount,
+      CASE WHEN d.course_amount IS NOT NULL THEN d.grade_rate ELSE NULL END AS gradeRate,
+      d.grade_amount AS gradeAmount,
+      CASE WHEN d.course_amount IS NULL THEN 'legacy' ELSE 'courseAndGrade' END AS commissionBreakdown,
       d.theoretical_amount AS calculatedAmount,d.actual_amount AS actualAmount,
       DATE_FORMAT(d.settled_at,'%Y-%m-%d %H:%i:%s') AS settledAt,
       su.username AS adjustedByName,DATE_FORMAT(d.updated_at,'%Y-%m-%d %H:%i:%s') AS adjustedAt,d.remark,
@@ -155,7 +191,8 @@
       '历史未分门店' AS lessonStoreName,NULL AS settlementBase,NULL AS cycleNo,NULL AS cycleCount,
       (SELECT IFNULL(SUM(a.lesson_count),0) FROM pt_private_appointment a
         WHERE a.order_id=o.id AND a.coach_id=t.coachId AND a.deleted=0 AND a.appointment_status=3) AS usedLessons,
-      NULL AS gradeRate,NULL AS calculatedAmount,t.amount AS actualAmount,
+      NULL AS courseRate,NULL AS courseAmount,NULL AS gradeRate,NULL AS gradeAmount,
+      'legacy' AS commissionBreakdown,NULL AS calculatedAmount,t.amount AS actualAmount,
       DATE_FORMAT(t.settledAt,'%Y-%m-%d %H:%i:%s') AS settledAt,NULL AS adjustedByName,
       NULL AS adjustedAt,'历史到账，未按新规则重算' AS remark,NULL AS cycleStart,NULL AS cycleEnd
     FROM pt_private_order o
@@ -184,22 +221,56 @@
       AND EXISTS(SELECT 1 FROM pt_coach_store_rel cs WHERE cs.coach_id=c.id AND cs.store_id=#{storeId})
     </if>
   </sql>
+  <!-- 历史未指定门店的记录仅在管理员全部门店视图展示，不按教练当前门店猜归属。 -->
+  <sql id="IncomeScope">
+    1=1
+    <if test="scopeStoreIds != null">
+      AND ia.store_id IN <foreach collection="scopeStoreIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>
+    </if>
+    <if test="storeId != null">AND ia.store_id=#{storeId}</if>
+  </sql>
+  <select id="scopedStore" resultType="java.util.LinkedHashMap">
+    SELECT sa.storeAddrId FROM store_address sa WHERE sa.storeAddrId=#{storeId} AND sa.status=1
+    <if test="scopeStoreIds != null">
+      AND sa.storeAddrId IN <foreach collection="scopeStoreIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>
+    </if>
+  </select>
   <sql id="IncomeFrom">
     FROM pt_coach_income_adjustment ia
     INNER JOIN pt_coach c ON c.id=ia.coach_id
     LEFT JOIN sys_user su ON su.user_id=ia.operator_id
-    WHERE <include refid="CoachScope"/> AND ia.created_at &gt;= #{beginDate}
+    LEFT JOIN store_address isa ON isa.storeAddrId=ia.store_id
+    WHERE <include refid="IncomeScope"/> AND ia.created_at &gt;= #{beginDate}
       AND ia.created_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
       <if test="coachId != null">AND ia.coach_id=#{coachId}</if>
   </sql>
   <select id="incomeAdjustments" resultType="java.util.LinkedHashMap">
-    SELECT ia.id,c.coach_name AS coachName,ia.sale_refund AS saleRefund,ia.subsidy,
+    SELECT ia.id,ia.coach_id AS coachId,ia.store_id AS storeId,isa.storeName AS storeName,ia.version,c.coach_name AS coachName,ia.sale_refund AS saleRefund,ia.subsidy,
       ia.violation,ia.leave_deduction AS leaveDeduction,ia.other_amount AS otherAmount,
       ia.net_amount AS netAmount,su.username AS operatorName,ia.remark,
       DATE_FORMAT(ia.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt
     <include refid="IncomeFrom"/> ORDER BY ia.id DESC LIMIT #{offset},#{limit}
   </select>
   <select id="countIncomeAdjustments" resultType="int">SELECT COUNT(*) <include refid="IncomeFrom"/></select>
+  <sql id="SalesDetailFrom">
+    FROM coach_trade_detail t JOIN pt_private_order o ON o.order_no=t.orderNo
+    LEFT JOIN pt_coach c ON c.id=t.coachId
+    LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
+    WHERE <include refid="OrderScope"/> AND t.tradeType=1
+      AND t.transactionNumber REGEXP '^PT_SALE_[0-9]' AND t.status IN (0,1)
+      <if test="coachId != null">AND t.coachId=#{coachId}</if>
+  </sql>
+  <select id="salesDetails" resultType="java.util.LinkedHashMap">
+    SELECT <include refid="CommonColumns"/>,t.id,t.coachId,c.coach_name AS coachName,
+      t.origMoney AS receivedAmount,t.percent AS salesRate,
+      CASE WHEN t.status=1 THEN t.money ELSE NULL END AS actualAmount,
+      CASE WHEN t.status=1 THEN '已结算' ELSE '待配置/待补结' END AS settlementStatus,
+      t.reason,DATE_FORMAT(t.createTime,'%Y-%m-%d %H:%i:%s') AS receivedAt,
+      CASE WHEN t.status=1 THEN DATE_FORMAT(COALESCE(t.transactionTime,t.createTime),'%Y-%m-%d %H:%i:%s') ELSE NULL END AS settledAt
+    <include refid="SalesDetailFrom"/>
+    ORDER BY t.id DESC LIMIT #{offset},#{limit}
+  </select>
+  <select id="countSalesDetails" resultType="int">SELECT COUNT(*) <include refid="SalesDetailFrom"/></select>
   <select id="coachOptions" resultType="java.util.LinkedHashMap">
     SELECT c.id,c.coach_name AS coachName,u.phone AS boundMobile
     FROM pt_coach c LEFT JOIN user_info u ON u.userId=c.user_id AND u.isDel=0
@@ -240,14 +311,97 @@
     WHERE a.settlement_detail_id=#{id} ORDER BY a.id DESC
   </select>
   <select id="findIncomeRequest" resultType="java.util.LinkedHashMap">
-    SELECT id,coach_id AS coachId,sale_refund AS saleRefund,subsidy,violation,leave_deduction AS leaveDeduction,
+    SELECT id,coach_id AS coachId,store_id AS storeId,sale_refund AS saleRefund,subsidy,violation,leave_deduction AS leaveDeduction,
       other_amount AS otherAmount,operator_id AS operatorId,remark
     FROM pt_coach_income_adjustment WHERE request_no=#{requestNo} FOR UPDATE
   </select>
   <insert id="saveIncomeAdjustment" useGeneratedKeys="true" keyProperty="id">
-    INSERT INTO pt_coach_income_adjustment(coach_id,request_no,sale_refund,subsidy,violation,leave_deduction,
+    INSERT INTO pt_coach_income_adjustment(coach_id,store_id,request_no,sale_refund,subsidy,violation,leave_deduction,
       other_amount,net_amount,operator_id,remark)
-    VALUES(#{coachId},#{requestNo},#{saleRefund},#{subsidy},#{violation},#{leaveDeduction},
+    VALUES(#{coachId},#{storeId},#{requestNo},#{saleRefund},#{subsidy},#{violation},#{leaveDeduction},
       #{otherAmount},#{netAmount},#{operatorId},#{remark})
   </insert>
+  <select id="scopedIncome" resultType="java.util.LinkedHashMap">
+    SELECT ia.coach_id AS coachId FROM pt_coach_income_adjustment ia
+    JOIN pt_coach c ON c.id=ia.coach_id WHERE ia.id=#{id} AND <include refid="IncomeScope"/>
+  </select>
+  <select id="lockIncome" resultType="java.util.LinkedHashMap">
+    SELECT id,coach_id AS coachId,store_id AS storeId,version,sale_refund AS saleRefund,subsidy,violation,
+      leave_deduction AS leaveDeduction,other_amount AS otherAmount,net_amount AS netAmount,
+      operator_id AS operatorId,remark
+    FROM pt_coach_income_adjustment WHERE id=#{id} FOR UPDATE
+  </select>
+  <select id="findIncomeEdit" resultType="java.util.LinkedHashMap">
+    SELECT income_id AS incomeId,after_snapshot AS afterSnapshot
+    FROM pt_coach_income_edit WHERE request_no=#{requestNo} FOR UPDATE
+  </select>
+  <update id="updateIncome">
+    UPDATE pt_coach_income_adjustment SET coach_id=#{coachId},store_id=#{storeId},sale_refund=#{saleRefund},subsidy=#{subsidy},
+      violation=#{violation},leave_deduction=#{leaveDeduction},other_amount=#{otherAmount},
+      net_amount=#{netAmount},remark=#{remark},version=version+1
+    WHERE id=#{id} AND version=#{expectedVersion}
+  </update>
+  <insert id="saveIncomeEdit" useGeneratedKeys="true" keyProperty="auditId">
+    INSERT INTO pt_coach_income_edit(income_id,request_no,before_snapshot,after_snapshot,operator_id)
+    VALUES(#{id},#{requestNo},#{beforeSnapshot},#{afterSnapshot},#{operatorId})
+  </insert>
+
+  <!-- 流水别名 t；原流水、退款调整和补差使用同一门店来源，不能连接教练多门店关系放大金额。 -->
+  <sql id="IncomeStoreJoins">
+    LEFT JOIN pt_private_order io ON io.order_no=t.orderNo
+    LEFT JOIN pt_private_settlement_detail sd ON sd.trade_no=t.transactionNumber
+    LEFT JOIN pt_private_appointment la ON la.id=CASE
+      WHEN t.transactionNumber REGEXP '^PT_LESSON_[0-9]+$' THEN SUBSTRING_INDEX(t.transactionNumber,'_',-1) END
+    LEFT JOIN pt_private_settlement_detail rd ON rd.id=CASE
+      WHEN t.transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_REPAIR_[0-9]+$' THEN SUBSTRING_INDEX(t.transactionNumber,'_',-1) END
+    LEFT JOIN pt_private_settlement_adjustment ma ON ma.id=CASE
+      WHEN t.transactionNumber REGEXP '^PT_MONTHLY_ADJUST_[0-9]+$' THEN SUBSTRING_INDEX(t.transactionNumber,'_',-1) END
+    LEFT JOIN pt_private_settlement_detail md ON md.id=ma.settlement_detail_id
+    LEFT JOIN pt_coach_income_edit ie ON ie.id=CASE
+      WHEN t.transactionNumber REGEXP '^PT_(SALE_REFUND|OTHER_(SUBSIDY|VIOLATION|LEAVE|ADJUST))_EDIT_[0-9]+(_OLD|_NEW)?$'
+      THEN SUBSTRING_INDEX(SUBSTRING_INDEX(t.transactionNumber,'_EDIT_',-1),'_',1) END
+    LEFT JOIN pt_coach_income_adjustment ia ON ia.id=CASE
+      WHEN ie.id IS NOT NULL THEN ie.income_id
+      WHEN t.transactionNumber REGEXP '^PT_(SALE_REFUND|OTHER_(SUBSIDY|VIOLATION|LEAVE|ADJUST))_[0-9]+$'
+      THEN SUBSTRING_INDEX(t.transactionNumber,'_',-1) END
+    LEFT JOIN store_address incomeStore ON incomeStore.storeAddrId=(<include refid="com.dlc.modules.sys.dao.SysPrivateSettlementDao.IncomeStoreId"/>)
+  </sql>
+  <sql id="IncomeStoreId">
+    CASE WHEN t.transactionNumber REGEXP '^PT_(OTHER_|SALE_REFUND_)' THEN ia.store_id
+      WHEN t.transactionNumber REGEXP '^PT_SALE_' THEN io.store_id
+      ELSE COALESCE(sd.store_id,la.store_id,rd.store_id,md.store_id) END
+  </sql>
+  <select id="storeIncomeSummary" resultType="java.util.LinkedHashMap">
+    SELECT x.coachId,c.coach_name AS coachName,x.storeId,sa.storeName AS storeName,
+      ROUND(SUM(x.lessonAmount),2) AS lessonAmount,ROUND(SUM(x.saleAmount),2) AS saleAmount,
+      ROUND(SUM(x.otherAmount),2) AS otherAmount,
+      ROUND(SUM(x.lessonAmount+x.saleAmount+x.otherAmount),2) AS totalAmount
+    FROM (
+      SELECT t.coachId,(<include refid="com.dlc.modules.sys.dao.SysPrivateSettlementDao.IncomeStoreId"/>) AS storeId,
+        CASE WHEN t.transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_' THEN IF(t.tradeType=2,-t.money,t.money) ELSE 0 END AS lessonAmount,
+        CASE WHEN t.transactionNumber REGEXP '^PT_SALE_' THEN IF(t.tradeType=2,-t.money,t.money) ELSE 0 END AS saleAmount,
+        0 AS otherAmount
+      FROM coach_trade_detail t <include refid="IncomeStoreJoins"/>
+      WHERE t.status=1 AND t.transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE)_' AND ia.id IS NULL
+        AND io.deleted=0 AND io.order_source=0 AND io.paid_amount &gt; 0
+        AND io.created_at &gt;= #{beginDate} AND io.created_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+        <if test="productName != null">AND io.product_name LIKE CONCAT('%',#{productName},'%')</if>
+        <if test="orderNo != null">AND io.order_no LIKE CONCAT('%',#{orderNo},'%')</if>
+      UNION ALL
+      SELECT ia.coach_id,ia.store_id,0,-ia.sale_refund,
+        ia.subsidy+ia.other_amount-ia.violation-ia.leave_deduction
+      FROM pt_coach_income_adjustment ia
+      WHERE ia.created_at &gt;= #{beginDate} AND ia.created_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+    ) x
+    LEFT JOIN pt_coach c ON c.id=x.coachId
+    LEFT JOIN store_address sa ON sa.storeAddrId=x.storeId
+    WHERE 1=1
+      <if test="coachId != null">AND x.coachId=#{coachId}</if>
+      <if test="storeId != null">AND x.storeId=#{storeId}</if>
+      <if test="scopeStoreIds != null">
+        AND x.storeId IN <foreach collection="scopeStoreIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>
+      </if>
+    GROUP BY x.coachId,c.coach_name,x.storeId,sa.storeName
+    ORDER BY x.coachId,x.storeId
+  </select>
 </mapper>

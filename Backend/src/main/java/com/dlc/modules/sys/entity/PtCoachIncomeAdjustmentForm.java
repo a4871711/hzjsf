@@ -4,6 +4,15 @@ import java.math.BigDecimal;
 
 /** 教练其它收入登记。退费、违规、请假填正数扣款，其它金额可正可负。 */
 public class PtCoachIncomeAdjustmentForm {
+    private Long id;
+    private Integer expectedVersion;
+    public Long getId() { return id; }
+    public void setId(Long value) { id = value; }
+    public Integer getExpectedVersion() { return expectedVersion; }
+    public void setExpectedVersion(Integer value) { expectedVersion = value; }
+    private Long storeId;
+    public Long getStoreId() { return storeId; }
+    public void setStoreId(Long value) { storeId = value; }
     private Long coachId;
     private BigDecimal saleRefund;
     private BigDecimal subsidy;

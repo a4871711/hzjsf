@@ -30,16 +30,22 @@ public interface SysMemberBenefitDao {
      */
     Map<String, Object> queryStat(Map<String, Object> params);
 
-    /** 服务人候选:只返回启用且属于当前管理员门店范围的私教。 */
+    /** 服务人候选可跨门店，合同操作权限在分配时校验。 */
     List<Map<String, Object>> queryCoachOptions(@Param("keyword") String keyword,
                                                 @Param("storeIds") String storeIds);
 
     /** 详情(权益+来源订单号+课时四态);storeAddrIds 过滤在 SQL 内收口,越权/不存在返回 null → 404 */
     Map<String, Object> queryDetail(@Param("id") Long id, @Param("storeIds") String storeIds);
 
-    /** 可调整到期日的权益数:必须存在、在门店权限内、非退款且有明确到期日。 */
+    /** 默认服务人和额外服务人合并展示，按默认服务人优先排序。 */
+    List<Map<String, Object>> queryServiceCoaches(@Param("benefitId") Long benefitId);
+
+    /** 可调整到期日的权益数；首课前周期权益允许先调整订单快照。 */
     int countAdjustableBenefits(@Param("benefitIds") List<Long> benefitIds,
                                 @Param("storeAddrIds") String storeAddrIds);
+
+    int countDatedBenefits(@Param("benefitIds") List<Long> benefitIds,
+                           @Param("storeAddrIds") String storeAddrIds);
 
     /** 批量按每条记录原 expire_at 增减天数。 */
     int updateExpireDateBatch(@Param("benefitIds") List<Long> benefitIds,
@@ -77,7 +83,7 @@ public interface SysMemberBenefitDao {
                          @Param("targetStoreAddrId") Long targetStoreAddrId,
                          @Param("storeAddrIds") String storeAddrIds);
 
-    /** 校验目标服务人是否有效且覆盖所选权益当前所属门店。 */
+    /** 校验目标服务人有效且管理员有权操作所选合同，服务人不受合同门店限制。 */
     int countCoachChangeableBenefits(@Param("benefitIds") List<Long> benefitIds,
                                      @Param("coachId") Long coachId,
                                      @Param("storeAddrIds") String storeAddrIds);
@@ -87,6 +93,43 @@ public interface SysMemberBenefitDao {
                          @Param("targetCoachId") Long targetCoachId,
                          @Param("storeAddrIds") String storeAddrIds);
 
+    List<Long> lockServiceCoachBenefits(@Param("benefitIds") List<Long> benefitIds,
+                                        @Param("storeAddrIds") String storeAddrIds);
+
+    int countAssignedServiceCoaches(@Param("benefitIds") List<Long> benefitIds,
+                                    @Param("coachId") Long coachId);
+
+    int insertExtraServiceCoaches(@Param("benefitIds") List<Long> benefitIds,
+                                  @Param("coachId") Long coachId,
+                                  @Param("operatorId") Long operatorId);
+
+    int clearDefaultServiceCoach(@Param("benefitIds") List<Long> benefitIds,
+                                 @Param("coachId") Long coachId);
+
+    int deleteExtraServiceCoaches(@Param("benefitIds") List<Long> benefitIds,
+                                  @Param("coachId") Long coachId);
+
+    /** 目标门店不覆盖现有任一服务人时拒绝迁店，避免服务人员越权看课。 */
+    int countServiceCoachesOutsideStore(@Param("benefitIds") List<Long> benefitIds,
+                                        @Param("storeId") Long storeId);
+
+    /** 锁住非退款购买订单及对应合同，销售归属变更与分期到账结算互斥。 */
+    List<Long> lockSalesChangeableBenefitIds(@Param("benefitIds") List<Long> benefitIds,
+                                             @Param("storeAddrIds") String storeAddrIds);
+
+    int countSalesCoachAssignableBenefits(@Param("benefitIds") List<Long> benefitIds,
+                                          @Param("coachId") Long coachId);
+
+    int updateDefaultServiceCoachForSalesBatch(@Param("benefitIds") List<Long> benefitIds,
+                                               @Param("targetCoachId") Long targetCoachId);
+
+    int updateSalesCoachBatch(@Param("benefitIds") List<Long> benefitIds,
+                              @Param("targetCoachId") Long targetCoachId,
+                              @Param("operatorId") Long operatorId);
+
+    int countSalesCoachSyncedBenefits(@Param("benefitIds") List<Long> benefitIds,
+                                      @Param("targetCoachId") Long targetCoachId);
+
     /**
      * 锁定本次可以开始请假的权益。
      * 必须生效中、未过期、有剩余课时且没有已预约未完成课时，避免请假后留下仍可核销的预约。
@@ -94,9 +137,14 @@ public interface SysMemberBenefitDao {
     List<Long> lockPausableBenefitIds(@Param("benefitIds") List<Long> benefitIds,
                                       @Param("storeAddrIds") String storeAddrIds);
 
-    /** 将已锁定权益切换为请假中，并记录本轮请假起点。 */
+    /** 按预约真实状态检查待确认和已预约课程，避免仅靠冻结课时判断。 */
+    int countUnfinishedAppointments(@Param("benefitIds") List<Long> benefitIds);
+
+    /** 为已锁定权益保存起止时间；开始时间已到则同时切为请假中。 */
     int startPauseBatch(@Param("benefitIds") List<Long> benefitIds,
-                        @Param("storeAddrIds") String storeAddrIds);
+                        @Param("storeAddrIds") String storeAddrIds,
+                        @Param("pauseStartsAt") String pauseStartsAt,
+                        @Param("pauseEndsAt") String pauseEndsAt);
 
     /** 锁定本次可以结束请假的权益，防止重复结束导致到期时间被多次顺延。 */
     List<Long> lockPausedBenefitIds(@Param("benefitIds") List<Long> benefitIds,
@@ -104,5 +152,12 @@ public interface SysMemberBenefitDao {
 
     /** 结束请假，按实际暂停时长顺延到期时间并恢复为生效中。 */
     int endPauseBatch(@Param("benefitIds") List<Long> benefitIds,
-                      @Param("storeAddrIds") String storeAddrIds);
+                      @Param("storeAddrIds") String storeAddrIds, @Param("endedAt") String endedAt);
+
+    /** 以数据库时间作为校验与顺延的统一基准。 */
+    String currentDateTime();
+    List<Long> queryDuePauseIds();
+    Map<String, Object> lockDuePause(@Param("id") Long id);
+    int activateScheduledPause(@Param("id") Long id);
+    int clearScheduledPause(@Param("id") Long id);
 }

@@ -18,6 +18,9 @@ import org.springframework.stereotype.Service;
 
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.ZoneId;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -25,6 +28,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
+import java.util.UUID;
 
 @Service("doorAccessService")
 public class DoorAccessServiceImpl implements DoorAccessService {
@@ -32,6 +36,7 @@ public class DoorAccessServiceImpl implements DoorAccessService {
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm");
     private static final DateTimeFormatter DATE_TIME_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private Clock clock = Clock.system(ZoneId.of("Asia/Shanghai"));
 
     @Autowired
     private DeviceMapper deviceMapper;
@@ -50,31 +55,36 @@ public class DoorAccessServiceImpl implements DoorAccessService {
         if (device != null) {
             return membershipDecision(user, params, device);
         }
-        if (cardPauseRecordMapper.countActivePauseByUser(user.getUserId()) > 0) {
-            return denied("CARD_PAUSED", "会员卡停卡中，暂不可使用");
-        }
-
         Map<String, Object> config = aboutUsService.queryOpenDoor();
         if (!appointmentQrEnabled(config)) {
+            if (cardPauseRecordMapper.countActivePauseByUser(user.getUserId()) > 0) {
+                return denied("CARD_PAUSED", "会员卡停卡中，暂不可使用");
+            }
             return denied("MEMBERSHIP_REQUIRED", "未购买会员或会员卡已过期");
         }
 
-        PtPrivateAppointmentEntity current = ptPrivateAppointmentDao.queryCurrentDoorAppointment(user.getUserId());
-        if (current != null) {
-            return appointmentDecision(user, params, current, qrcodeValidSeconds(config));
+        LocalDateTime now = LocalDateTime.now(clock);
+        String nowText = format(now);
+        PtPrivateAppointmentEntity current = ptPrivateAppointmentDao.queryCurrentDoorAppointment(user.getUserId(), nowText);
+        // 私教入场以已确认预约为依据；普通会籍卡停卡不取消已经预约成功的私教课程。
+        if (current != null && DoorAccessTimePolicy.isAvailable(now, classStart(current))) {
+            return appointmentDecision(user, params, current, now);
         }
-        PtPrivateAppointmentEntity next = ptPrivateAppointmentDao.queryNextDoorAppointment(user.getUserId());
+        PtPrivateAppointmentEntity next = ptPrivateAppointmentDao.queryNextDoorAppointment(user.getUserId(), nowText);
         if (next != null) {
             Map<String, Object> result = denied("APPOINTMENT_TOO_EARLY", "尚未到预约开门时间");
             result.put("nextAccessTime", format(DoorAccessTimePolicy.accessStart(classStart(next))));
             result.put("appointment", appointmentData(next));
             return result;
         }
-        PtPrivateAppointmentEntity expired = ptPrivateAppointmentDao.queryExpiredTodayDoorAppointment(user.getUserId());
+        PtPrivateAppointmentEntity expired = ptPrivateAppointmentDao.queryExpiredTodayDoorAppointment(user.getUserId(), nowText);
         if (expired != null) {
             Map<String, Object> result = denied("APPOINTMENT_WINDOW_EXPIRED", "本次预约开门时间已结束");
             result.put("appointment", appointmentData(expired));
             return result;
+        }
+        if (cardPauseRecordMapper.countActivePauseByUser(user.getUserId()) > 0) {
+            return denied("CARD_PAUSED", "会员卡停卡中，暂不可使用");
         }
         return denied("APPOINTMENT_REQUIRED", "请先预约课程");
     }
@@ -84,12 +94,6 @@ public class DoorAccessServiceImpl implements DoorAccessService {
         Map<String, Object> config = aboutUsService.queryOpenDoor();
         if (!appointmentQrEnabled(config)) {
             return "预约开门规则已关闭";
-        }
-        if (cardPauseRecordMapper.countActivePauseByUser(userId) > 0) {
-            return "会员卡停卡中";
-        }
-        if (deviceMapper.selectUserValidityForEntry(userId) != null) {
-            return "已有有效会员卡，请刷新开门码";
         }
         PtPrivateAppointmentEntity appointment = ptPrivateAppointmentDao.queryDoorAppointmentById(appointmentId, userId);
         if (appointment == null) {
@@ -102,7 +106,7 @@ public class DoorAccessServiceImpl implements DoorAccessService {
         if (appointment.getStoreId() == null || !appointment.getStoreId().equals(storeAddrId)) {
             return "预约门店与扫码门店不一致";
         }
-        if (!DoorAccessTimePolicy.isAvailable(LocalDateTime.now(), classStart(appointment))) {
+        if (!DoorAccessTimePolicy.isAvailable(LocalDateTime.now(clock), classStart(appointment))) {
             return "不在预约开门时间内";
         }
         String cached = redisUtils.get(appointmentRandKey(appointmentId, userId));
@@ -139,12 +143,15 @@ public class DoorAccessServiceImpl implements DoorAccessService {
     }
 
     private Map<String, Object> appointmentDecision(UserInfoVo user, Map<String, Object> params,
-                                                     PtPrivateAppointmentEntity appointment, int ttlSeconds) {
-        int rand = new Random().nextInt(1000000);
-        String qrCode = "hzjsf_" + user.getUserId() + "-" + System.currentTimeMillis()
+                                                     PtPrivateAppointmentEntity appointment, LocalDateTime now) {
+        // 阿里规约：按业务时区计算剩余时间，二维码最晚在本次两小时入场窗口结束时失效。
+        long remainingMillis = Duration.between(now, DoorAccessTimePolicy.accessEnd(classStart(appointment))).toMillis();
+        long ttlSeconds = Math.max(1, (remainingMillis + 999) / 1000);
+        String rand = redisUtils.getOrSetExpiring(appointmentRandKey(appointment.getId(), user.getUserId()),
+                UUID.randomUUID().toString().replace("-", ""), ttlSeconds);
+        String qrCode = "hzjsf_" + user.getUserId() + "-" + clock.millis()
                 + "-" + String.valueOf(params.get("userLat")) + "-" + String.valueOf(params.get("userLng"))
                 + "-" + rand + "-A" + appointment.getId();
-        redisUtils.set(appointmentRandKey(appointment.getId(), user.getUserId()), rand, ttlSeconds);
         Map<String, Object> data = appointmentData(appointment);
         Map<String, Object> result = granted("APPOINTMENT", data, qrCode);
         result.put("appointment", data);
@@ -181,19 +188,6 @@ public class DoorAccessServiceImpl implements DoorAccessService {
             return false;
         }
         throw new RRException("预约开门配置非法，只允许0或1");
-    }
-
-    private int qrcodeValidSeconds(Map<String, Object> config) {
-        Object value = config == null ? null : config.get("qrcode_valid");
-        try {
-            int seconds = Integer.parseInt(String.valueOf(value));
-            if (seconds > 0) {
-                return seconds;
-            }
-        } catch (Exception ignored) {
-            // 统一在下方抛出明确配置错误。
-        }
-        throw new RRException("二维码有效时间配置非法");
     }
 
     private String calculateValidityDate(Device device) {

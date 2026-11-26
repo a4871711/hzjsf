@@ -12,7 +12,7 @@
       :tableHandles="tableHandles"
       @refresh="page" />
 
-    <el-dialog title="提现审核" :visible.sync="dialogVisible" width="720px" :close-on-click-modal="false">
+    <el-dialog :title="formData && formData.status === 2 ? '已通过提现更正' : '提现审核'" :visible.sync="dialogVisible" width="720px" :close-on-click-modal="false">
       <el-form v-if="formData" label-width="125px" size="small">
         <el-form-item label="教练">
           <span>{{ formData.coachName || '-' }}</span>
@@ -28,12 +28,12 @@
           <span>¥{{ money(formData.requestedAmount) }}</span>
         </el-form-item>
         <el-form-item label="结算金额" required>
-          <el-input v-model="formData.settlementAmount" style="width:220px" :disabled="formData.status !== 0">
+          <el-input v-model="formData.settlementAmount" style="width:220px" :disabled="formData.status === 1">
             <template slot="prepend">¥</template>
           </el-input>
         </el-form-item>
         <el-form-item label="实际结算金额" required>
-          <el-input v-model="formData.actualSettlementAmount" style="width:220px" :disabled="formData.status !== 0">
+          <el-input v-model="formData.actualSettlementAmount" style="width:220px" :disabled="formData.status === 1">
             <template slot="prepend">¥</template>
           </el-input>
           <span class="form-tip">审核通过后按此金额扣减，低于冻结金额时差额自动释放。</span>
@@ -48,18 +48,32 @@
             :on-success="onUploadSuccess"
             :on-remove="onUploadRemove"
             :on-error="onUploadError">
-            <el-button size="mini" type="primary" plain :disabled="formData.status !== 0">上传附件</el-button>
+            <el-button size="mini" type="primary" plain :disabled="formData.status === 1">上传附件</el-button>
             <span slot="tip" class="el-upload__tip">支持图片或凭证文件，审核时一并保存。</span>
           </el-upload>
         </el-form-item>
         <el-form-item label="审核备注">
-          <el-input v-model="formData.reviewRemark" type="textarea" :rows="3" maxlength="500" show-word-limit :disabled="formData.status !== 0" />
+          <el-input v-model="formData.reviewRemark" type="textarea" :rows="3" maxlength="500" show-word-limit :disabled="formData.status === 1" />
         </el-form-item>
+        <el-form-item v-if="formData.status === 2" label="更正原因" required>
+          <el-input v-model="formData.correctionReason" type="textarea" :rows="2" maxlength="500" show-word-limit />
+        </el-form-item>
+        <template v-if="formData.changeLogs && formData.changeLogs.length">
+          <el-divider content-position="left">更正记录</el-divider>
+          <el-table :data="formData.changeLogs" size="mini" border>
+            <el-table-column prop="createdAt" label="时间" width="160" />
+            <el-table-column prop="operatorId" label="操作人ID" width="100" />
+            <el-table-column label="更正原因" min-width="180">
+              <template slot-scope="scope">{{ correctionReason(scope.row) }}</template>
+            </el-table-column>
+          </el-table>
+        </template>
       </el-form>
       <span slot="footer">
         <el-button @click="dialogVisible = false">关闭</el-button>
         <el-button v-if="formData && formData.status === 0" type="danger" :loading="reviewLoading" @click="submitReview(1)">驳回</el-button>
         <el-button v-if="formData && formData.status === 0" type="primary" :loading="reviewLoading" @click="submitReview(2)">审核通过</el-button>
+        <el-button v-if="formData && formData.status === 2" type="primary" :loading="reviewLoading" @click="submitCorrection">保存更正</el-button>
       </span>
     </el-dialog>
   </div>
@@ -92,7 +106,7 @@ export default {
         { label: '状态', prop: 'status', width: 90, type: 'html', html: e => this.statusTag(e.status) },
         { label: '申请时间', prop: 'createdAt', width: 160 },
         { label: '操作', type: 'button', width: 90, fixed: 'right', btnList: [
-          { label: '审核', type: 'primary', size: 'mini', isShow: () => this.checkBtn('sys:ptCoachWithdrawal:review'), handle: row => this.openDetail(row) }
+          { label: '查看/更正', type: 'primary', size: 'mini', isShow: () => this.checkBtn('sys:ptCoachWithdrawal:review'), handle: row => this.openDetail(row) }
         ] }
       ],
       tableHandles: [],
@@ -130,7 +144,7 @@ export default {
     },
     openDetail(row) {
       this.apis.ptCoachWithdrawal_info({ id: row.id }).then(res => {
-        this.formData = Object.assign({}, res.withdrawal || {});
+        this.formData = Object.assign({ correctionReason: '' }, res.withdrawal || {});
         this.uploadFileList = this.parseAttachments(this.formData.attachmentUrls);
         this.dialogVisible = true;
       });
@@ -156,6 +170,33 @@ export default {
         this.dialogVisible = false;
         this.getData();
       }).finally(() => { this.reviewLoading = false; });
+    },
+    submitCorrection() {
+      if (this.reviewLoading || !this.formData) return;
+      if (!this.positive(this.formData.settlementAmount) || !this.positive(this.formData.actualSettlementAmount)) {
+        this.$message.error('结算金额和实际结算金额必须大于0');
+        return;
+      }
+      if (!String(this.formData.correctionReason || '').trim()) {
+        this.$message.error('请填写更正原因');
+        return;
+      }
+      this.reviewLoading = true;
+      this.apis.ptCoachWithdrawal_correctApproved({
+        id: this.formData.id,
+        settlementAmount: this.formData.settlementAmount,
+        actualSettlementAmount: this.formData.actualSettlementAmount,
+        attachmentUrls: JSON.stringify(this.uploadFileList.map(item => item.url || item.path).filter(Boolean)),
+        reviewRemark: this.formData.reviewRemark || '',
+        correctionReason: this.formData.correctionReason.trim()
+      }).then(() => {
+        this.$message.success('更正已保存');
+        this.dialogVisible = false;
+        this.getData();
+      }).finally(() => { this.reviewLoading = false; });
+    },
+    correctionReason(row) {
+      try { return JSON.parse(row.newValue || '{}').correctionReason || '-'; } catch (e) { return '-'; }
     },
     onUploadSuccess(res, file) {
       if (!res || !res.path || !res.path.length) {

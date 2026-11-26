@@ -17,11 +17,14 @@ import java.util.List;
 @Repository
 public interface MkCouponApiDao {
 
+    MkCouponEntity selectByIdForUpdate(@Param("couponId") Long couponId);
+    List<MkCouponEntity> selectPackList();
+
     /** 按 id 取券模板(领券/抵扣算法用);仅取模板字段,查不到返回 null */
     MkCouponEntity selectById(@Param("couponId") Long couponId);
 
     /**
-     * 可领券列表:status=1 上架 + deleted=0。门店匹配(该门店在 store_rel,或券未配任何门店=不限门店)。
+     * 可领券列表:status=1 上架 + deleted=0 + sale_price=0，仅普通免费券。门店匹配(该门店在 store_rel,或券未配任何门店=不限门店)。
      * newUser=false 时排除新人券(is_new_user_coupon=1),避免非新人看到领不了/用不了的新人券。
      * storeId 为空则不做门店过滤(全部上架券)。
      */

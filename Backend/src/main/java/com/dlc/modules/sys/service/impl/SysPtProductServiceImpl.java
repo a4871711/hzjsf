@@ -64,8 +64,6 @@ public class SysPtProductServiceImpl implements SysPtProductService {
     private PtMemberPrivateBenefitDao ptMemberPrivateBenefitDao;
     @Autowired
     private PtCoachMonthlyCommissionRuleDao ptCoachMonthlyCommissionRuleDao;
-    @Autowired
-    private PtCoachFeeRuleDao ptCoachFeeRuleDao;
 
     @Override
     public PtProductEntity queryObject(Long id) {
@@ -135,13 +133,15 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         }
         if (entity.getProductTypeId() != null
                 && !Long.valueOf(3L).equals(entity.getProductTypeId())
-                && (ptCoachMonthlyCommissionRuleDao.countByProduct(entity.getId()) > 0
-                    || ptCoachFeeRuleDao.countByProduct(entity.getId(), 3) > 0)) {
+                && ptCoachMonthlyCommissionRuleDao.countByProduct(entity.getId()) > 0) {
             throw new RRException("该包月课程已配置教练提成，请先在分成规则中解除配置");
         }
         // 兼容旧调用方未提交新字段：编辑时保留原每日预约上限。
         if (entity.getDailyLessonLimit() == null) {
             entity.setDailyLessonLimit(old.getDailyLessonLimit());
+        }
+        if (entity.getMaxLessonsPerDay() == null) {
+            entity.setMaxLessonsPerDay(old.getMaxLessonsPerDay());
         }
         if (entity.getLessonLimitPeriodDays() == null) {
             entity.setLessonLimitPeriodDays(old.getLessonLimitPeriodDays());
@@ -154,6 +154,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
             if (entity.getPurchaseLimit() == null) entity.setPurchaseLimit(old.getPurchaseLimit());
             if (entity.getMonthlyPurchaseLimit() == null) entity.setMonthlyPurchaseLimit(old.getMonthlyPurchaseLimit());
         }
+        if (entity.getProductTypeId() == null) entity.setProductTypeId(old.getProductTypeId());
         boolean legacySettlementFields = entity.getSettlementMode() == null;
         if (legacySettlementFields) entity.setSettlementMode(old.getSettlementMode());
         if (entity.getLessonLimitType() == null) entity.setLessonLimitType(old.getLessonLimitType());
@@ -187,8 +188,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         // 第14步回填：存在交易引用(pt_private_order / pt_member_private_benefit)的商品不可删除——
         // 订单与权益是会员资产/账务凭证,商品行须保留供快照回溯(下架用 offCard,不要删)。
         for (Long id : ids) {
-            if (ptCoachMonthlyCommissionRuleDao.countByProduct(id) > 0
-                    || ptCoachFeeRuleDao.countByProduct(id, null) > 0) {
+            if (ptCoachMonthlyCommissionRuleDao.countByProduct(id) > 0) {
                 PtProductEntity product = ptProductDao.queryObject(id);
                 String productName = product == null ? String.valueOf(id) : product.getProductName();
                 throw new RRException("商品[" + productName + "]已配置教练分成规则，请先解除配置");
@@ -291,6 +291,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         copy.setBookingCapacity(src.getBookingCapacity());
         copy.setLessonLimitPeriodDays(src.getLessonLimitPeriodDays());
         copy.setDailyLessonLimit(src.getDailyLessonLimit());
+        copy.setMaxLessonsPerDay(src.getMaxLessonsPerDay());
         copy.setLatestBookingHours(src.getLatestBookingHours());
         copy.setLatestFreeCancelHours(src.getLatestFreeCancelHours());
         copy.setNoShowDeduct(src.getNoShowDeduct());
@@ -451,6 +452,10 @@ public class SysPtProductServiceImpl implements SysPtProductService {
                 && (e.getDailyLessonLimit() < 1 || e.getDailyLessonLimit() > 99)) {
             throw new RRException("周期预约上限必须为1-99节");
         }
+        if (e.getMaxLessonsPerDay() != null
+                && (e.getMaxLessonsPerDay() < 1 || e.getMaxLessonsPerDay() > 99)) {
+            throw new RRException("每日预约上限必须为1-99节");
+        }
         if (Integer.valueOf(1).equals(e.getRefundType()) && StringUtils.isBlank(e.getRefundRule())) {
             throw new RRException("支持退款时必须填写退款规则");
         }
@@ -574,6 +579,7 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         if (e.getRefundType() == null) { e.setRefundType(2); }
         if (e.getBookingGapMinutes() == null) { e.setBookingGapMinutes(0); }
         if (e.getDailyLessonLimit() == null) { e.setDailyLessonLimit(1); }
+        if (e.getMaxLessonsPerDay() == null) { e.setMaxLessonsPerDay(1); }
         if (e.getLatestBookingHours() == null) { e.setLatestBookingHours(2); }
         if (e.getLatestFreeCancelHours() == null) { e.setLatestFreeCancelHours(2); }
         if (e.getNoShowDeduct() == null) { e.setNoShowDeduct(1); }
@@ -891,7 +897,8 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         return StringUtils.join(ids, ",");
     }
     private void normalizeSettlement(PtProductEntity entity) {
-        if (entity.getSettlementMode() == null) entity.setSettlementMode(Long.valueOf(3L).equals(entity.getProductTypeId()) ? 2 : 1);
+        entity.setSettlementMode(com.dlc.modules.api.service.impl.PrivateSettlementRules.resolveProductMode(
+                entity.getProductTypeId(), entity.getSettlementMode()));
         if (entity.getLessonLimitType() == null) entity.setLessonLimitType(1);
         if ((!Integer.valueOf(1).equals(entity.getSettlementMode()) && !Integer.valueOf(2).equals(entity.getSettlementMode()))
                 || (!Integer.valueOf(1).equals(entity.getLessonLimitType()) && !Integer.valueOf(2).equals(entity.getLessonLimitType()))

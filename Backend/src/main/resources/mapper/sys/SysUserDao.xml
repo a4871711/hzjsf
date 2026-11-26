@@ -350,7 +350,7 @@
     <select id="queryUserCouponList" resultType="java.util.Map" parameterType="java.util.Map">
         select
         ui.userId,ui.nickname,ui.phone,ui.createdDate,
-        (select count(*) from coupon cp where cp.userId=ui.userId and cp.couponStatus=0 ) as couponNum
+        (select count(*) from coupon cp where cp.userId=ui.userId and cp.couponStatus IN (0, 3) ) as couponNum
         from user_info ui
         <where>
         	ui.isDel=0
@@ -395,7 +395,7 @@
         select
         cp.couponId,
         case
-            when cp.couponStatus=0 then '未使用'
+            when cp.couponStatus IN (0, 3) then '未使用'
             when cp.couponStatus=1 then '已使用'
             when cp.couponStatus=2 then '已过期' end as couponStatus,
         date_format(cp.validityTime, '%Y-%m-%d') as validityTime,
@@ -673,7 +673,11 @@
     <!--优惠券列表-->
     <select id="queryCouponList" resultType="com.dlc.modules.sys.entity.UserCouponEntity" parameterType="java.util.Map">
         select 
-        c.*,ui.nickname,ui.phone,su.username as sysUserName
+        c.couponId,c.userId,c.goodsId,c.sysUserId,
+        CASE WHEN c.couponStatus=3 THEN 0 ELSE c.couponStatus END AS couponStatus,
+        c.validityTime,c.couponPrice,c.limitPrice,c.couponType,c.storeAddrIds,
+        c.couponTitle,c.fitCardIds,c.createdDate,c.couponNew,
+        ui.nickname,ui.phone,su.username as sysUserName
         <if test="used != null">
         ,o.finishTime as payTime,sa.storeName
         </if>        
@@ -700,7 +704,7 @@
                 AND c.operateStoreId = #{storeName}
             </if>
             <if test="couponStatus != null and couponStatus != ''">
-                AND c.couponStatus = #{couponStatus}
+                AND (c.couponStatus = #{couponStatus} OR (#{couponStatus}=0 AND c.couponStatus=3))
             </if>
             <if test="couponType != null and couponType != ''">
                 AND c.couponType = #{couponType}
@@ -727,7 +731,7 @@
                 AND (HaveCommonElements(c.storeAddrIds, #{storeAddrIds}) or c.storeAddrIds is null or c.storeAddrIds='')
             </if>
             <if test="couponStatus != null and couponStatus != ''">
-                AND c.couponStatus = #{couponStatus}
+                AND (c.couponStatus = #{couponStatus} OR (#{couponStatus}=0 AND c.couponStatus=3))
             </if>
             <if test="used == null and startTime != null and !''.equals(startTime)">
                 AND d.validityTime <![CDATA[>=]]> #{startTime}
@@ -774,7 +778,7 @@
                 AND c.operateStoreId = #{storeName}
             </if>
             <if test="couponStatus != null and couponStatus != ''">
-                AND c.couponStatus = #{couponStatus}
+                AND (c.couponStatus = #{couponStatus} OR (#{couponStatus}=0 AND c.couponStatus=3))
             </if>
             <if test="couponType != null and couponType != ''">
                 AND c.couponType = #{couponType}
@@ -801,7 +805,7 @@
                 AND (HaveCommonElements(c.storeAddrIds, #{storeAddrIds}) or c.storeAddrIds is null or c.storeAddrIds='')
             </if>
             <if test="couponStatus != null and couponStatus != ''">
-                AND c.couponStatus = #{couponStatus}
+                AND (c.couponStatus = #{couponStatus} OR (#{couponStatus}=0 AND c.couponStatus=3))
             </if>
             <if test="used == null and startTime != null and !''.equals(startTime)">
                 AND d.validityTime <![CDATA[>=]]> #{startTime}

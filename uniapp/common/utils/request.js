@@ -104,6 +104,19 @@ class Request {
 				}
 
 				args.data.token = uni.getStorageSync('token');
+				// H5 开发模式的旧版 uni.request 会把表单对象直接发送成 [object Object]。
+				// token 加入后再编码，保证后端 @RequestParam 能收到完整参数。
+				if (process.env.NODE_ENV === 'development' && process.env.UNI_PLATFORM === 'h5' &&
+					args.data && typeof args.data === 'object') {
+					const contentType = args.header && (args.header['Content-Type'] || args.header['content-type']);
+					if (String(contentType || '').trim().indexOf('application/x-www-form-urlencoded') === 0) {
+						args.data = Object.keys(args.data).filter(key => args.data[key] !== null && args.data[key] !== undefined)
+							.map(key => {
+								const value = args.data[key];
+								return encodeURIComponent(key) + '=' + encodeURIComponent(typeof value === 'object' ? JSON.stringify(value) : String(value));
+							}).join('&');
+					}
+				}
 
 				return args;
 			},

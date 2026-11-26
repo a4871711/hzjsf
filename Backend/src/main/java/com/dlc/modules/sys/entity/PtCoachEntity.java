@@ -20,7 +20,7 @@ public class PtCoachEntity implements Serializable {
     private String mobile;
     /** 绑定的手机端会员账号 user_info.userId，一名教练最多绑定一个账号 */
     private Long userId;
-    /** 教练类型：1私教 2自由教练 */
+    /** 教练类型：1私教 2自由教练 3伴练 */
     private Integer coachType;
     /** 性别：1男 2女 0未知 */
     private Integer gender;
@@ -30,6 +30,10 @@ public class PtCoachEntity implements Serializable {
     private String intro;
     /** 资格证书图片/附件地址 JSON 字符串 */
     private String certificateUrls;
+    /** 教练主页累计上课次数的后台基础值，展示值还会叠加实际完成课时。 */
+    private Integer lessonCountBase;
+    /** 学员案例 JSON，仅保存训前图、训后图和说明，不承载视频。 */
+    private String studentCasesJson;
     /** 教练状态：1正常 2停用 3离职 */
     private Integer status;
     private String disableReason;
@@ -86,6 +90,12 @@ public class PtCoachEntity implements Serializable {
 
     public String getCertificateUrls() { return certificateUrls; }
     public void setCertificateUrls(String certificateUrls) { this.certificateUrls = certificateUrls; }
+
+    public Integer getLessonCountBase() { return lessonCountBase; }
+    public void setLessonCountBase(Integer lessonCountBase) { this.lessonCountBase = lessonCountBase; }
+
+    public String getStudentCasesJson() { return studentCasesJson; }
+    public void setStudentCasesJson(String studentCasesJson) { this.studentCasesJson = studentCasesJson; }
 
     public Integer getStatus() { return status; }
     public void setStatus(Integer status) { this.status = status; }

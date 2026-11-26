@@ -21,6 +21,7 @@ public interface PrivateAppointmentService {
     void signByMember(Long memberId, Long appointmentId, String code);
 
     void confirmByCoach(Long userId, Long appointmentId);
+    void cancelByCoach(Long userId, Long appointmentId, String cancelReason);
     void processAutomaticAppointment(Long appointmentId);
 
     /** 本人某权益可约教练:校验权益属本人且生效中,按权益商品走 8.3 交集(复用第10步 listByProduct) */
@@ -67,7 +68,7 @@ public interface PrivateAppointmentService {
      * 手机端教练工作台：根据登录 userId 反查显式绑定的正常教练，
      * 返回教练首页三项统计和今日私教课程；不接受前端 coachId，防止查看其他教练数据。
      */
-    Map<String, Object> coachWorkbench(Long userId);
+    Map<String, Object> coachWorkbench(Long userId, String date);
 
     /* ==================== 以下供 sys 后台(第15步)委托调用,api 端不暴露 ==================== */
 
@@ -83,10 +84,10 @@ public interface PrivateAppointmentService {
     void cancelByAdmin(Long appointmentId, String cancelReason, Long operatorId);
 
     /**
-     * 教练代约(后台):校验教练只能约自己门店会员(会员 nowStoreId ∈ 教练所属门店),
+     * 教练代约(后台):在管理员已校验的上课门店预约，不受销售人或服务人限制,
      * 自动取该会员该商品先到期的可用权益,复用 book 主流程,created_by=管理员ID。
      */
-    Map<String, Object> coachBook(Long coachId, Long memberId, Long productId,
+    Map<String, Object> coachBook(Long coachId, Long memberId, Long productId, Long storeId,
                                   String date, String startTime, String endTime, Long operatorId);
 
     /**

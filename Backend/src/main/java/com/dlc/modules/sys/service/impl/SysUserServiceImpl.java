@@ -23,11 +23,15 @@ import org.apache.commons.lang.RandomStringUtils;
 import org.apache.commons.lang.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.modelmapper.ModelMapper;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 import java.math.BigDecimal;
 import java.text.SimpleDateFormat;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -67,6 +71,8 @@ public class SysUserServiceImpl implements SysUserService {
     private UserInfoMapper userInfoMapper;
     @Autowired
     private SysStoreAddressDao sysStoreAddressDao;
+    @Autowired
+    private SysDeviceChangeDao sysDeviceChangeDao;
     @Autowired
     private SysStoreDao sysStoreDao;
     @Autowired
@@ -686,12 +692,92 @@ public class SysUserServiceImpl implements SysUserService {
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateMemberChange(NewMember newMember, Long operatorId) {
+        if (newMember == null || newMember.getDeviceId() == null || newMember.getUserId() == null
+                || newMember.getNewStoreAddrId() == null) {
+            throw new RRException("请求参数缺失");
+        }
+        SysDeviceEntity device = sysDeviceDao.lockStoreChangeDevice(newMember.getDeviceId());
+        if (device == null || !Objects.equals(device.getProxyId(), newMember.getUserId())) {
+            throw new RRException("会员卡已变更，请刷新后重试");
+        }
+        SysStoreAddressEntity target = sysStoreAddressDao.queryObject(newMember.getNewStoreAddrId());
+        if (target == null || target.getStoreId() == null) {
+            throw new RRException("目标门店不存在");
+        }
+        SysDeviceChangeEntity change = new ModelMapper().map(device, SysDeviceChangeEntity.class);
+        change.setNewStoreAddressId(newMember.getNewStoreAddrId());
+        change.setSysUserId(operatorId);
+        SysDeviceEntity update = new SysDeviceEntity();
+        update.setDeviceId(device.getDeviceId());
+        update.setStoreId(target.getStoreId());
+        update.setStoreAddressId(newMember.getNewStoreAddrId());
+        if (StringUtils.isNotBlank(device.getStoreAddrIds())) {
+            boolean included = false;
+            for (String id : device.getStoreAddrIds().split(",")) {
+                if (newMember.getNewStoreAddrId().toString().equals(id.trim())) included = true;
+            }
+            if (!included) update.setStoreAddrIds(device.getStoreAddrIds() + "," + newMember.getNewStoreAddrId());
+        }
+        if (sysDeviceDao.updateDeviceSelective(update) != 1) {
+            throw new RRException("会员门店更新失败，请刷新后重试");
+        }
+        sysDeviceDao.syncCardOrderStore(device.getDeviceId(), newMember.getNewStoreAddrId());
+        sysDeviceDao.syncCardIncomeStore(device.getDeviceId(), target.getStoreId());
+        Map<String, Object> userUpdate = new HashMap<>();
+        userUpdate.put("userId", device.getProxyId());
+        userUpdate.put("nowStoreId", newMember.getNewStoreAddrId());
+        sysUserDao.updateUserInfo(userUpdate);
+        if (sysDeviceChangeDao.insertDeviceSelective(change) != 1) {
+            throw new RRException("门店变更记录保存失败");
+        }
+    }
+
+    @Override
     public int updateMemberValiditys(NewMember newMember) {
+        SysDeviceEntity device = sysDeviceDao.lockValidityDevice(newMember.getDeviceId());
+        if (device == null || !Objects.equals(device.getProxyId(), newMember.getUserId())) {
+            throw new RRException("会员卡已变更，请刷新后重试");
+        }
+        if (Integer.valueOf(3).equals(device.getStatus())) {
+            throw new RRException("已转卡，不可更新");
+        }
+        newMember.setStoreId(device.getStoreId());
+        newMember.setValidityDate(device.getValidityDate());
+        if (Integer.valueOf(0).equals(newMember.getNewValidityType())) {
+            Integer days = newMember.getNewValidityDay();
+            if (days == null || days == 0 || device.getValidityDate() == null) {
+                throw new RRException("请填写非零的整数天数，且会员卡须有原有效期");
+            }
+            // 阿里规约：按自然日计算，每位会员使用加锁后读取的真实有效期。
+            newMember.setNewValidityDate(Date.from(device.getValidityDate().toInstant()
+                    .atZone(ZoneId.systemDefault()).plusDays(days).toInstant()));
+        }
+        if (newMember.getNewValidityDate() == null) {
+            throw new RRException("请选择新的有效期");
+        }
+        if (Objects.equals(newMember.getValidityDate(), newMember.getNewValidityDate())) {
+            return 0;
+        }
+        boolean expired = Integer.valueOf(4).equals(device.getStatus());
+        if (expired && sysDeviceDao.selectOtherCard(device.getProxyId(), device.getStoreId()) > 0) {
+            throw new RRException("该用户在其他门店已有卡，不可更新有效期");
+        }
+        if (expired && StringUtils.isNotBlank(device.getDeviceNo())) {
+            Map<String, Object> wrist = new HashMap<>();
+            wrist.put("userId", device.getProxyId());
+            wrist.put("deviceNo", device.getDeviceNo().trim());
+            sysDeviceDao.updateUserInfoWrist(wrist);
+        }
         Map<String, Object> vMap = new HashMap<>();
-        vMap.put("deviceId", newMember.getDeviceId());
+        vMap.put("deviceId", device.getDeviceId());
         vMap.put("validityDate", newMember.getNewValidityDate());
-        int res = sysDeviceDao.updateMemberValidity(vMap);
-        if( res > 0 ){insertUpdateRecord(newMember);}
+        int res = expired ? sysDeviceDao.updateValidityAndSta(vMap) : sysDeviceDao.updateMemberValidity(vMap);
+        if (res != 1) {
+            throw new RRException("有效期更新失败，请刷新后重试");
+        }
+        insertUpdateRecord(newMember);
         return res;
     }
 
@@ -707,19 +793,7 @@ public class SysUserServiceImpl implements SysUserService {
 
     @Override
     public int updateOverMemberValiditys(NewMember newMember, String deviceNo) {
-	    //先更新用户表手环编号wristId
-        if(StringUtils.isNotBlank(deviceNo)){
-            Map<String, Object> objectMap = new HashMap<String, Object>();
-            objectMap.put("userId", newMember.getUserId());
-            objectMap.put("deviceNo", deviceNo.trim());
-            sysDeviceDao.updateUserInfoWrist(objectMap);
-        }
-        Map<String, Object> vMap = new HashMap<>();
-        vMap.put("deviceId", newMember.getDeviceId());
-        vMap.put("validityDate", newMember.getNewValidityDate());
-        int res = sysDeviceDao.updateValidityAndSta(vMap);
-        if( res > 0 ){insertUpdateRecord(newMember);}
-        return res;
+        return updateMemberValiditys(newMember);
     }
 
     @Override
@@ -732,18 +806,17 @@ public class SysUserServiceImpl implements SysUserService {
     }
 
     /**保存更新有效期记录*/
-    private void insertUpdateRecord(NewMember newMember){
-        try {
-            UserUpdateRecord userUpdateRecord = new UserUpdateRecord();
-            userUpdateRecord.setUserId(newMember.getUserId());
-            userUpdateRecord.setStoreId(newMember.getStoreId());
-            userUpdateRecord.setOldValidityDate(newMember.getValidityDate());
-            userUpdateRecord.setNewValidityDate(newMember.getNewValidityDate());
-            userUpdateRecord.setSysUserId(ShiroUtils.getUserId());
-            userUpdateRecordMapper.insertSelective(userUpdateRecord);
-        } catch (Exception e) {
-            e.printStackTrace();
-            throw new RRException("请求失败",e);
+    private void insertUpdateRecord(NewMember newMember) {
+        UserUpdateRecord record = new UserUpdateRecord();
+        record.setUserId(newMember.getUserId());
+        record.setStoreId(newMember.getStoreId());
+        record.setOldValidityDate(newMember.getValidityDate());
+        record.setNewValidityDate(newMember.getNewValidityDate());
+        record.setSysUserId(ShiroUtils.getUserId());
+        record.setCreatedDate(Date.from(Instant.now()));
+        if (userUpdateRecordMapper.insertSelective(record) != 1) {
+            // 更新和审计在同一事务提交，避免只改日期却没有记录。
+            throw new RRException("有效期变更记录保存失败");
         }
     }
 

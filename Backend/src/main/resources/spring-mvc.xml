@@ -202,7 +202,22 @@
 
 
     <task:annotation-driven/>
+    <bean id="friendInviteRewardTask" class="com.dlc.modules.api.schedule.FriendInviteRewardTask"/>
+    <task:scheduler id="friendInviteScheduler" pool-size="1"/>
+    <task:scheduled-tasks scheduler="friendInviteScheduler">
+        <task:scheduled ref="friendInviteRewardTask" method="processDue" cron="15 * * * * ?"/>
+    </task:scheduled-tasks>
+    <bean id="ptBenefitPauseTask" class="com.dlc.modules.api.schedule.PtBenefitPauseTask"/>
+    <!-- 独立调度线程避免请假恢复等待耗时的订单、支付任务。 -->
+    <task:scheduler id="ptBenefitPauseScheduler" pool-size="1"/>
+    <task:scheduled-tasks scheduler="ptBenefitPauseScheduler">
+        <task:scheduled ref="ptBenefitPauseTask" method="processDue" cron="0 * * * * ?"/>
+    </task:scheduled-tasks>
     <bean id="updateOrderStatusTask" class="com.dlc.modules.api.schedule.UpdateOrderStatusTask"></bean>
+    <task:scheduler id="cardCancellationScheduler" pool-size="1"/>
+    <task:scheduled-tasks scheduler="cardCancellationScheduler">
+        <task:scheduled ref="updateOrderStatusTask" method="retryCardCancellations" cron="35 * * * * ?"/>
+    </task:scheduled-tasks>
     <bean id="deleteFaceRecordTask" class="com.dlc.modules.api.schedule.DeleteFaceRecordTask"></bean>
     <bean id="updateClassStatusTask" class="com.dlc.modules.api.schedule.UpdateClassStatusTask"></bean>
     <bean id="papAutoPayTask" class="com.dlc.modules.api.schedule.AutoPayTask"></bean>

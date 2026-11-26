@@ -126,7 +126,7 @@ public class SysIncomePayDetailEntity implements Serializable {
 	@TableField(exist = false)
 	private String renewSourceDesc;
 
-	/** 卡片分类：0普通卡 1权益卡（关联 fit_card.cardNature，非卡订单为 null） */
+	/** 卡片分类：0普通卡 1权益卡 2企业卡（关联 fit_card.cardNature，非卡订单为 null） */
 	@TableField(exist = false)
 	private Integer cardNature;
 

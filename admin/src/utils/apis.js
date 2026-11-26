@@ -1,5 +1,50 @@
 import $http from '@/utils/httpRequest'
 export default {
+    couponPurchase_list(data) {
+        return $http({ url: $http.adornUrl('/sys/couponPurchase/list'), method: 'get', params: $http.adornParams(data) });
+    },
+    couponStoreChange_list(data) {
+        return $http({ url: $http.adornUrl('/sys/couponPurchase/changeRecords'), method: 'get', params: $http.adornParams(data) });
+    },
+    couponPurchase_stores() {
+        return $http({ url: $http.adornUrl('/sys/couponPurchase/stores'), method: 'get' });
+    },
+    couponPurchase_changeStore(data) {
+        return $http({ url: $http.adornUrl('/sys/couponPurchase/changeStore'), method: 'post', contentType: 'json', data: $http.adornData(data, false, 'json') });
+    },
+    enterpriseCard_list(data) {
+        return $http({ url: $http.adornUrl('/sys/enterpriseCard/list'), method: 'get', params: $http.adornParams(data) });
+    },
+    enterpriseCard_info(data) {
+        return $http({ url: $http.adornUrl('/sys/enterpriseCard/info'), method: 'get', params: $http.adornParams(data) });
+    },
+    enterpriseCard_update(data) {
+        return $http({ url: $http.adornUrl('/sys/enterpriseCard/update'), method: 'post', contentType: 'json', data: $http.adornData(data, false, 'json') });
+    },
+    enterpriseCard_options() {
+        return $http({ url: $http.adornUrl('/sys/enterpriseCard/options'), method: 'get' });
+    },
+    enterpriseCard_member(data) {
+        return $http({ url: $http.adornUrl('/sys/enterpriseCard/member'), method: 'get', params: $http.adornParams(data) });
+    },
+    enterpriseCard_create(data) {
+        return $http({ url: $http.adornUrl('/sys/enterpriseCard/create'), method: 'post', contentType: 'json', data: $http.adornData(data, false, 'json') });
+    },
+    studentCertification_list(data) {
+        return $http({ url: $http.adornUrl('/sys/studentCertification/list'), method: 'get', params: $http.adornParams(data) });
+    },
+    studentCertification_info(data) {
+        return $http({ url: $http.adornUrl('/sys/studentCertification/info/' + data.id), method: 'get' });
+    },
+    studentCertification_photo(data) {
+        return $http({ url: $http.adornUrl('/sys/studentCertification/photo/' + data.id), method: 'get', responseType: 'blob' });
+    },
+    studentCertification_review(data) {
+        return $http({ url: $http.adornUrl('/sys/studentCertification/review'), method: 'post', contentType: 'json', data: $http.adornData(data, false, 'json') });
+    },
+    studentCertification_changeStatus(data) {
+        return $http({ url: $http.adornUrl('/sys/studentCertification/changeStatus'), method: 'post', contentType: 'json', data: $http.adornData(data, false, 'json') });
+    },
 	login(data) {
 		return $http({
 			url: $http.adornUrl('/sys/login'),
@@ -103,6 +148,16 @@ export default {
 	operlog_list(data) {
 		return $http({
 			url: $http.adornUrl('/sys/log/list'),
+			method: 'get',
+			params: $http.adornParams({
+				...data
+			})
+		});
+	},
+	//微信小程序登录日志列表查询
+	miniLoginLog_list(data) {
+		return $http({
+			url: $http.adornUrl('/sys/miniLoginLog/list'),
 			method: 'get',
 			params: $http.adornParams({
 				...data
@@ -1036,6 +1091,14 @@ export default {
 					data: $http.adornData({ ...data }, false, 'json')
 				});
 			},
+			ptCoachWithdrawal_correctApproved(data) {
+				return $http({
+					url: $http.adornUrl('/sys/ptCoachWithdrawal/correctApproved'),
+					method: 'post',
+					contentType: 'json',
+					data: $http.adornData({ ...data }, false, 'json')
+				});
+			},
 
 			// 教练等级-列表
 	coachLevel_list(data) {
@@ -1511,6 +1574,9 @@ export default {
     privateOrder_sharedAccount(data) {
         return $http({ url: $http.adornUrl('/sys/privateOrder/sharedAccount'), method: 'post', contentType: 'json', data: $http.adornData(data, false, 'json') });
     },
+    privateOrder_removeSharedAccount(data) {
+        return $http({ url: $http.adornUrl('/sys/privateOrder/removeSharedAccount'), method: 'post', contentType: 'json', data: $http.adornData(data, false, 'json') });
+    },
 	privateOrder_remark(data) {
 		return $http({
 			url: $http.adornUrl('/sys/privateOrder/remark'),
@@ -1563,6 +1629,19 @@ export default {
 			params: $http.adornParams({})
 		});
 	},
+	memberBenefit_changeLogList(data) {
+		return $http({
+			url: $http.adornUrl('/sys/memberBenefit/changeLogList'),
+			method: 'get',
+			params: $http.adornParams(data)
+		});
+	},
+	memberBenefit_changeLogs(data) {
+		return $http({
+			url: $http.adornUrl(`/sys/memberBenefit/changeLogs/${data.id}`),
+			method: 'get'
+		});
+	},
 	// 会员私教权益-服务人候选({keyword})
 	memberBenefit_coachOptions(data) {
 		return $http({
@@ -1607,7 +1686,25 @@ export default {
 			data: $http.adornData({ ...data }, false, 'json')
 		});
 	},
-	// 会员私教权益-后台批量发起请假({benefitIds})
+	// 会员私教权益-批量增加或移除服务人员({benefitIds,coachId,operation:add|remove})
+	memberBenefit_batchUpdateServiceCoaches(data) {
+		return $http({
+			url: $http.adornUrl('/sys/memberBenefit/batchUpdateServiceCoaches'),
+			method: 'post',
+			contentType: 'json',
+			data: $http.adornData({ ...data }, false, 'json')
+		});
+	},
+	// 会员私教合同-变更来源订单销售人，未人工调整的默认服务人同步跟随
+	memberBenefit_batchChangeSalesCoach(data) {
+		return $http({
+			url: $http.adornUrl('/sys/memberBenefit/batchChangeSalesCoach'),
+			method: 'post',
+			contentType: 'json',
+			data: $http.adornData({ ...data }, false, 'json')
+		});
+	},
+	// 会员私教权益-后台批量设置请假({benefitIds, pauseStartsAt, pauseEndsAt})
 	memberBenefit_batchStartPause(data) {
 		return $http({
 			url: $http.adornUrl('/sys/memberBenefit/batchStartPause'),
@@ -1654,6 +1751,14 @@ export default {
 	privateAppointment_memberOptions(data) {
 		return $http({
 			url: $http.adornUrl('/sys/privateAppointment/memberOptions'),
+			method: 'get',
+			params: $http.adornParams({ ...data })
+		});
+	},
+	// 私教预约记录-代约上课门店({coachId,productId})
+	privateAppointment_bookingStores(data) {
+		return $http({
+			url: $http.adornUrl('/sys/privateAppointment/bookingStores'),
 			method: 'get',
 			params: $http.adornParams({ ...data })
 		});
@@ -2142,6 +2247,15 @@ export default {
 	},
 	privateSettlement_incomeAdjustments(data) {
 		return $http({ url: $http.adornUrl('/sys/privateSettlement/incomeAdjustments'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_salesDetails(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/salesDetails'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_repairPreview(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/repairPreview'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_repair(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/repair'), method: 'post', contentType: 'json', data: $http.adornData({ ...data }, false, 'json') });
 	},
 	privateSettlement_coachOptions(data) {
 		return $http({ url: $http.adornUrl('/sys/privateSettlement/coachOptions'), method: 'get', params: $http.adornParams({ ...data }) });

@@ -19,6 +19,10 @@ public interface PtCoachMonthlyCommissionRuleDao {
 
     List<PtCoachMonthlyCommissionRuleEntity> queryMonthlyProductOptions();
 
+    int countLegacyLessonOrders(Long productId);
+
+    List<Long> queryLegacyLessonProductIds();
+
     int countMonthlyProduct(@Param("productId") Long productId);
 
     int countByProduct(@Param("productId") Long productId);

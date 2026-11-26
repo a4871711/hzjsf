@@ -3,10 +3,13 @@ package com.dlc.common.utils;
 import com.google.gson.Gson;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.*;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.util.Assert;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
 import java.util.concurrent.TimeUnit;
+import java.util.Collections;
 
 /**
  * Redis工具类
@@ -34,6 +37,19 @@ public class RedisUtils {
     /**  不设置过期时长 */
     public final static long NOT_EXPIRE = -1;
     private final static Gson gson = new Gson();
+    private static final DefaultRedisScript<String> GET_OR_SET_EXPIRING = new DefaultRedisScript<>(
+            "local value = redis.call('GET', KEYS[1]); "
+                    + "if value then return value end; "
+                    + "redis.call('SET', KEYS[1], ARGV[1], 'EX', ARGV[2]); return ARGV[1];", String.class);
+
+    /** 原子读取或首次写入，不刷新已有值的期限，避免并发亮码相互作废。 */
+    public String getOrSetExpiring(String key, String value, long expire) {
+        Assert.hasText(key, "缓存键不能为空");
+        Assert.hasText(value, "缓存值不能为空");
+        Assert.isTrue(expire > 0, "过期秒数必须大于0");
+        return (String) redisTemplate.execute(GET_OR_SET_EXPIRING, Collections.singletonList(key),
+                value, String.valueOf(expire));
+    }
 
     public void set(String key, Object value, long expire){
         valueOperations.set(key, toJson(value));

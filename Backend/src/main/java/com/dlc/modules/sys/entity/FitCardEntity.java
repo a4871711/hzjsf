@@ -15,6 +15,9 @@ import java.util.Date;
 public class FitCardEntity implements Serializable {
 	private static final long serialVersionUID = 1L;
 
+	/** 企业卡分类标识，复用现有 cardNature 字段。 */
+	public static final int CARD_NATURE_ENTERPRISE = 2;
+
 	/**
 	 * 卡ID
 	 */
@@ -24,7 +27,7 @@ public class FitCardEntity implements Serializable {
 	 */
 	private Integer cardType;
 	/**
-	 * 卡种性质(全新维度,与cardType无关)：0：普通卡  1：权益卡性质(可作为VIP权益卡"可绑定会员卡"候选)
+	 * 卡种性质(全新维度,与cardType无关)：0：普通卡  1：权益卡性质(可作为VIP权益卡"可绑定会员卡"候选)  2：企业卡
 	 */
 	private Integer cardNature;
 
@@ -37,6 +40,16 @@ public class FitCardEntity implements Serializable {
 	 * 新人专享价
 	 */
 	private Double newUserPrice;
+
+    /** 认证有效会员享受的学生价，null 表示不启用。 */
+    private BigDecimal studentPrice;
+
+    /** 微信自动续费模板 ID，仅用于该会员卡的新签约。 */
+    private String renewalPlanId;
+
+    public String getRenewalPlanId() { return renewalPlanId; }
+    public void setRenewalPlanId(String renewalPlanId) { this.renewalPlanId = renewalPlanId; }
+
 	/**
 	 * 原价
 	 */
@@ -317,4 +330,6 @@ public class FitCardEntity implements Serializable {
 	public void setShowStoreAddrIds(String showStoreAddrIds) {
 		this.showStoreAddrIds = showStoreAddrIds;
 	}
+    public BigDecimal getStudentPrice() { return studentPrice; }
+    public void setStudentPrice(BigDecimal studentPrice) { this.studentPrice = studentPrice; }
 }

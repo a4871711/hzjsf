@@ -1,16 +1,20 @@
 package com.dlc.modules.sys.service.impl;
 
 import com.dlc.common.exception.RRException;
+import com.alibaba.fastjson.JSON;
 import com.dlc.common.utils.PageUtils;
 import com.dlc.modules.api.dao.CoachWithdrawalDao;
 import com.dlc.modules.sys.dao.SysPrivateSettlementDao;
 import com.dlc.modules.sys.entity.PtCoachIncomeAdjustmentForm;
 import com.dlc.modules.sys.entity.PtSettlementAdjustmentForm;
+import com.dlc.modules.sys.entity.PtSettlementRepairForm;
+import com.dlc.modules.sys.service.PrivateSettlementRepairService;
 import com.dlc.modules.sys.entity.SysCoachTradeDetailEntity;
 import com.dlc.modules.sys.service.SysCoachTradeDetailService;
 import com.dlc.modules.sys.service.SysPrivateSettlementService;
 import org.apache.commons.lang.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -33,10 +37,18 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
     private CoachWithdrawalDao coachWithdrawalDao;
     @Autowired
     private SysCoachTradeDetailService sysCoachTradeDetailService;
+    @Autowired
+    private PrivateSettlementRepairService privateSettlementRepairService;
+    @Value("${private.monthly.gradeBasis:}")
+    private String monthlyGradeBasis = "";
 
     @Override
     public Map<String, Object> summary(Map<String, Object> params, String storeIds) {
-        return sysPrivateSettlementDao.summary(prepare(params, storeIds));
+        Map<String,Object> result=sysPrivateSettlementDao.summary(prepare(params,storeIds));
+        result.put("storeIncomeRows", sysPrivateSettlementDao.storeIncomeSummary(prepare(params, storeIds)));
+        result.put("monthlyGradePolicyConfigured","ACTUAL_SHARE".equals(monthlyGradeBasis)
+                || "STANDARD_LESSONS".equals(monthlyGradeBasis));
+        return result;
     }
 
     @Override
@@ -62,6 +74,10 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
             case "incomeAdjustments":
                 total = sysPrivateSettlementDao.countIncomeAdjustments(query);
                 rows = total == 0 ? Collections.emptyList() : sysPrivateSettlementDao.incomeAdjustments(query);
+                break;
+            case "salesDetails":
+                total=sysPrivateSettlementDao.countSalesDetails(query);
+                rows=total==0?Collections.emptyList():sysPrivateSettlementDao.salesDetails(query);
                 break;
             default:
                 throw new RRException("结算报表类型不正确");
@@ -127,6 +143,13 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
         String requestNo = StringUtils.trimToEmpty(form.getRequestNo());
         if (!requestNo.matches("[A-Za-z0-9_-]{16,64}")) { throw new RRException("登记请求编号无效，请重新打开表单"); }
         Map<String, Object> values = scope(storeIds);
+        if (form.getStoreId() == null || form.getStoreId() <= 0) {
+            throw new RRException("请选择结算门店");
+        }
+        values.put("storeId", form.getStoreId());
+        if (sysPrivateSettlementDao.scopedStore(values) == null) {
+            throw new RRException("结算门店不存在或无权操作");
+        }
         values.put("coachId", form.getCoachId());
         if (sysPrivateSettlementDao.scopedCoach(values) == null) {
             throw new RRException("教练不存在或不在可管理门店内");
@@ -142,10 +165,14 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
         BigDecimal activity = decimal(values.get("saleRefund")).add(decimal(values.get("subsidy")))
                 .add(decimal(values.get("violation"))).add(decimal(values.get("leaveDeduction")))
                 .add(decimal(values.get("otherAmount")).abs());
-        if (activity.signum() == 0) { throw new RRException("至少填写一项非零金额"); }
+        if (form.getId() == null && activity.signum() == 0) { throw new RRException("至少填写一项非零金额"); }
         values.put("netAmount", decimal(values.get("subsidy")).add(decimal(values.get("otherAmount")))
                 .subtract(decimal(values.get("saleRefund"))).subtract(decimal(values.get("violation")))
                 .subtract(decimal(values.get("leaveDeduction"))));
+        if (form.getId() != null) {
+            updateIncomeAdjustment(form, values, storeIds);
+            return;
+        }
         if (coachWithdrawalDao.lockCoach(form.getCoachId()) == null) { throw new RRException("教练不存在"); }
         Map<String, Object> existing = sysPrivateSettlementDao.findIncomeRequest(requestNo);
         if (existing != null) {
@@ -162,6 +189,61 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
         saveTrade(form.getCoachId(), decimal(values.get("otherAmount")), "PT_OTHER_ADJUST_" + suffix, null, "其它收入：" + note);
     }
 
+    private void updateIncomeAdjustment(PtCoachIncomeAdjustmentForm form, Map<String, Object> values, String storeIds) {
+        if (form.getId() <= 0 || form.getExpectedVersion() == null || form.getExpectedVersion() < 0) {
+            throw new RRException("请选择有效记录并刷新后修改");
+        }
+        Map<String, Object> query = scope(storeIds);
+        query.put("id", form.getId());
+        Map<String, Object> scoped = sysPrivateSettlementDao.scopedIncome(query);
+        if (scoped == null) { throw new RRException("收入记录不存在或无权修改"); }
+        Long oldCoach = ((Number) scoped.get("coachId")).longValue();
+        // 阿里规约：跨教练更正固定锁顺序，与提现串行，避免交叉转移死锁。
+        for (Long coachId : new TreeSet<>(Arrays.asList(oldCoach, form.getCoachId()))) {
+            if (coachWithdrawalDao.lockCoach(coachId) == null) { throw new RRException("教练不存在"); }
+        }
+        Map<String, Object> before = sysPrivateSettlementDao.lockIncome(form.getId());
+        if (before == null || !oldCoach.equals(((Number) before.get("coachId")).longValue())) {
+            throw new RRException("收入记录已被其他操作修改，请刷新后重试");
+        }
+        Map<String, Object> retry = sysPrivateSettlementDao.findIncomeEdit(form.getRequestNo().trim());
+        if (retry != null) {
+            if (!form.getId().equals(((Number) retry.get("incomeId")).longValue())) {
+                throw new RRException("修改请求编号已使用，请重新打开表单");
+            }
+            verifySameRequest(values, JSON.parseObject(String.valueOf(retry.get("afterSnapshot"))));
+            return;
+        }
+        if (((Number) before.get("version")).intValue() != form.getExpectedVersion()) {
+            throw new RRException("收入记录已被其他操作修改，请刷新后重试");
+        }
+        values.put("id", form.getId());
+        values.put("expectedVersion", form.getExpectedVersion());
+        String afterSnapshot = JSON.toJSONString(values);
+        values.put("beforeSnapshot", JSON.toJSONString(before));
+        values.put("afterSnapshot", afterSnapshot);
+        if (sysPrivateSettlementDao.updateIncome(values) != 1) {
+            throw new RRException("收入记录已变更，请刷新后重试");
+        }
+        sysPrivateSettlementDao.saveIncomeEdit(values);
+        String suffix = "EDIT_" + values.get("auditId");
+        String[] keys = {"saleRefund", "subsidy", "violation", "leaveDeduction", "otherAmount"};
+        String[] prefixes = {"PT_SALE_REFUND_", "PT_OTHER_SUBSIDY_", "PT_OTHER_VIOLATION_", "PT_OTHER_LEAVE_", "PT_OTHER_ADJUST_"};
+        for (int i = 0; i < keys.length; i++) {
+            BigDecimal oldAmount = decimal(before.get(keys[i]));
+            BigDecimal newAmount = decimal(values.get(keys[i]));
+            if (i == 0 || i == 2 || i == 3) { oldAmount = oldAmount.negate(); newAmount = newAmount.negate(); }
+            String note = "其它收入修改#" + form.getId() + "：" + values.get("remark");
+            // 阿里规约：按分类追加 BigDecimal 差额，保留销售退费与其它收入的原统计口径。
+            if (oldCoach.equals(form.getCoachId())) {
+                saveTrade(oldCoach, newAmount.subtract(oldAmount), prefixes[i] + suffix, null, note);
+            } else {
+                saveTrade(oldCoach, oldAmount.negate(), prefixes[i] + suffix + "_OLD", null, note);
+                saveTrade(form.getCoachId(), newAmount, prefixes[i] + suffix + "_NEW", null, note);
+            }
+        }
+    }
+
     @Override
     public List<Map<String, Object>> adjustmentHistory(Long id, String storeIds) {
         Map<String, Object> query = scope(storeIds);
@@ -170,6 +252,16 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
             throw new RRException("结算记录不存在或无权查看");
         }
         return sysPrivateSettlementDao.adjustmentHistory(query);
+    }
+
+    @Override public List<Map<String,Object>> repairPreview(Map<String,Object> params,String storeIds) {
+        Map<String,Object> query=prepare(params,storeIds); query.put("offset",0); query.put("limit",200);
+        return privateSettlementRepairService.preview(query);
+    }
+
+    @Override public Map<String,Object> repair(PtSettlementRepairForm form,Long operatorId,String storeIds) {
+        if(form==null || form.getTargetType()==null)throw new RRException("请选择有效的补差记录");
+        return privateSettlementRepairService.repair(form.getTargetType(),form.getId(),form.getPlanHash(),operatorId,scope(storeIds));
     }
 
     private void saveTrade(Long coachId, BigDecimal delta, String tradeNo, String orderNo, String reason) {
@@ -190,7 +282,7 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
     }
 
     private void verifySameRequest(Map<String, Object> values, Map<String, Object> existing) {
-        for (String key : Arrays.asList("coachId", "operatorId", "saleRefund", "subsidy", "violation", "leaveDeduction", "otherAmount")) {
+        for (String key : Arrays.asList("coachId", "storeId", "operatorId", "saleRefund", "subsidy", "violation", "leaveDeduction", "otherAmount")) {
             if (decimal(values.get(key)).compareTo(decimal(existing.get(key))) != 0) {
                 throw new RRException("登记请求编号已使用，请重新打开表单");
             }

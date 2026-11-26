@@ -134,9 +134,9 @@ public class PrivateAppointmentController extends BaseController {
 
     /** 手机端教练首页；教练ID由登录 token 反查，不允许前端指定。 */
     @RequestMapping("/coachWorkbench")
-    public R coachWorkbench(HttpServletRequest request) {
+    public R coachWorkbench(String date, HttpServletRequest request) {
         Long userId = getUserId(request);
-        return R.reOk(privateAppointmentService.coachWorkbench(userId));
+        return R.reOk(privateAppointmentService.coachWorkbench(userId, date));
     }
 
     /** 仅实际授课教练可确认，必须在开课前。 */
@@ -157,10 +157,18 @@ public class PrivateAppointmentController extends BaseController {
         return R.reOk();
     }
 
+    /** 教练可取消本人授课的未完成预约，取消人账号由登录态记录。 */
+    @RequestMapping(value = "/cancelByCoach", method = RequestMethod.POST)
+    public R cancelByCoach(Long appointmentId, String cancelReason, HttpServletRequest request) {
+        if (appointmentId == null) return R.reError("缺少参数 appointmentId");
+        privateAppointmentService.cancelByCoach(getUserVo(request).getUserId(), appointmentId, cancelReason);
+        return R.reOk();
+    }
+
     /** 会员扫描后台展示的门店动态码，只能签本人已确认的预约。 */
     @RequestMapping("/sign")
     public R sign(Long appointmentId, String code, HttpServletRequest request) {
-        if (appointmentId == null || isBlank(code)) return R.reError("请扫描门店上课码");
+        if (isBlank(code)) return R.reError("请扫描门店上课码");
         privateAppointmentService.signByMember(getUserVo(request).getUserId(), appointmentId, code);
         return R.reOk();
     }

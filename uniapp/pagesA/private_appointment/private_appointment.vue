@@ -20,7 +20,6 @@
 				<view class="row" v-if="item.cancelReason"><text>取消原因</text><text>{{ item.cancelReason }}</text></view>
 				<view class="foot" v-if="(Number(item.appointmentStatus) === 1 || Number(item.appointmentStatus) === 5) || Number(item.appointmentStatus) === 3">
 					<view class="btn ghost" v-if="(Number(item.appointmentStatus) === 1 || Number(item.appointmentStatus) === 5)" @click="confirmCancel(item)">取消预约</view>
-					<view class="btn primary" v-if="Number(item.appointmentStatus) === 1" @click="scanSign(item)">{{ signing ? '签课中…' : '扫码签课' }}</view>
 					<view class="btn primary" v-if="Number(item.appointmentStatus) === 3 && !isReviewed(item.id)" @click="goComment(item)">评价教练</view>
 					<view class="reviewed" v-if="Number(item.appointmentStatus) === 3 && isReviewed(item.id)">已评价</view>
 				</view>
@@ -39,7 +38,6 @@
 	import {
 		getPrivateAppointments,
 		cancelPrivateAppointment,
-		signPrivateAppointment,
 		getPrivateComments
 	} from '@/api/private-training.js'
 
@@ -61,7 +59,6 @@
 				limit: 10,
 				total: 0,
 				loaded: false,
-				signing: false,
 				loading: false,
 				noMore: false
 			}
@@ -76,20 +73,6 @@
 			if (!this.noMore) this.loadList(false);
 		},
 		methods: {
-            scanSign(item) {
-                if (this.signing) return;
-                this.signing = true;
-                uni.scanCode({
-                    onlyFromCamera: true,
-                    scanType: ['qrCode'],
-                    success: (scan) => {
-                        signPrivateAppointment({ appointmentId: item.id, code: scan.result }).then(() => {
-                            this.config.Toast('签课完成'); this.loadList(true);
-                        }).catch(e => this.config.Toast((e && e.message) || '签课失败')).finally(() => { this.signing = false; });
-                    },
-                    fail: (e) => { this.signing = false; if (!/cancel/.test((e && e.errMsg) || '')) this.config.Toast('扫码失败，请重试'); }
-                });
-            },
 			changeStatus(status) {
 				if (this.activeStatus === status) return;
 				this.activeStatus = status;

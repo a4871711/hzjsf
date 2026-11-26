@@ -21,6 +21,10 @@ public interface PtMemberPrivateBenefitDao {
 
     PtMemberPrivateBenefitEntity queryObject(Long id);
 
+    /** 调用者已持权益锁，当前读复核请假窗口，防止预约/改签与后台设置请假并发穿透。 */
+    Long lockPauseConflict(@Param("id") Long id, @Param("startsAt") String startsAt,
+                           @Param("endsAt") String endsAt);
+
     /** 按主键行锁查权益行(串行化同一权益的并发课时变更) */
     PtMemberPrivateBenefitEntity selectForUpdate(@Param("id") Long id);
 
@@ -55,6 +59,12 @@ public interface PtMemberPrivateBenefitDao {
 
     /** 赠课扣减来源权益：total/remaining 同减，保持课时恒等式。 */
     int giftDeductLessons(@Param("id") Long id, @Param("n") int n);
+
+    /** 回收赠课时恢复来源权益，过期权益只恢复数量而不重新激活。 */
+    int giftRestoreLessons(@Param("id") Long id, @Param("n") int n);
+
+    /** 回收后关闭受赠权益；只允许未使用、未冻结且剩余等于总课时的完整权益。 */
+    int closeReclaimedGift(@Param("id") Long id);
 
     /** 核销后收口:remaining=0 且 frozen=0 时 1生效中→2已用完 */
     int markUsedUp(@Param("id") Long id);

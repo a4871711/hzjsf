@@ -17,7 +17,7 @@
         WHERE b.member_id = #{userId}
           AND b.status = 1
           AND b.remaining_lessons &gt; 0
-          AND (b.expire_at IS NULL OR b.expire_at &gt; NOW())
+          AND (b.expire_at IS NULL OR b.expire_at &gt;= CURDATE())
           AND o.member_id = #{userId}
           AND o.product_type_id = 2
           AND o.pay_status = 2
@@ -48,9 +48,15 @@
                o.product_name AS productName,
                o.lesson_count AS lessonCount, o.remark,
                o.source_order_id AS sourceOrderId, o.source_benefit_id AS sourceBenefitId,
-               o.created_at AS createdAt, b.id AS targetBenefitId, b.expire_at AS expireAt
+               o.created_at AS createdAt, b.id AS targetBenefitId, b.expire_at AS expireAt,
+               o.reclaimed_at AS reclaimedAt,
+               CASE WHEN o.reclaimed_at IS NULL AND sb.status IN (1, 2, 3, 5)
+                          AND b.used_lessons = 0 AND b.frozen_lessons = 0
+                          AND b.remaining_lessons = b.total_lessons AND b.status IN (1, 2, 3)
+                    THEN 1 ELSE 0 END AS canReclaim
         FROM pt_private_order o
         LEFT JOIN pt_member_private_benefit b ON b.order_id = o.id
+        LEFT JOIN pt_member_private_benefit sb ON sb.id = o.source_benefit_id
         WHERE o.created_by = #{userId}
           AND o.order_source = 1
           AND o.deleted = 0
@@ -59,6 +65,14 @@
             LIMIT #{offset}, #{limit}
         </if>
     </select>
+
+    <update id="markReclaimed">
+        UPDATE pt_private_order
+        SET reclaimed_at = NOW(), reclaimed_by = #{userId}, order_status = 4,
+            updated_by = #{userId}, updated_at = NOW(), remark = '赠课已回收'
+        WHERE id = #{giftOrderId} AND created_by = #{userId}
+          AND order_source = 1 AND reclaimed_at IS NULL
+    </update>
 
     <select id="countGiftHistory" resultType="int">
         SELECT COUNT(*)

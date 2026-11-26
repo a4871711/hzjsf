@@ -73,7 +73,31 @@ public class CoachApiServiceImpl implements CoachApiService {
         if (detail == null) {
             throw new RRException("教练不存在或不属于当前门店");
         }
+        detail.put("stores", coachApiDao.queryCoachStores(coachId));
+        detail.put("courses", coachApiDao.queryCoachProfileCourses(storeId));
+        detail.put("availableTimes", coachApiDao.queryCoachProfileSchedules(coachId, storeId));
+        detail.put("comments", coachApiDao.queryCoachProfileComments(coachId, 0, DEFAULT_PAGE_SIZE));
         return detail;
+    }
+
+    @Override
+    public PageUtils comments(Long coachId, Long storeId, Integer page, Integer limit) {
+        if (coachId == null || storeId == null || coachId <= 0 || storeId <= 0
+                || coachApiDao.queryStoreCoachDetail(coachId, storeId) == null) {
+            throw new RRException("教练不存在或不属于当前门店");
+        }
+        int currentPage = page == null ? 1 : page;
+        int pageSize = limit == null ? DEFAULT_PAGE_SIZE : limit;
+        if (currentPage < 1 || pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
+            throw new RRException("分页参数不合法，每页最多100条");
+        }
+        long offset = ((long) currentPage - 1) * pageSize;
+        int total = coachApiDao.countCoachProfileComments(coachId);
+        List<Map<String, Object>> rows = Collections.emptyList();
+        if (offset < total) {
+            rows = coachApiDao.queryCoachProfileComments(coachId, (int) offset, pageSize);
+        }
+        return new PageUtils(rows, total, pageSize, currentPage);
     }
 
     @Override
@@ -133,6 +157,12 @@ public class CoachApiServiceImpl implements CoachApiService {
 
         int duration = product.getDurationMinutes() == null ? 60 : product.getDurationMinutes();
         int gap = product.getBookingGapMinutes() == null ? 0 : product.getBookingGapMinutes();
+        if (duration <= 0) {
+            throw new RRException("私教商品单节时长必须大于0分钟");
+        }
+        if (gap < 0) {
+            throw new RRException("私教预约间隔不能小于0分钟");
+        }
         // 容量口径(第14步统一):一对一恒1,一对多取 booking_capacity
         int capacity = Integer.valueOf(1).equals(product.getServiceType()) ? 1
                 : (product.getBookingCapacity() == null ? 1 : product.getBookingCapacity());
@@ -141,13 +171,16 @@ public class CoachApiServiceImpl implements CoachApiService {
 
         List<PtAvailableSlotVo> slots = new ArrayList<>();
         for (PtScheduleWindowVo w : windows) {
-            LocalTime cursor = LocalTime.parse(w.getStartTime(), TIME_FMT);
-            LocalTime windowEnd = LocalTime.parse(w.getEndTime(), TIME_FMT);
+            LocalDateTime cursor = LocalDateTime.of(targetDate, LocalTime.parse(w.getStartTime(), TIME_FMT));
+            LocalDateTime windowEnd = LocalDateTime.of(targetDate, LocalTime.parse(w.getEndTime(), TIME_FMT));
+            if (!cursor.isBefore(windowEnd)) {
+                throw new RRException("教练排班结束时间必须晚于开始时间");
+            }
+            // 带日期推进，避免午夜后回绕到当天并无限生成时段、耗尽堆内存。
             while (!cursor.plusMinutes(duration).isAfter(windowEnd)) {
-                LocalTime slotStart = cursor;
-                LocalTime slotEnd = cursor.plusMinutes(duration);
-                LocalDateTime slotStartDateTime = LocalDateTime.of(targetDate, slotStart);
-                if (!slotStartDateTime.isBefore(cutoff)) {
+                LocalDateTime slotStart = cursor;
+                LocalDateTime slotEnd = cursor.plusMinutes(duration);
+                if (!slotStart.isBefore(cutoff)) {
                     // 【统一余量口径,第14步接入】与预约下单护栏共用 countOccupied 同一条 COUNT SQL,
                     // 已占用=状态 IN (1已预约,3已完成,4爽约),排除已取消;仅返回余量>0 的时段(5.1.B)
                     int used = ptPrivateAppointmentDao.countOccupied(coachId, date,

@@ -48,6 +48,7 @@
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" @click="query">查询</el-button>
+        <el-button icon="el-icon-download" :loading="exporting" @click="exportReport">导出Excel</el-button>
       </el-form-item>
     </el-form>
 
@@ -56,27 +57,34 @@
       销售收入按订单购买时间、购买门店统计；净收入 = 实收总额 - 退款登记。教练/课程消课与提成仍按预约完成日期统计。
     </div>
 
-    <!-- 统计卡片 -->
-    <el-row :gutter="16" class="pr-stat">
-      <el-col :span="6">
+    <!-- 统计卡片：5列等宽展示 -->
+    <el-row :gutter="16" type="flex" class="pr-stat">
+      <el-col class="pr-stat-col">
         <div class="pr-card">
           <div class="pr-num">{{ summary.salesOrderCount || 0 }}</div>
           <div class="pr-label">销售订单（{{ summary.storeCount || 0 }} 家门店）</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col class="pr-stat-col">
         <div class="pr-card">
           <div class="pr-num">¥{{ money(summary.paidAmount) }}</div>
           <div class="pr-label">实收总额</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <!-- 新增已退款订单统计卡片 -->
+      <el-col class="pr-stat-col">
+        <div class="pr-card">
+          <div class="pr-num pr-refund">{{ summary.refundOrderCount || 0 }}</div>
+          <div class="pr-label">已退款订单</div>
+        </div>
+      </el-col>
+      <el-col class="pr-stat-col">
         <div class="pr-card">
           <div class="pr-num pr-refund">¥{{ money(summary.refundAmount) }}</div>
           <div class="pr-label">退款登记</div>
         </div>
       </el-col>
-      <el-col :span="6">
+      <el-col class="pr-stat-col">
         <div class="pr-card pr-card-profit">
           <div class="pr-num">¥{{ money(summary.netAmount) }}</div>
           <div class="pr-label">净收入</div>
@@ -88,20 +96,20 @@
     <el-tabs v-model="activeTab" @tab-click="onTab">
       <el-tab-pane label="销售概览" name="summary">
         <el-descriptions :column="2" border size="medium">
-          <el-descriptions-item label="销售订单">{{ summary.salesOrderCount || 0 }} 单</el-descriptions-item>
+          <el-descriptions-item>
+            <template slot="label">
+              <el-button type="text" class="pr-detail-link" @click="viewSalesDetail">销售订单</el-button>
+            </template>
+            <el-button type="text" class="pr-detail-link" @click="viewSalesDetail">{{ summary.salesOrderCount || 0 }} 单</el-button>
+          </el-descriptions-item>
           <el-descriptions-item label="涉及门店">{{ summary.storeCount || 0 }} 家</el-descriptions-item>
           <el-descriptions-item label="实收总额">¥{{ money(summary.paidAmount) }}</el-descriptions-item>
+          <!-- 销售概览表格同步展示已退款订单数 -->
+          <el-descriptions-item label="已退款订单"><span class="pr-danger">{{ summary.refundOrderCount || 0 }} 单</span></el-descriptions-item>
           <el-descriptions-item label="退款登记"><span class="pr-danger">¥{{ money(summary.refundAmount) }}</span></el-descriptions-item>
           <el-descriptions-item label="净收入"><span class="pr-green">¥{{ money(summary.netAmount) }}</span></el-descriptions-item>
         </el-descriptions>
-        <div class="pr-section-title">消课与提成（按预约完成日期）</div>
-        <el-descriptions :column="2" border size="medium">
-          <el-descriptions-item label="核销课时">{{ summary.totalLessons || 0 }} 节</el-descriptions-item>
-          <el-descriptions-item label="分摊收入">¥{{ money(summary.income) }}</el-descriptions-item>
-          <el-descriptions-item label="课时成本">¥{{ money(summary.cost) }}</el-descriptions-item>
-          <el-descriptions-item label="分摊毛利"><span class="pr-green">¥{{ money(summary.grossProfit) }}</span></el-descriptions-item>
-          <el-descriptions-item label="分摊毛利率"><span class="pr-green">{{ rate(summary.grossRate) }}</span></el-descriptions-item>
-        </el-descriptions>
+        <!-- 已按需求移除「消课与提成（按预约完成日期）」展示区块 -->
       </el-tab-pane>
 
       <el-tab-pane label="门店收入" name="store">
@@ -111,11 +119,13 @@
       </el-tab-pane>
 
       <el-tab-pane label="教练消课" name="coach">
+        <div class="pr-caliber">按节成本按当前课程与等级规则测算，包月成本按完整分项结算快照分配，赠课不计提。缺少配置或完整快照时明确列为待核对，毛利也暂不计算。实际已到账及历史补差见“教练结算报表”。</div>
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="coachCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
 
       <el-tab-pane label="课程消课" name="course">
+        <div class="pr-caliber">按节成本按当前课程与等级规则测算，包月成本按完整分项结算快照分配，赠课不计提。缺少配置或完整快照时明确列为待核对，毛利也暂不计算。实际已到账及历史补差见“教练结算报表”。</div>
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="courseCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
@@ -126,7 +136,7 @@
       </el-tab-pane>
 
       <el-tab-pane label="消课异常" name="abnormal">
-        <div class="pr-caliber">异常数据：完成核销行中缺门店 / 缺教练 / 未配按课时提成(课时成本按0)，不计入正式汇总。</div>
+        <div class="pr-caliber">异常数据：完成核销行中缺门店、缺教练或提成配置不完整。缺少有效课程、等级配置或包月完整结算快照时，成本与毛利需核对，不能将未确定部分视为0成本。</div>
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="abnormalCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
@@ -137,12 +147,15 @@
 
 <script>
 import PrivateSettlement from './privateSettlement.vue'
+import { collectReportRows, downloadReport } from '@/utils/private-report-export'
 
 export default {
   components: { PrivateSettlement },
   data () {
     return {
       reportMode: 'revenue',
+      exporting: false,
+      exportCancelled: false,
       activeTab: 'summary',
       storeOptions: [],
       coachOptions: [],
@@ -178,17 +191,17 @@ export default {
         { label: '所属门店', prop: 'coachStoreName' },
         { label: '完成课时', prop: 'finishLessons' },
         { label: '收入', prop: 'income', formatter: e => '¥' + this.money(e.income) },
-        { label: '成本', prop: 'cost', formatter: e => '¥' + this.money(e.cost) },
-        { label: '毛利', prop: 'grossProfit', itemClass: () => 'pr-green', formatter: e => '¥' + this.money(e.grossProfit) },
-        { label: '毛利率', prop: 'grossRate', itemClass: () => 'pr-green', formatter: e => this.rate(e.grossRate) }
+        { label: '应计提成成本', prop: 'cost', formatter: e => this.costText(e) },
+        { label: '毛利', prop: 'grossProfit', itemClass: () => 'pr-green', formatter: e => Number(e.costUnknownCount) > 0 || e.grossProfit == null ? '待核对' : '¥' + this.money(e.grossProfit) },
+        { label: '毛利率', prop: 'grossRate', itemClass: () => 'pr-green', formatter: e => Number(e.costUnknownCount) > 0 || e.grossRate == null ? '待核对' : this.rate(e.grossRate) }
       ],
       courseCols: [
         { label: '课程名', prop: 'groupName' },
         { label: '完成课时', prop: 'finishLessons' },
         { label: '收入', prop: 'income', formatter: e => '¥' + this.money(e.income) },
-        { label: '成本', prop: 'cost', formatter: e => '¥' + this.money(e.cost) },
-        { label: '毛利', prop: 'grossProfit', itemClass: () => 'pr-green', formatter: e => '¥' + this.money(e.grossProfit) },
-        { label: '毛利率', prop: 'grossRate', itemClass: () => 'pr-green', formatter: e => this.rate(e.grossRate) }
+        { label: '应计提成成本', prop: 'cost', formatter: e => this.costText(e) },
+        { label: '毛利', prop: 'grossProfit', itemClass: () => 'pr-green', formatter: e => Number(e.costUnknownCount) > 0 || e.grossProfit == null ? '待核对' : '¥' + this.money(e.grossProfit) },
+        { label: '毛利率', prop: 'grossRate', itemClass: () => 'pr-green', formatter: e => Number(e.costUnknownCount) > 0 || e.grossRate == null ? '待核对' : this.rate(e.grossRate) }
       ],
       detailCols: [
         { label: '购买时间', prop: 'purchaseDate', width: 150 },
@@ -219,7 +232,53 @@ export default {
     this.getStoreList()
     this.query()
   },
+  beforeDestroy () {
+    this.exportCancelled = true
+  },
   methods: {
+    async exportReport () {
+      if (this.exporting) return
+      const params = this.baseParams()
+      if (!params.beginDate || !params.endDate) return this.$message.warning('请选择统计日期')
+      const tab = this.activeTab
+      const reports = {
+        store: ['门店收入', 'storeReport', this.storeCols],
+        coach: ['教练消课', 'coachReport', this.coachCols],
+        course: ['课程消课', 'courseReport', this.courseCols],
+        detail: ['订单明细', 'detailReport', this.detailCols],
+        abnormal: ['消课异常', 'abnormalList', this.abnormalCols]
+      }
+      this.exporting = true
+      try {
+        let rows, columns, title
+        if (tab === 'summary') {
+          const res = await this.apis.privateReport_summary(params)
+          if (!res || !res.summary || (res.code != null && Number(res.code) !== 0)) throw new Error('销售概览获取失败')
+          rows = [res.summary]
+          columns = [
+            { label: '销售订单数', prop: 'salesOrderCount' }, { label: '涉及门店数', prop: 'storeCount' },
+            { label: '实收总额', prop: 'paidAmount' }, { label: '已退款订单数', prop: 'refundOrderCount' },
+            { label: '退款登记', prop: 'refundAmount' }, { label: '净收入', prop: 'netAmount' }
+          ]
+          title = '销售概览'
+        } else {
+          const report = reports[tab]
+          title = report[0]
+          columns = report[2].slice()
+          rows = await collectReportRows(p => this.apis['privateReport_' + report[1]](p), params, () => this.exportCancelled)
+        }
+        if (this.exportCancelled) return
+        if (!rows.length) return this.$message.warning('当前筛选条件下没有可导出的数据')
+        await downloadReport(columns, rows, '私教收入-' + title + '-' + params.beginDate + '_' + params.endDate)
+      } catch (e) {
+        if (!this.exportCancelled) this.$message.error(e.message || '导出失败，请重试')
+      } finally { this.exporting = false }
+    },
+    costText (row) {
+      const count = Number(row.costUnknownCount || 0)
+      if (count > 0 && Number(row.cost || 0) === 0) return '待核对（' + count + '笔）'
+      return '¥' + this.money(row.cost) + (count > 0 ? '（另' + count + '笔待核对）' : '')
+    },
     money (v) {
       var n = Number(v)
       if (isNaN(n)) return '0.00'
@@ -232,7 +291,7 @@ export default {
       return n.toFixed(2) + '%'
     },
     payMethodText (m) {
-      var map = { 1: '微信', 2: '支付宝', 3: '储值', 4: '分期', 9: '其他' }
+      var map = { 1: '微信', 2: '支付宝', 3: '储值', 4: '分期', 9: '其他', 12: '支付宝', 15: 'POS', 16: '现金', 17: '门店二维码' }
       return map[m] || '—'
     },
     orderStatusText (status) {
@@ -311,6 +370,10 @@ export default {
       this.pagination.page = 1
       this.loadTab()
     },
+    viewSalesDetail () {
+      this.activeTab = 'detail'
+      this.$nextTick(() => this.onTab())
+    },
     viewStoreDetail (row) {
       // 下钻时复用页面公共门店条件，确保明细金额与所选门店汇总口径完全一致。
       this.filters.storeId = row.storeId
@@ -366,6 +429,9 @@ export default {
 .pr-filter {
   margin-bottom: 6px;
 }
+.pr-detail-link {
+  padding: 0;
+}
 .pr-caliber {
   margin-bottom: 16px;
   padding: 8px 14px;
@@ -376,6 +442,11 @@ export default {
 }
 .pr-stat {
   margin-bottom: 20px;
+}
+/* 5张统计卡片等分宽度 */
+.pr-stat-col {
+  flex: 1;
+  min-width: 0;
 }
 .pr-section-title {
   margin: 22px 0 10px;

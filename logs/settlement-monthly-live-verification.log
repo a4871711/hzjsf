@@ -1,0 +1,6 @@
+SLF4J: Class path contains multiple SLF4J bindings.
+SLF4J: Found binding in [jar:file:/Users/macmima0000/.m2/repository/org/slf4j/slf4j-log4j12/1.7.25/slf4j-log4j12-1.7.25.jar!/org/slf4j/impl/StaticLoggerBinder.class]
+SLF4J: Found binding in [jar:file:/Users/macmima0000/.m2/repository/ch/qos/logback/logback-classic/1.0.13/logback-classic-1.0.13.jar!/org/slf4j/impl/StaticLoggerBinder.class]
+SLF4J: See http://www.slf4j.org/codes.html#multiple_bindings for an explanation.
+SLF4J: Actual binding is of type [org.slf4j.impl.Log4jLoggerFactory]
+{"lessonSettled":1826.88,"monthlySettled":920.00,"totalCourseSettled":2746.88,"salesSettled":651.50,"knownAccruedCost":1819.08,"costUnknownCount":30,"abnormalRows":30,"abnormalGroups":{"6/79/包月限次/包月成本待核对(尚无完整分项结算快照)":3,"4/79/3节私教体验课/按课时提成未配置(课时成本按0)":2,"6/79/包月8节课/按课时提成未配置(课时成本按0)":3,"2/80/包月限次/包月成本待核对(尚无完整分项结算快照)":2,"2/79/包月限次/包月成本待核对(尚无完整分项结算快照)":2,"2/82/包月限次/包月成本待核对(尚无完整分项结算快照)":2,"2/82/私教包季/包月成本待核对(尚无完整分项结算快照)":1,"2/82/私教包月/包月成本待核对(尚无完整分项结算快照)":1,"2/79/私教包季/包月成本待核对(尚无完整分项结算快照)":1,"2/87/包月限次/包月成本待核对(尚无完整分项结算快照)":1,"2/87/私教包季/按课时提成未配置(课时成本按0)":1,"2/87/私教包月不限次/按课时提成未配置(课时成本按0)":3,"2/81/私教包季/按课时提成未配置(课时成本按0)":4,"2/87/按次/按课时提成未配置(课时成本按0)":3,"2/80/按次/按课时提成未配置(课时成本按0)":1},"checksPassed":true}

@@ -1,5 +1,6 @@
 package com.dlc.modules.api.service.impl;
 
+import com.dlc.common.utils.PrivateContractDates;
 import com.dlc.common.exception.RRException;
 import com.dlc.modules.api.dao.CoachApiDao;
 import com.dlc.modules.api.dao.PrivateAppointmentRescheduleDao;
@@ -18,7 +19,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.format.ResolverStyle;
@@ -86,6 +86,11 @@ public class PrivateAppointmentRescheduleServiceImpl implements PrivateAppointme
         PtMemberPrivateBenefitEntity benefit = benefitDao.selectForUpdate(current.getBenefitId());
         checkBenefit(snapshotBenefit, benefit, current);
         LocalTime targetEnd = targetEnd(current, targetStart);
+        if (benefitDao.lockPauseConflict(benefit.getId(),
+                targetDate.format(DATE) + " " + targetStart.format(TIME) + ":00",
+                targetDate.format(DATE) + " " + targetEnd.format(TIME) + ":00") != null) {
+            throw new RRException("当前正在请假或目标上课时间与请假时间重叠，不可改签");
+        }
         checkSchedule(product, current, targetDate, targetStart, targetEnd, benefit);
         checkPeriod(current, periodStart, periodEnd, occupiedLessons, positiveOrDefault(product.getDailyLessonLimit(), 1));
         checkConflicts(product, current, targetDate, targetStart, targetEnd);
@@ -115,8 +120,7 @@ public class PrivateAppointmentRescheduleServiceImpl implements PrivateAppointme
                 && !Integer.valueOf(PENDING_CONFIRMATION).equals(appointment.getAppointmentStatus())) {
             throw new RRException("仅未上课的已预约或待确认记录可以改签");
         }
-        if (!LocalDateTime.of(parseDate(appointment.getAppointmentDate()), parseTime(appointment.getStartTime()))
-                .isAfter(LocalDateTime.now())) throw new RRException("已到上课时间，不能改签");
+        // 是否可改签由未签课状态决定；已过原时段的预约仍可调整，目标时段另行校验。
     }
 
     private void verifyUnchanged(PtPrivateAppointmentEntity snapshot, PtPrivateAppointmentEntity current) {
@@ -159,8 +163,7 @@ public class PrivateAppointmentRescheduleServiceImpl implements PrivateAppointme
         if (advanceHours < 0 || startsAt.isBefore(LocalDateTime.now().plusHours(advanceHours))) {
             throw new RRException("目标时间不满足课程提前预约规则");
         }
-        if (benefit.getExpireAt() != null && LocalDateTime.of(date, end).isAfter(
-                benefit.getExpireAt().toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime())) {
+        if (PrivateContractDates.expired(benefit.getExpireAt(), date)) {
             throw new RRException("目标上课时间须处于课程有效期内");
         }
         int duration = (int) ChronoUnit.MINUTES.between(start, end);
@@ -218,7 +221,8 @@ public class PrivateAppointmentRescheduleServiceImpl implements PrivateAppointme
     private Date periodAnchor(PtMemberPrivateBenefitEntity benefit) {
         Date effective = benefit.getEffectiveAt();
         // 首次开课前尚未填写生效时间，与新建预约一样回退权益创建日。
-        return effective == null || effective.after(new Date()) ? benefit.getCreatedAt() : effective;
+        return effective == null || PrivateContractDates.date(effective).isAfter(LocalDate.now())
+                ? benefit.getCreatedAt() : effective;
     }
 
     private LocalTime targetEnd(PtPrivateAppointmentEntity appointment, LocalTime targetStart) {

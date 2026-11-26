@@ -2,14 +2,16 @@ package com.dlc.modules.sys.service.impl;
 
 import com.dlc.common.exception.RRException;
 import com.dlc.modules.sys.dao.PtCoachFeeRuleDao;
-import com.dlc.modules.sys.dao.PtCoachMonthlyCommissionRuleDao;
+import com.dlc.modules.sys.dao.PtProductTypeDao;
 import com.dlc.modules.sys.entity.PtCoachFeeRuleEntity;
+import com.dlc.modules.sys.entity.PtProductTypeEntity;
 import com.dlc.modules.sys.service.SysCoachFeeRuleService;
 import org.apache.commons.lang.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Date;
@@ -26,11 +28,14 @@ import java.util.Set;
  */
 @Service("sysCoachFeeRuleService")
 public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
+    private static final long MONTHLY_PRODUCT_TYPE_ID = 3L;
+    private static final int LESSON_RULE_TYPE = 1;
+    private static final int MONTHLY_RULE_TYPE = 3;
 
     @Autowired
     private PtCoachFeeRuleDao ptCoachFeeRuleDao;
     @Autowired
-    private PtCoachMonthlyCommissionRuleDao ptCoachMonthlyCommissionRuleDao;
+    private PtProductTypeDao ptProductTypeDao;
 
     @Override
     public PtCoachFeeRuleEntity queryObject(Long id) {
@@ -58,16 +63,25 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
     }
 
     @Override
+    public boolean hasLegacyMonthlyLessonOrders() {
+        return ptCoachFeeRuleDao.countLegacyMonthlyLessonOrders() > 0;
+    }
+
+    @Override
     public void save(PtCoachFeeRuleEntity entity) {
+        if (entity.getProductTypeIds() == null && entity.getProductTypeId() == null) {
+            throw new RRException("请按商品类型配置分成规则，刷新页面后重试");
+        }
         validateType(entity);
         List<Long> coachIds = normalizeCoachIds(entity.getCoachIds(), entity.getCoachId());
         List<Long> storeIds = normalizeScopeIds(entity.getStoreIds(), entity.getStoreId());
-        List<Long> productIds = normalizeScopeIds(entity.getProductIds(), entity.getProductId());
+        List<Long> productTypeIds = normalizeProductTypeIds(entity.getProductTypeIds(), entity.getProductTypeId());
 
         // 多教练必须按固定顺序加锁，否则两个请求反向选择教练时容易形成交叉死锁。
         lockCoachIds(coachIds);
-        Date now = new Date();
-        createRows(entity, coachIds, storeIds, productIds, now, entity.getCreatedBy(), entity.getCreatedBy());
+        // 阿里规约：使用Instant取时；Date仅用于适配现有实体和MyBatis映射。
+        Date now = Date.from(Instant.now());
+        createRows(entity, coachIds, storeIds, productTypeIds, now, entity.getCreatedBy(), entity.getCreatedBy());
     }
 
     @Override
@@ -94,22 +108,22 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         Integer ruleType = entity.getRuleType() != null ? entity.getRuleType() : old.getRuleType();
         Long coachId = entity.getCoachId() != null ? entity.getCoachId() : old.getCoachId();
         Long storeId = entity.getStoreId() != null ? entity.getStoreId() : old.getStoreId();
-        Long productId = entity.getProductId() != null ? entity.getProductId() : old.getProductId();
+        Long productTypeId = entity.getProductTypeId() != null ? entity.getProductTypeId() : old.getProductTypeId();
         Integer status = entity.getStatus() != null ? entity.getStatus() : old.getStatus();
         entity.setRuleType(ruleType);
         entity.setCoachId(coachId);
         entity.setStoreId(storeId);
-        entity.setProductId(productId);
+        entity.setProductTypeId(productTypeId);
         entity.setStatus(status);
         if (entity.getRuleName() == null) {
             entity.setRuleName(old.getRuleName());
         }
         validateType(entity);
-        validateProductScope(ruleType, productId);
-        if (ptCoachFeeRuleDao.countByUk(coachId, productId, storeId, ruleType, entity.getId()) > 0) {
-            throw new RRException("规则已存在（教练+门店+课程+类型重复）");
+        validateProductTypeScope(ruleType, productTypeId);
+        if (ptCoachFeeRuleDao.countByUk(coachId, productTypeId, storeId, ruleType, entity.getId()) > 0) {
+            throw new RRException("规则已存在（教练+门店+商品类型+提成类型重复）");
         }
-        entity.setUpdatedAt(new Date());
+        entity.setUpdatedAt(Date.from(Instant.now()));
         ptCoachFeeRuleDao.update(entity);
     }
 
@@ -138,10 +152,10 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         lockCoachIds(coachIdsOf(snapshot));
         List<PtCoachFeeRuleEntity> lockedRows = requireRows(normalizedIds, true);
 
-        Date now = new Date();
+        Date now = Date.from(Instant.now());
         for (PtCoachFeeRuleEntity old : lockedRows) {
             if (Integer.valueOf(1).equals(status)) {
-                validateProductScope(old.getRuleType(), old.getProductId());
+                validateProductTypeScope(old.getRuleType(), old.getProductTypeId());
             }
             PtCoachFeeRuleEntity update = new PtCoachFeeRuleEntity();
             update.setId(old.getId());
@@ -174,46 +188,58 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
 
         List<Long> storeIds = entity.getStoreIds() == null
                 ? storeIdsOf(lockedRows) : normalizeScopeIds(entity.getStoreIds(), entity.getStoreId());
-        List<Long> productIds = entity.getProductIds() == null
-                ? productIdsOf(lockedRows) : normalizeScopeIds(entity.getProductIds(), entity.getProductId());
+        List<Long> productTypeIds = entity.getProductTypeIds() == null
+                ? productTypeIdsOf(lockedRows) : normalizeProductTypeIds(entity.getProductTypeIds(), entity.getProductTypeId());
 
         ptCoachFeeRuleDao.deleteBatch(ids.toArray(new Long[ids.size()]));
-        Date createdAt = old.getCreatedAt() == null ? new Date() : old.getCreatedAt();
-        createRows(entity, coachIds, storeIds, productIds, createdAt,
-                old.getCreatedBy(), entity.getUpdatedBy());
+        Date createdAt = old.getCreatedAt() == null ? Date.from(Instant.now()) : old.getCreatedAt();
+        boolean unchangedScope = new LinkedHashSet<>(coachIds).equals(new LinkedHashSet<>(coachIdsOf(lockedRows)))
+                && new LinkedHashSet<>(storeIds).equals(new LinkedHashSet<>(storeIdsOf(lockedRows)))
+                && new LinkedHashSet<>(productTypeIds).equals(new LinkedHashSet<>(productTypeIdsOf(lockedRows)));
+        if (unchangedScope) {
+            // 迁移后的历史组合可能不构成笛卡尔积；仅改参数时保持每条规则的原始范围。
+            for (PtCoachFeeRuleEntity row : lockedRows) {
+                createRows(entity, Collections.singletonList(row.getCoachId()),
+                        Collections.singletonList(row.getStoreId()), Collections.singletonList(row.getProductTypeId()),
+                        createdAt, old.getCreatedBy(), entity.getUpdatedBy());
+            }
+        } else {
+            createRows(entity, coachIds, storeIds, productTypeIds, createdAt,
+                    old.getCreatedBy(), entity.getUpdatedBy());
+        }
     }
 
     /** 先完整校验所有组合，再写入数据库，避免错误发生到一半才暴露。 */
     private void createRows(PtCoachFeeRuleEntity entity, List<Long> coachIds,
-                            List<Long> storeIds, List<Long> productIds,
+                            List<Long> storeIds, List<Long> productTypeIds,
                             Date createdAt, Long createdBy, Long updatedBy) {
-        long combinationCount = (long) coachIds.size() * storeIds.size() * productIds.size();
+        long combinationCount = (long) coachIds.size() * storeIds.size() * productTypeIds.size();
         if (combinationCount > 5000L) {
-            throw new RRException("一次最多生成5000条教练分成明细，请减少教练、门店或课程数量");
+            throw new RRException("一次最多生成5000条教练分成明细，请减少教练、门店或商品类型数量");
         }
         Integer status = entity.getStatus() == null ? 1 : entity.getStatus();
-        for (Long productId : productIds) {
-            validateProductScope(entity.getRuleType(), productId);
+        for (Long productTypeId : productTypeIds) {
+            validateProductTypeScope(entity.getRuleType(), productTypeId);
         }
         for (Long coachId : coachIds) {
             for (Long storeId : storeIds) {
-                for (Long productId : productIds) {
-                    if (ptCoachFeeRuleDao.countByUk(coachId, productId, storeId,
+                for (Long productTypeId : productTypeIds) {
+                    if (ptCoachFeeRuleDao.countByUk(coachId, productTypeId, storeId,
                             entity.getRuleType(), null) > 0) {
-                        throw new RRException("规则已存在（教练+门店+课程+类型重复）");
+                        throw new RRException("规则已存在（教练+门店+商品类型+提成类型重复）");
                     }
                 }
             }
         }
 
-        Date updatedAt = new Date();
+        Date updatedAt = Date.from(Instant.now());
         Long actualUpdatedBy = updatedBy == null ? createdBy : updatedBy;
         for (Long coachId : coachIds) {
             for (Long storeId : storeIds) {
-                for (Long productId : productIds) {
+                for (Long productTypeId : productTypeIds) {
                     PtCoachFeeRuleEntity row = new PtCoachFeeRuleEntity();
                     row.setCoachId(coachId);
-                    row.setProductId(productId);
+                    row.setProductTypeId(productTypeId);
                     row.setStoreId(storeId);
                     row.setRuleName(entity.getRuleName());
                     row.setRuleType(entity.getRuleType());
@@ -262,6 +288,8 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         PtCoachFeeRuleEntity first = rows.get(0);
         for (PtCoachFeeRuleEntity row : rows) {
             if (!Objects.equals(first.getRuleName(), row.getRuleName())
+                    || (Long.valueOf(0L).equals(first.getProductTypeId())
+                        != Long.valueOf(0L).equals(row.getProductTypeId()))
                     || !Objects.equals(first.getRuleType(), row.getRuleType())
                     || !Objects.equals(first.getLessonFee(), row.getLessonFee())
                     || !Objects.equals(first.getCommissionRate(), row.getCommissionRate())
@@ -312,6 +340,19 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         return result;
     }
 
+    private List<Long> normalizeProductTypeIds(List<Long> ids, Long fallbackId) {
+        if (ids != null) {
+            for (Long id : ids) {
+                if (id == null || id <= 0) {
+                    throw new RRException("商品类型参数无效；全部类型请留空");
+                }
+            }
+        } else if (fallbackId != null && fallbackId < 0) {
+            throw new RRException("商品类型参数无效");
+        }
+        return normalizeScopeIds(ids, fallbackId);
+    }
+
     private List<Long> normalizeRuleIds(List<Long> ids) {
         Set<Long> normalized = new LinkedHashSet<>();
         if (ids != null) {
@@ -347,10 +388,10 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         return result;
     }
 
-    private List<Long> productIdsOf(List<PtCoachFeeRuleEntity> rows) {
+    private List<Long> productTypeIdsOf(List<PtCoachFeeRuleEntity> rows) {
         Set<Long> ids = new LinkedHashSet<>();
         for (PtCoachFeeRuleEntity row : rows) {
-            ids.add(row.getProductId() == null ? 0L : row.getProductId());
+            ids.add(row.getProductTypeId() == null ? 0L : row.getProductTypeId());
         }
         List<Long> result = new ArrayList<>(ids);
         Collections.sort(result);
@@ -368,25 +409,27 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
     }
 
     @Override
-    public PtCoachFeeRuleEntity matchFeeRule(Long coachId, Long productId, Long storeId, Integer ruleType) {
-        if (coachId == null) { return null; }
-        long pid = productId == null ? 0L : productId;
+    public PtCoachFeeRuleEntity matchFeeRuleByProductType(Long coachId, Long productTypeId, Long storeId, Integer ruleType) {
+        // 类型取订单购买时快照；缺失时不猜测当前商品类型，也不套用全类型规则。
+        if (coachId == null || productTypeId == null || productTypeId <= 0) { return null; }
+        long pid = productTypeId;
         long sid = storeId == null ? 0L : storeId;
         List<PtCoachFeeRuleEntity> rules = ptCoachFeeRuleDao.queryEnabledByCoach(coachId, ruleType);
-        Date now = new Date();
+        Date now = Date.from(Instant.now());
         PtCoachFeeRuleEntity best = null;
         int bestRank = -1;
         for (PtCoachFeeRuleEntity r : rules) {
-            long rp = r.getProductId() == null ? 0L : r.getProductId();
+            long rp = r.getProductTypeId() == null ? 0L : r.getProductTypeId();
             long rs = r.getStoreId() == null ? 0L : r.getStoreId();
-            // 适配：规则的课程/门店要么不限(0)，要么与目标一致
+            // 商品类型/门店要么不限(0)，要么与订单快照及实际授课门店一致。
             if (rp != 0L && rp != pid) { continue; }
             if (rs != 0L && rs != sid) { continue; }
             // 生效时间校验
             if (r.getEffectiveTime() != null && r.getEffectiveTime().after(now)) { continue; }
-            // 优先级：课程精确(2) 权重高于门店精确(1)，L1=3 > L2=2 > L3=1 > L4=0
+            // 类型精确(2)优先于门店精确(1)；同级按ID稳定选择，与报表SQL一致。
             int rank = (rp != 0L ? 2 : 0) + (rs != 0L ? 1 : 0);
-            if (rank > bestRank) {
+            if (rank > bestRank || (rank == bestRank && r.getId() != null
+                    && (best.getId() == null || r.getId() < best.getId()))) {
                 bestRank = rank;
                 best = r;
             }
@@ -431,24 +474,25 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         }
     }
 
-    /**
-     * 课程类型和提成类型必须对应：普通课走课时提成，包月课走包月课时提成；
-     * 销售提成按支付订单结算，因此普通课和包月课都可以配置。
-     */
-    private void validateProductScope(Integer ruleType, Long productId) {
-        boolean allProducts = productId == null || productId <= 0;
-        boolean monthlyProduct = !allProducts
-                && ptCoachMonthlyCommissionRuleDao.countMonthlyProduct(productId) > 0;
-        if (Integer.valueOf(1).equals(ruleType) && monthlyProduct) {
-            throw new RRException("普通课时提成不能选择包月课程，请改用包月课时提成");
+    /** 类型可在尚未新增商品时配置；停用类型仍可为历史订单维护规则。 */
+    private void validateProductTypeScope(Integer ruleType, Long productTypeId) {
+        if (productTypeId == null || productTypeId < 0) {
+            throw new RRException("商品类型参数无效");
         }
-        if (Integer.valueOf(3).equals(ruleType)) {
-            if (allProducts) {
-                throw new RRException("包月课时提成必须选择具体包月课程");
+        if (productTypeId > 0) {
+            PtProductTypeEntity type = ptProductTypeDao.queryObjectForShare(productTypeId);
+            if (type == null || Integer.valueOf(1).equals(type.getDeleted())) {
+                throw new RRException("商品类型不存在或已删除，请刷新页面后重试");
             }
-            if (!monthlyProduct) {
-                throw new RRException("包月课时提成只能选择包月课程");
-            }
+        }
+        if (Integer.valueOf(LESSON_RULE_TYPE).equals(ruleType)
+                && productTypeId == MONTHLY_PRODUCT_TYPE_ID
+                && ptCoachFeeRuleDao.countLegacyMonthlyLessonOrders() == 0) {
+            throw new RRException("包月服务请使用包月课时提成；仅存在未结束历史按节订单时可配置课时提成");
+        }
+        if (Integer.valueOf(MONTHLY_RULE_TYPE).equals(ruleType)
+                && productTypeId != MONTHLY_PRODUCT_TYPE_ID) {
+            throw new RRException("包月课时提成请选择包月服务商品类型");
         }
     }
 

@@ -16,6 +16,11 @@ import java.util.List;
 @Repository
 public interface PtProductTypeDao extends BaseDao<PtProductTypeEntity> {
 
+    /** 规则写入与类型删除共享行锁，防止规则刚引用的类型被并发删除。 */
+    PtProductTypeEntity queryObjectForShare(@Param("id") Long id);
+
+    PtProductTypeEntity queryObjectForUpdate(@Param("id") Long id);
+
     /** 名称在未删数据内是否重复（excludeId 为空表示新增） */
     int countByName(@Param("typeName") String typeName, @Param("excludeId") Long excludeId);
 

@@ -1,5 +1,6 @@
 package com.dlc.modules.api.controller;
 
+import com.dlc.modules.api.service.FitCardPricingService;
 import com.dlc.common.utils.R;
 import com.dlc.modules.api.service.MkCouponService;
 import com.dlc.modules.api.vo.UserInfoVo;
@@ -26,6 +27,9 @@ import java.math.BigDecimal;
 @RestController
 @RequestMapping("/api/mkCoupon")
 public class ApiMkCouponController extends BaseController {
+
+    @Autowired
+    private FitCardPricingService fitCardPricingService;
 
     @Autowired
     private MkCouponService mkCouponService;
@@ -66,6 +70,9 @@ public class ApiMkCouponController extends BaseController {
     public R usableForOrder(Long productId, Integer productBizType, Long storeId, BigDecimal amount,
                             Integer marketingType, HttpServletRequest request) {
         UserInfoVo user = getUserVo(request);
+        if (Integer.valueOf(2).equals(productBizType) && (marketingType == null || marketingType == 0)) {
+            amount = fitCardPricingService.quote(productId, user.getUserId()).getPrice();
+        }
         return R.reOk(mkCouponService.usableForOrder(
                 user, productId, productBizType, storeId, amount, marketingType));
     }

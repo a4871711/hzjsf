@@ -4,10 +4,10 @@ import com.dlc.common.utils.PageUtils;
 import com.dlc.common.utils.Query;
 import com.dlc.common.utils.R;
 import com.dlc.modules.sys.entity.PtCoachFeeRuleEntity;
-import com.dlc.modules.sys.entity.PtProductEntity;
+
 import com.dlc.modules.sys.service.SysCoachFeeRuleService;
 import com.dlc.modules.sys.service.SysPtCoachService;
-import com.dlc.modules.sys.service.SysPtProductService;
+import com.dlc.modules.sys.service.SysPtProductTypeService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,7 +31,7 @@ public class SysCoachFeeRuleController extends AbstractController {
     @Autowired
     private SysPtCoachService sysPtCoachService;
     @Autowired
-    private SysPtProductService sysPtProductService;
+    private SysPtProductTypeService sysPtProductTypeService;
 
     @RequestMapping("/list")
     @RequiresPermissions("sys:commission:list")
@@ -46,17 +46,17 @@ public class SysCoachFeeRuleController extends AbstractController {
 
     /**
      * 分成页专用下拉，避免依赖“教练排班”和“私教商品”菜单权限。
-     * 两类数据都按当前账号的门店地址范围过滤。
+     * 教练按账号门店范围过滤；商品类型是全局主数据，不依赖已有商品。
      */
     @RequestMapping("/options")
     @RequiresPermissions("sys:commission:list")
     public R options() {
         Map<String, Object> params = new HashMap<>();
         params.put("storeIds", ShiroUtils.getUserEntity().getStoreAddrIds());
-        List<PtProductEntity> products = sysPtProductService.queryList(params);
         return R.ok()
                 .put("coaches", sysPtCoachService.queryList(params))
-                .put("products", products);
+                .put("productTypes", sysPtProductTypeService.queryList(new HashMap<String, Object>()))
+                .put("hasLegacyMonthlyLessonOrders", sysCoachFeeRuleService.hasLegacyMonthlyLessonOrders());
     }
 
     @RequestMapping("/info/{id}")

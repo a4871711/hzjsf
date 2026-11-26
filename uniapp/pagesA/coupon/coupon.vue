@@ -1,11 +1,13 @@
 <template>
-	<view class="coupon">
+	<view class="coupon" :class="{'has-pack-entry': !fitCardId}">
 		<view class="navbar">
 			<u-subsection :list="list" mode="subsection" :current="curNow" activeColor="#dd541a"
 				@change="sectionChange"></u-subsection>
+            <view v-if="!fitCardId" class="pack-entry" @click="config.path('/pagesA/coupon_pack/coupon_pack')">购买优惠券包 ›</view>
 		</view>
+		<view class="query-error" v-if="queryError" @click="getCoupon">{{queryError}}</view>
 
-		<view v-if="couponList.length != 0" style="padding-top: 80rpx;">
+		<view v-if="couponList.length != 0" :style="{paddingTop: queryError ? '0' : (fitCardId ? '80rpx' : '150rpx')}">
 			<view class="item-box flex" v-for="item in couponList" :key="item.couponKey" @click="changeCoupon(item)"
 				:class="item.couponStatus == 2 ?'item-gray':''">
 				<view class="item-l flex_col_center">
@@ -21,7 +23,8 @@
 				<view class="item-r">
 					<view class="item-r-t marg_bottom_20">
 						<view class="font_size_32 bold" style="width: 300rpx;">{{item.couponTitle || '--'}}</view>
-						<view class="tips flex_1" v-if="item.couponSource === 'marketing'">
+						<view class="tips flex_1" v-if="item.pendingOrderNo">待支付·可继续</view>
+						<view class="tips flex_1" v-else-if="item.couponSource === 'marketing'">
 							{{item.couponType == 1 ? '满减券' : '折扣券'}}
 						</view>
 						<view class="tips flex_1" v-else-if="item.couponType == 0">普通优惠券</view>
@@ -35,8 +38,8 @@
 				</view> 
 			</view>
 		</view>
-		<view v-else style="margin: 200rpx auto;">
-			<u-empty mode="couponList" icon="/static/image/coupon.png" text="暂无"></u-empty>
+		<view v-else :style="{margin: queryError ? '80rpx auto' : '200rpx auto'}">
+			<u-empty mode="couponList" icon="/static/image/coupon.png" :text="queryError ? '查询未完成' : '暂无'"></u-empty>
 		</view>
 
 		<!-- 弹窗 -->
@@ -52,6 +55,7 @@
 		getMarketingUsableCouponList,
 		getMarketingCouponList
 	} from '@/api/coupon.js'
+	import { getPendingCardCouponOrders } from '@/api/my.js'
 	import tip from '@/components/tip.vue';
 	export default {
 		components: {
@@ -69,6 +73,8 @@
 				storeAddrId: '', // 门店ID
 				fitCardId: '', // 会员ID
 				paySum: '', // 金额
+				queryError: '',
+				couponRequestSeq: 0,
 			};
 		},
 		onLoad(opts) {
@@ -104,6 +110,12 @@
 			},
 			// 获取优惠券
 			async getCoupon() {
+				const requestSeq = ++this.couponRequestSeq;
+				let queryFailed = false;
+				const onQueryFailure = () => {
+					queryFailed = true;
+					return { data: [] };
+				};
 				let data = {
 					couponStatus: this.curNow,
 					storeAddrId: this.storeAddrId,
@@ -111,7 +123,7 @@
 					fitCardId: this.fitCardId,
 					paySum: this.paySum,
 				}
-				const oldRequest = getCouponList(data).catch(() => ({ data: [] }));
+				const oldRequest = getCouponList(data).catch(onQueryFailure);
 				let marketingRequest;
 				if (this.curNow === 0 && this.fitCardId && this.paySum !== '') {
 					marketingRequest = getMarketingUsableCouponList({
@@ -120,13 +132,21 @@
 						storeId: this.storeAddrId,
 						amount: this.paySum,
 						marketingType: 0
-					}).catch(() => ({ data: [] }));
+					}).catch(onQueryFailure);
 				} else {
 					marketingRequest = getMarketingCouponList({
 						useStatus: this.curNow === 0 ? 0 : (this.curNow === 1 ? 1 : 2)
-					}).catch(() => ({ data: [] }));
+					}).catch(onQueryFailure);
 				}
-				const result = await Promise.all([oldRequest, marketingRequest]);
+				const pendingParams = {};
+				if (this.fitCardId) pendingParams.fitCardId = this.fitCardId;
+				if (this.storeAddrId) pendingParams.storeAddrId = this.storeAddrId;
+				const pendingRequest = this.curNow === 0
+					? getPendingCardCouponOrders(pendingParams)
+						.catch(onQueryFailure) : Promise.resolve({ data: [] });
+				const result = await Promise.all([oldRequest, marketingRequest, pendingRequest]);
+				if (requestSeq !== this.couponRequestSeq) return;
+				this.queryError = queryFailed ? '优惠券查询未完成，点击重试' : '';
 				const oldList = (result[0].data || []).map((item) => ({
 					...item,
 					couponSource: 'legacy',
@@ -144,7 +164,11 @@
 					validityTime: item.expireTime,
 					displayKind: Number(item.couponType) === 2 ? 'discount' : 'amount'
 				}));
-				this.couponList = oldList.concat(marketingList);
+				// 待支付券也会出现在未使用列表；优先保留订单信息，避免重复显示或再次创建订单。
+				const available = oldList.concat(marketingList);
+				const pending = result[2].data || [];
+				const keys = new Set(pending.map((item) => item.couponKey));
+				this.couponList = pending.concat(available.filter((item) => !keys.has(item.couponKey)));
 			},
 			cancellation() {
 				this.show = false
@@ -177,6 +201,18 @@
 			z-index: 10;
 			height: 80rpx;
 			background: #fff;
+		}
+        &.has-pack-entry .navbar { height: 150rpx; }
+        &.has-pack-entry .query-error { margin-top: 150rpx; }
+        .pack-entry { height: 60rpx; line-height: 60rpx; text-align: right; color: #dd541a; font-size: 26rpx; }
+		.query-error {
+			margin: 80rpx 0 20rpx;
+			padding: 20rpx;
+			border-radius: 10rpx;
+			color: #b95600;
+			background: #fff4e6;
+			font-size: 24rpx;
+			text-align: center;
 		}
 
 		.item-box {

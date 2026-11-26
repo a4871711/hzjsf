@@ -14,6 +14,8 @@ public class PrivateReportSummaryVo implements Serializable {
 
     /** 有效销售订单数（不含赠送单） */
     private Long salesOrderCount;
+    /** 已退款订单数（状态为已退款或存在退款登记金额的订单） */
+    private Long refundOrderCount;
     /** 产生销售收款的购买门店数 */
     private Long storeCount;
     /** 实收总额（退款前的累计收款） */
@@ -27,8 +29,10 @@ public class PrivateReportSummaryVo implements Serializable {
     private Long totalLessons;
     /** 收入金额（净实收按行折算后 SUM） */
     private BigDecimal income;
-    /** 课时成本（单次收入×按课时提成比例后 SUM，历史固定课时费兼容，缺配按0） */
+    /** 已确定的提成成本；未确定行由costUnknownCount单独标记，不据其计算完整毛利 */
     private BigDecimal cost;
+    /** 成本尚未确定的完成预约数量；大于0时毛利及毛利率为NULL。 */
+    private Long costUnknownCount;
     /** 毛利 = income - cost */
     private BigDecimal grossProfit;
     /** 毛利率(%) = grossProfit/income*100，income=0 显示 0 */
@@ -36,6 +40,11 @@ public class PrivateReportSummaryVo implements Serializable {
 
     public Long getSalesOrderCount() { return salesOrderCount; }
     public void setSalesOrderCount(Long salesOrderCount) { this.salesOrderCount = salesOrderCount; }
+
+    /** 获取已退款订单数 */
+    public Long getRefundOrderCount() { return refundOrderCount; }
+    /** 设置已退款订单数 */
+    public void setRefundOrderCount(Long refundOrderCount) { this.refundOrderCount = refundOrderCount; }
 
     public Long getStoreCount() { return storeCount; }
     public void setStoreCount(Long storeCount) { this.storeCount = storeCount; }
@@ -57,6 +66,9 @@ public class PrivateReportSummaryVo implements Serializable {
 
     public BigDecimal getCost() { return cost; }
     public void setCost(BigDecimal cost) { this.cost = cost; }
+
+    public Long getCostUnknownCount() { return costUnknownCount; }
+    public void setCostUnknownCount(Long costUnknownCount) { this.costUnknownCount = costUnknownCount; }
 
     public BigDecimal getGrossProfit() { return grossProfit; }
     public void setGrossProfit(BigDecimal grossProfit) { this.grossProfit = grossProfit; }

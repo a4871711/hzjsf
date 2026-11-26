@@ -1,5 +1,6 @@
 package com.dlc.modules.api.service.impl;
 
+import com.dlc.common.utils.PrivateContractDates;
 import com.dlc.common.exception.RRException;
 import com.dlc.common.utils.CodeAndMsg;
 import com.dlc.common.utils.OrderNoGenerator;
@@ -10,7 +11,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
-import java.util.Calendar;
+import java.time.LocalDate;
+import java.time.Instant;
 import java.util.Date;
 
 /**
@@ -46,7 +48,7 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
         com.dlc.modules.api.entity.PtPrivateOrderEntity sourceOrder = privateOrderDao.queryObject(orderId);
         boolean unlimited = sourceOrder != null && Integer.valueOf(2).equals(sourceOrder.getLessonLimitType());
         if (!unlimited && lessonCount <= 0) throw new RRException("限次课包总课时必须大于0");
-        Date now = new Date();
+        LocalDate today = LocalDate.now();
         PtMemberPrivateBenefitEntity benefit = new PtMemberPrivateBenefitEntity();
         benefit.setBenefitNo(genBenefitNo());
         benefit.setOrderId(orderId);
@@ -60,7 +62,7 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
         benefit.setFrozenLessons(0);
         benefit.setRemainingLessons(lessonCount);
         // 仅新建合同进入七天等待期；已存在合同在上面的幂等分支直接返回。
-        Date effectiveAt = new Date(now.getTime() + java.util.concurrent.TimeUnit.DAYS.toMillis(7));
+        Date effectiveAt = PrivateContractDates.atStart(today.plusDays(7));
         benefit.setEffectiveAt(effectiveAt);
         benefit.setExpireAt(calcExpireAt(effectiveAt, validityDays));
         if (sourceOrder != null && Integer.valueOf(1).equals(sourceOrder.getSettlementVersion())
@@ -82,10 +84,10 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
     @Override
     public void activateOnFirstCompletion(Long benefitId) {
         PtMemberPrivateBenefitEntity benefit = lockAndGet(benefitId, 1);
-        Date completedAt = new Date();
+        Date completedAt = Date.from(Instant.now());
         // 只处理仍在等待期的正常合同。重复核销、旧合同或已满七天的合同都不再次调整。
         if (Integer.valueOf(1).equals(benefit.getStatus()) && benefit.getEffectiveAt() != null
-                && benefit.getEffectiveAt().after(completedAt)) {
+                && PrivateContractDates.date(benefit.getEffectiveAt()).isAfter(PrivateContractDates.date(completedAt))) {
             if (ptMemberPrivateBenefitDao.activateOnFirstCompletion(benefitId, completedAt) != 1) {
                 throw new RRException("合同生效状态已变化，请刷新后重试");
             }
@@ -122,7 +124,7 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
             throw new RRException(CodeAndMsg.ERROR_BENEFIT_STATUS_ABNORMAL);
         }
         // 过期实时判断,不依赖定时任务(锁内判定,同事务内不会漂移)
-        if (benefit.getExpireAt() != null && !benefit.getExpireAt().after(new Date())) {
+        if (PrivateContractDates.expired(benefit.getExpireAt())) {
             throw new RRException(CodeAndMsg.ERROR_BENEFIT_EXPIRED);
         }
         if (!Integer.valueOf(2).equals(benefit.getLessonLimitType())
@@ -185,14 +187,11 @@ public class MemberPrivateBenefitServiceImpl implements MemberPrivateBenefitServ
         return "PE" + OrderNoGenerator.getOrderIdByTime();
     }
 
-    /** 到期时间:validityDays=-1 长期为 NULL,否则生效时间 + validityDays 天 */
+    /** 到期日期:validityDays=-1 长期为 NULL,否则生效日期 + validityDays 天，到期日全天有效 */
     private Date calcExpireAt(Date effectiveAt, Integer validityDays) {
         if (validityDays == -1) {
             return null;
         }
-        Calendar cal = Calendar.getInstance();
-        cal.setTime(effectiveAt);
-        cal.add(Calendar.DAY_OF_MONTH, validityDays);
-        return cal.getTime();
+        return PrivateContractDates.atStart(PrivateContractDates.date(effectiveAt).plusDays(validityDays));
     }
 }

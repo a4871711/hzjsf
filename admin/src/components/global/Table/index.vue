@@ -210,12 +210,15 @@
 							/>
 						</el-popover>
 						<!-- 单图像 -->
+                        <span v-if="item.type === 'image' && !scope.row[item.prop] && item.emptyText">{{ item.emptyText }}</span>
 						<!-- <img v-if="item.type==='image'"
             :src="scope.row[item.prop]"
             @click="item.handle && item.handle(scope.row)"/> -->
 						<el-popover v-if="item.type === 'image' && scope.row[item.prop] && scope.row[item.prop].search(/.mp4/i) == -1" :placement="item.placement || 'right'" trigger="click">
 							<div><el-image style="width: 300px;height: auto;" :src="scope.row[item.prop] | formatImg" fit="fill"></el-image></div>
-							<el-image :style="item.style || 'width: 80px;height: 80px;'" :src="scope.row[item.prop] | formatImg" fit="contain" slot="reference"></el-image>
+							<el-image :style="item.style || 'width: 80px;height: 80px;'" :src="scope.row[item.prop] | formatImg" fit="contain" slot="reference">
+                                <span v-if="item.imageErrorText" slot="error">{{ item.imageErrorText }}</span>
+                            </el-image>
 						</el-popover>
 
 						<div v-if="item.type === 'image' && scope.row[item.prop] && scope.row[item.prop].search(/.mp4/i) != -1">

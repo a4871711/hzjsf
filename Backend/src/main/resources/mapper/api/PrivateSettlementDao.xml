@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.dlc.modules.api.dao.PrivateSettlementDao">
   <select id="lockBenefitByOrder" resultType="java.util.HashMap">
-    SELECT id, order_id AS orderId, status, pause_started_at AS pauseStartedAt
+    SELECT id, order_id AS orderId, status, pause_started_at AS pauseStartedAt, expire_at AS expireAt
     FROM pt_member_private_benefit WHERE order_id=#{orderId} ORDER BY id LIMIT 1 FOR UPDATE
   </select>
   <select id="lockAppointments" resultType="long">
@@ -20,13 +20,16 @@
     INSERT INTO pt_private_settlement_cycle(order_id,benefit_id,cycle_no,total_cycles,start_at,end_at,
       amount_percent,period_amount,standard_lesson_count,commission_rate,below_standard_lesson_fee)
     VALUES(#{orderId},#{benefitId},#{cycleNo},#{totalCycles},#{startAt},#{endAt},#{amountPercent},
-      #{periodAmount},#{standardLessonCount},#{commissionRate},#{belowStandardLessonFee})
+      #{periodAmount},#{standardLessonCount,jdbcType=INTEGER},#{commissionRate,jdbcType=DECIMAL},
+      #{belowStandardLessonFee,jdbcType=DECIMAL})
   </insert>
   <insert id="insertDetail" useGeneratedKeys="true" keyProperty="id">
     INSERT INTO pt_private_settlement_detail(order_id,benefit_id,cycle_id,appointment_id,coach_id,store_id,
-      lesson_count,settlement_type,grade_rate,theoretical_amount,actual_amount,trade_no,settled_at)
+      lesson_count,settlement_type,grade_rate,theoretical_amount,actual_amount,trade_no,settled_at,
+      course_rate,course_amount,grade_amount)
     VALUES(#{orderId},#{benefitId},#{cycleId},#{appointmentId},#{coachId},#{storeId},#{lessonCount},
-      #{settlementType},#{gradeRate},#{theoreticalAmount},#{theoreticalAmount},#{tradeNo},NOW())
+      #{settlementType},#{gradeRate},#{theoreticalAmount},#{theoreticalAmount},#{tradeNo},NOW(),
+      #{courseRate,jdbcType=DECIMAL},#{courseAmount,jdbcType=DECIMAL},#{gradeAmount,jdbcType=DECIMAL})
   </insert>
   <select id="gradeRate" resultType="java.math.BigDecimal">
     SELECT l.lesson_commission_rate FROM pt_coach c
@@ -61,8 +64,11 @@
     SELECT DISTINCT c.benefit_id FROM pt_private_settlement_cycle c
     INNER JOIN pt_member_private_benefit b ON b.id=c.benefit_id
     INNER JOIN pt_private_order o ON o.id=c.order_id
-    WHERE c.status=0 AND (CASE WHEN TIME(c.end_at)='00:00:00' THEN c.end_at
-      ELSE DATE_ADD(DATE(c.end_at),INTERVAL 1 DAY) END) &lt;= NOW() AND b.status IN (1,2,3)
+    WHERE c.status=0 AND GREATEST(
+      CASE WHEN TIME(c.end_at)='00:00:00' THEN c.end_at ELSE DATE_ADD(DATE(c.end_at),INTERVAL 1 DAY) END,
+      CASE WHEN c.cycle_no=c.total_cycles AND b.expire_at IS NOT NULL
+        THEN DATE_ADD(DATE(b.expire_at),INTERVAL 1 DAY) ELSE c.end_at END
+      ) &lt;= #{now} AND b.status IN (1,2,3)
       AND o.settlement_closed_at IS NULL AND o.deleted=0
       AND o.pay_status=2 AND o.paid_amount &gt;= o.payable_amount ORDER BY c.benefit_id LIMIT 1000
   </select>
@@ -76,7 +82,7 @@
   </update>
   <update id="closeBenefits">
     UPDATE pt_member_private_benefit SET status=4,remaining_lessons=0,frozen_lessons=0,
-      pause_started_at=NULL,updated_at=NOW() WHERE order_id=#{orderId}
+      pause_started_at=NULL,pause_ends_at=NULL,updated_at=NOW() WHERE order_id=#{orderId}
   </update>
   <update id="closeInstallments">
     UPDATE pt_order_installment_plan SET status=4,updated_at=NOW() WHERE order_id=#{orderId} AND status IN (1,3)
@@ -85,14 +91,53 @@
     UPDATE pt_order_installment_bill b INNER JOIN pt_order_installment_plan p ON p.id=b.plan_id
     SET b.status=3,b.updated_at=NOW() WHERE p.order_id=#{orderId} AND b.status IN (0,2)
   </update>
-  <!-- 在清空 pause_started_at 前延后当前周期及未来周期，已结算周期保持不变。 -->
+  <!-- 与 SysMemberBenefitDao.PauseDays 保持一致：按已覆盖的自然日顺延，含手动结束当天。 -->
+  <sql id="PauseDays">
+    CASE WHEN #{endedAt} &lt;= b.pause_started_at THEN 0 ELSE
+      GREATEST(0, DATEDIFF(LEAST(COALESCE(b.pause_ends_at,#{endedAt}),#{endedAt}),b.pause_started_at)
+        + IF(TIME_TO_SEC(TIME(LEAST(COALESCE(b.pause_ends_at,#{endedAt}),#{endedAt})))=0,0,1))
+    END
+  </sql>
+  <!-- 请假所在期只延长结束时间，后续期整体顺延；以请假开始时刻定位，跨期长假也只补一次时长。已结算期不变。 -->
   <update id="extendPausedCycles">
     UPDATE pt_private_settlement_cycle c INNER JOIN pt_member_private_benefit b ON b.id=c.benefit_id
-    SET c.end_at=DATE_ADD(c.end_at,INTERVAL TIMESTAMPDIFF(SECOND,b.pause_started_at,NOW()) SECOND),
+    SET c.end_at=DATE_ADD(c.end_at,INTERVAL (<include refid="PauseDays"/>) DAY),
       c.start_at=CASE WHEN c.start_at &gt; b.pause_started_at
-        THEN DATE_ADD(c.start_at,INTERVAL TIMESTAMPDIFF(SECOND,b.pause_started_at,NOW()) SECOND) ELSE c.start_at END
-    WHERE c.status=0 AND b.status=5 AND b.pause_started_at IS NOT NULL AND c.end_at &gt; b.pause_started_at
+        THEN DATE_ADD(c.start_at,INTERVAL (<include refid="PauseDays"/>) DAY)
+        ELSE c.start_at END
+    WHERE c.status=0 AND b.status IN (1,5) AND b.pause_started_at IS NOT NULL
+      AND c.end_at &gt; b.pause_started_at
       AND b.id IN <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </update>
+  <!-- 尚未上第一节课的周期订单没有周期行；先按整天换算秒数累计，首课建周期时补在第一期并顺延后续期。 -->
+  <update id="accumulatePreStartPause">
+    UPDATE pt_private_order o INNER JOIN pt_member_private_benefit b ON b.order_id=o.id
+    SET o.settlement_pause_seconds=o.settlement_pause_seconds+(<include refid="PauseDays"/>)*86400
+    WHERE o.settlement_version=1 AND o.settlement_mode=2 AND o.settlement_started_at IS NULL
+      AND b.status IN (1,5) AND b.pause_started_at IS NOT NULL AND b.id IN
+      <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </update>
+  <select id="lockFinalCycleAdjustments" resultType="java.util.LinkedHashMap">
+    SELECT o.id AS orderId, o.settlement_cycle_config AS settlementCycleConfig,
+      o.validity_days AS validityDays, o.settlement_adjust_days AS settlementAdjustDays,
+      c.status AS cycleStatus, c.start_at AS startAt, c.end_at AS endAt
+    FROM pt_private_order o INNER JOIN pt_member_private_benefit b ON b.order_id=o.id
+    LEFT JOIN pt_private_settlement_cycle c ON c.order_id=o.id AND c.cycle_no=c.total_cycles
+    WHERE o.settlement_version=1 AND o.settlement_mode=2 AND b.id IN
+      <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+    ORDER BY o.id FOR UPDATE
+  </select>
+  <update id="adjustOrderCycleDays">
+    UPDATE pt_private_order o INNER JOIN pt_member_private_benefit b ON b.order_id=o.id
+    SET o.settlement_adjust_days=o.settlement_adjust_days+#{offsetDays}
+    WHERE o.settlement_version=1 AND o.settlement_mode=2 AND b.id IN
+      <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </update>
+  <update id="adjustFinalCycleEnd">
+    UPDATE pt_private_settlement_cycle c INNER JOIN pt_member_private_benefit b ON b.id=c.benefit_id
+    SET c.end_at=DATE_ADD(c.end_at,INTERVAL #{offsetDays} DAY)
+    WHERE c.status=0 AND c.cycle_no=c.total_cycles AND b.id IN
+      <foreach collection="benefitIds" item="id" open="(" separator="," close=")">#{id}</foreach>
   </update>
   <select id="countMultiCycle" resultType="int">
     SELECT COUNT(*) FROM pt_member_private_benefit b INNER JOIN pt_private_order o ON o.id=b.order_id
@@ -110,8 +155,26 @@
   <!-- 人工销售退费属于扣款，不进入销售收入累计，后续付款不能把人工扣款重新补回。 -->
   <select id="sumSalesIncome" resultType="java.math.BigDecimal">
     SELECT COALESCE(SUM(money),0) FROM coach_trade_detail
-    WHERE coachId=#{coachId} AND orderNo=#{orderNo} AND status=1 AND tradeType=1
+    WHERE orderNo=#{orderNo} AND status=1 AND tradeType=1
       AND LEFT(transactionNumber,8)='PT_SALE_' FOR UPDATE
+  </select>
+  <select id="sumSalesReceived" resultType="java.math.BigDecimal">
+    SELECT COALESCE(SUM(origMoney),0) FROM coach_trade_detail
+    WHERE orderNo=#{orderNo} AND status=1 AND tradeType=1
+      AND LEFT(transactionNumber,8)='PT_SALE_' FOR UPDATE
+  </select>
+  <!-- 同销售人、同实际比例累计舍入；换人或改比例只影响新收款，不追溯覆盖旧到账。 -->
+  <select id="sumSalesReceivedByRate" resultType="java.math.BigDecimal">
+    SELECT COALESCE(SUM(origMoney),0) FROM coach_trade_detail
+    WHERE orderNo=#{orderNo} AND coachId=#{coachId} AND percent=#{rate}
+      AND status=1 AND tradeType=1 AND transactionNumber REGEXP '^PT_SALE_[0-9]'
+    FOR UPDATE
+  </select>
+  <select id="sumSalesIncomeByRate" resultType="java.math.BigDecimal">
+    SELECT COALESCE(SUM(money),0) FROM coach_trade_detail
+    WHERE orderNo=#{orderNo} AND coachId=#{coachId} AND percent=#{rate}
+      AND status=1 AND tradeType=1 AND transactionNumber REGEXP '^PT_SALE_[0-9]'
+    FOR UPDATE
   </select>
   <!-- 无逐期权益天数配置返回NULL，保留旧分期的一次性有效期；新分期只开放已经付款的天数。 -->
   <select id="paidAccessDays" resultType="int">

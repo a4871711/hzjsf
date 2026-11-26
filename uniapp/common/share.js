@@ -20,6 +20,7 @@ export default {
 	onShareTimeline(res) {
 		return {
 			title: this.share.title,
+            query: this.share.query || '',
 			path: this.share.path,
 			imageUrl: this.share.imageUrl,
 		}

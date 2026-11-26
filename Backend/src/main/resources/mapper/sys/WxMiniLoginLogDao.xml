@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.dlc.modules.sys.dao.WxMiniLoginLogDao">
+
+    <sql id="queryConditions">
+        <where>
+            <if test="phone != null and phone.trim() != ''">
+                AND l.phone LIKE CONCAT('%', #{phone}, '%')
+            </if>
+            <if test="nickname != null and nickname.trim() != ''">
+                AND (l.nickname LIKE CONCAT('%', #{nickname}, '%') OR u.nickname LIKE CONCAT('%', #{nickname}, '%'))
+            </if>
+            <if test="loginType != null">
+                AND l.login_type = #{loginType}
+            </if>
+            <if test="startTime != null and startTime.trim() != ''">
+                AND l.login_time &gt;= #{startTime}
+            </if>
+            <if test="endTime != null and endTime.trim() != ''">
+                AND l.login_time &lt;= #{endTime}
+            </if>
+        </where>
+    </sql>
+
+    <insert id="save" parameterType="com.dlc.modules.sys.entity.WxMiniLoginLogEntity" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO wx_mini_login_log
+        (
+            user_id,
+            nickname,
+            phone,
+            open_id,
+            login_type,
+            ip,
+            login_time
+        )
+        VALUES
+        (
+            #{userId},
+            #{nickname},
+            #{phone},
+            #{openId},
+            #{loginType},
+            #{ip},
+            #{loginTime}
+        )
+    </insert>
+
+    <select id="queryList" resultType="com.dlc.modules.sys.entity.WxMiniLoginLogEntity">
+        SELECT
+            l.id,
+            l.user_id AS userId,
+            COALESCE(NULLIF(u.nickname, ''), l.nickname) AS nickname,
+            COALESCE(NULLIF(l.phone, ''), u.phone) AS phone,
+            COALESCE(NULLIF(l.open_id, ''), u.openId) AS openId,
+            l.login_type AS loginType,
+            l.ip,
+            l.login_time AS loginTime
+        FROM wx_mini_login_log l
+        LEFT JOIN user_info u ON u.userId = l.user_id
+        <include refid="queryConditions" />
+        ORDER BY l.login_time DESC, l.id DESC
+        <if test="offset != null and limit != null">
+            LIMIT #{offset}, #{limit}
+        </if>
+    </select>
+
+    <select id="queryTotal" resultType="int">
+        SELECT COUNT(*)
+        FROM wx_mini_login_log l
+        LEFT JOIN user_info u ON u.userId = l.user_id
+        <include refid="queryConditions" />
+    </select>
+
+</mapper>

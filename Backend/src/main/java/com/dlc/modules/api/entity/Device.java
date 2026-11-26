@@ -26,6 +26,9 @@ public class Device implements Serializable {
 
     private BigDecimal devicePrice;
 
+    /** 学生优惠和用券前报价，避免认证过期后自动续费沿用优惠后的实付价。 */
+    private BigDecimal studentBasePrice;
+
     private BigDecimal nextPrice;
     private String nextPriceTitle;
     private BigDecimal nextPrice2;
@@ -370,4 +373,6 @@ public class Device implements Serializable {
 	public void setStoreAddrIds(String storeAddrIds) {
 		this.storeAddrIds = storeAddrIds;
 	}
+    public BigDecimal getStudentBasePrice() { return studentBasePrice; }
+    public void setStudentBasePrice(BigDecimal studentBasePrice) { this.studentBasePrice = studentBasePrice; }
 }

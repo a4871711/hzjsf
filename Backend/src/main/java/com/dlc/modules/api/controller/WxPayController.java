@@ -57,6 +57,10 @@ public class WxPayController extends BaseController {
     @Autowired
     private PrivateOrderService privateOrderService;
     @Autowired
+    private CouponPackService couponPackService;
+    @Autowired
+    private FriendInviteService friendInviteService;
+    @Autowired
     private PtInstallmentService ptInstallmentService;
     @Autowired
     private CardPauseService cardPauseService;
@@ -68,6 +72,8 @@ public class WxPayController extends BaseController {
     private DeviceMapper deviceMapper;
     @Autowired
     private CardOrderMapper cardOrderMapper;
+    @Autowired
+    private CardOrderCancelService cardOrderCancelService;
 
     /**
      *  @Auther:
@@ -413,9 +419,19 @@ public class WxPayController extends BaseController {
         log.info("小程序支付{}", orderNo);
         UserInfoVo userVo = getUserVo(request);
         Map<String, Object> sortMap = null;
-        
+
         try {
-        	Map<String, Object> product = new HashMap<>();
+            if (orderNo != null && orderNo.endsWith(ConfigConstant.COUPON_PACK_ORDER_TYPE)) {
+                Map<String, Object> payment = couponPackService.preparePayment(userVo, orderNo, request);
+                return R.reOk(payment).put("params", payment.get("payParams"));
+            }
+            if (orderNo != null && orderNo.endsWith(ConfigConstant.CARD_ORDER_TYPE)) {
+                // 会员卡支付用数据库实付金额，并与取消流程按订单行串行。
+                sortMap = cardOrderCancelService.preparePayment(
+                        userVo.getUserId(), userVo.getOpenId(), orderNo, request);
+                return R.reOk().put("params", sortMap);
+            }
+            Map<String, Object> product = new HashMap<>();
 	        product.put("orderNo", orderNo);
 	        product.put("body", "矢历运动");
 	        product.put("totalFee", paySum);
@@ -504,9 +520,15 @@ public class WxPayController extends BaseController {
             } else if (ConfigConstant.CARD_PAUSE_FEE_TYPE.equals(orderType)) {
                 log.info("-------付费停卡费支付成功(小程序回调)=========" );
                 cardPauseService.payCallback(orderNo, wallet, transactionId, ConfigConstant.WXPAY);
+            } else if (ConfigConstant.COUPON_PACK_ORDER_TYPE.equals(orderType)) {
+                couponPackService.settle(orderNo, wallet, transactionId);
             } else {
                 log.info("-------微信代扣更新健身卡订单=========" );
                 wxPayService.updateCardOrderPay(orderNo, wallet, transactionId);
+                if (ConfigConstant.CARD_ORDER_TYPE.equals(orderType)) {
+                    // 奖励只接受本入口验签及商户核对后的支付结果，不信任普通订单状态修改接口。
+                    friendInviteService.onVerifiedPaid(orderNo, wallet, transactionId);
+                }
             }
 
             response.getWriter().print(setWechatXml("SUCCESS", "OK"));

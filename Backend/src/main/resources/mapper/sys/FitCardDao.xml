@@ -10,6 +10,8 @@
         <result property="cardName" column="cardName"/>
         <result property="cardPrice" column="cardPrice"/>
         <result property="newUserPrice" column="newUserPrice"/>
+        <result property="studentPrice" column="studentPrice"/>
+        <result property="renewalPlanId" column="renewalPlanId"/>
         <result property="validity" column="validity"/>
         <result property="cardImgUrl" column="cardImgUrl"/>
         <result property="cardRule" column="cardRule"/>
@@ -28,11 +30,11 @@
         <result property="showStoreAddrIds" column="showStoreAddrIds"/>
     </resultMap>
     <sql id="Base_Column_List">
-		cardType,cardName,cardPrice,newUserPrice,validity,cardImgUrl,cardRule,autoPay,status,nextPrice,nextPriceTitle,nextPrice2,nextPriceTitle2,nextPrice3,nextPriceTitle3,costPrice,createdDate,useCount,storeAddrIds,showStoreAddrIds,cardNature
+		cardType,cardName,cardPrice,newUserPrice,studentPrice,renewalPlanId,validity,cardImgUrl,cardRule,autoPay,status,nextPrice,nextPriceTitle,nextPrice2,nextPriceTitle2,nextPrice3,nextPriceTitle3,costPrice,createdDate,useCount,storeAddrIds,showStoreAddrIds,cardNature
 	</sql>
     <select id="queryList" resultType="com.dlc.modules.sys.entity.FitCardEntity" parameterType="map">
         SELECT
-        f.fitCardId,f.cardType,f.cardName,f.cardPrice,f.newUserPrice,f.validity,f.cardImgUrl,f.cardRule,f.createdDate,f.autoPay,f.status,f.nextPrice,f.costPrice,
+        f.fitCardId,f.cardType,f.cardName,f.cardPrice,f.newUserPrice,f.studentPrice,f.renewalPlanId,f.validity,f.cardImgUrl,f.cardRule,f.createdDate,f.autoPay,f.status,f.nextPrice,f.costPrice,
         t.ctName,f.nextPriceTitle,f.nextPrice2,f.nextPriceTitle2,f.nextPrice3,f.nextPriceTitle3,f.storeAddrIds,f.useCount,f.showStoreAddrIds,f.cardNature
         FROM fit_card f INNER JOIN card_type t on t.cardType=f.cardType
         <where>
@@ -81,6 +83,8 @@
         #{cardName},
         #{cardPrice},
         #{newUserPrice},
+        #{studentPrice},
+        #{renewalPlanId,jdbcType=VARCHAR},
         #{validity},
         #{cardImgUrl},
         #{cardRule},
@@ -113,6 +117,8 @@
 		cardName=#{cardName},
 		cardPrice=#{cardPrice},
 		newUserPrice=#{newUserPrice},
+        studentPrice=#{studentPrice},
+        renewalPlanId=#{renewalPlanId,jdbcType=VARCHAR},
 		validity=#{validity},
 		cardImgUrl= #{cardImgUrl},
 		autoPay= #{autoPay},

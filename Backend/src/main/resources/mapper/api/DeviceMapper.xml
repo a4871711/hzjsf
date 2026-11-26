@@ -41,7 +41,7 @@
   </resultMap>
   <sql id="Base_Column_List" >
     deviceId, deviceNo, deviceName, proxyId, deviceImgUrl, storeId, storeAddressId, proxyName, autoPay,
-    phone, devicePrice, imei, addressDetail, addressId, status, inventory, onLineTime, fitCardId,
+    phone, devicePrice, studentBasePrice, imei, addressDetail, addressId, status, inventory, onLineTime, fitCardId,
     createTime,buyCount,validity,storeAddrIds,type,useCount,nextPrice,nextPriceTitle,nextPrice2
       ,nextPriceTitle2,nextPrice3,nextPriceTitle3,validityDate
   </sql>
@@ -637,4 +637,7 @@
     LIMIT 1
   </select>
 
+  <update id="updateStudentBasePrice">
+    UPDATE device SET studentBasePrice = #{price,jdbcType=DECIMAL} WHERE deviceId = #{deviceId}
+  </update>
 </mapper>

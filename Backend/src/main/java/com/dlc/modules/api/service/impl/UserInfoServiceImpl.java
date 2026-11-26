@@ -18,6 +18,7 @@ import com.dlc.modules.api.dao.*;
 import com.dlc.modules.api.entity.*;
 import com.dlc.modules.api.service.RongCloudService;
 import com.dlc.modules.api.service.UserInfoService;
+import com.dlc.modules.api.service.FriendInviteService;
 import com.dlc.modules.api.service.ZfbService;
 import com.dlc.modules.api.vo.UserInfoVo;
 import com.dlc.modules.qd.utils.GetWeiXinCode;
@@ -42,6 +43,9 @@ import java.util.Map;
 @Service
 @Transactional
 public class UserInfoServiceImpl implements UserInfoService {
+    @Autowired
+    private FriendInviteService friendInviteService;
+
 
     static Logger logger = LoggerFactory.getLogger(UserInfoServiceImpl.class);
 
@@ -448,6 +452,7 @@ public class UserInfoServiceImpl implements UserInfoService {
             userInfo.setSex(0);
 
             this.userInfoMapper.insertSelective(userInfo);
+            obj.put("invitationBound", friendInviteService.bindNew(userInfo.getUserId(), req.getParameter("inviteCode")));
             //注册融云账号（暂停用，在绑定手机号码处触发）
             //rongCloudService.getRongCloudToken(userInfo);
             //注册完上面的动作之后，再进行登录操作
