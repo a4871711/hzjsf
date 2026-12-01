@@ -188,7 +188,10 @@
                FROM pt_coach_store_rel r
                LEFT JOIN store_address sa ON sa.storeAddrId = r.store_id
                LEFT JOIN store s ON s.storeId = sa.storeId
-              WHERE r.coach_id = c.id) AS storeNames
+              WHERE r.coach_id = c.id
+              <if test="storeIds != null and storeIds != ''">
+                  AND r.store_id IN (${storeIds})
+              </if>) AS storeNames
         FROM pt_coach c
         WHERE c.deleted = 0
           AND c.status = 1
@@ -213,7 +216,10 @@
                FROM pt_coach_store_rel r
                LEFT JOIN store_address sa ON sa.storeAddrId = r.store_id
                LEFT JOIN store s ON s.storeId = sa.storeId
-              WHERE r.coach_id = c.id) AS storeNames
+              WHERE r.coach_id = c.id
+              <if test="storeIds != null and storeIds != ''">
+                  AND r.store_id IN (${storeIds})
+              </if>) AS storeNames
         FROM pt_coach c
         WHERE c.deleted = 0
           AND c.status = 1

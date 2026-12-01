@@ -348,10 +348,18 @@ public class SysPrivateAppointmentController extends AbstractController {
     }
 
     private Long parseLong(Object val) {
-        if (val == null || val.toString().trim().isEmpty()) {
+        if (val == null) {
             return null;
         }
-        return Long.valueOf(val.toString().trim());
+        String text = val.toString().trim();
+        if (text.isEmpty() || "null".equalsIgnoreCase(text) || "undefined".equalsIgnoreCase(text)) {
+            return null;
+        }
+        try {
+            return Long.valueOf(text);
+        } catch (NumberFormatException e) {
+            throw new RRException("参数不合法", 400);
+        }
     }
 
     private String trim(String val) {

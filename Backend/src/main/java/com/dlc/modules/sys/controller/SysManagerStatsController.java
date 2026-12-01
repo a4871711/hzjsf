@@ -1,5 +1,6 @@
 package com.dlc.modules.sys.controller;
 
+import com.dlc.common.exception.RRException;
 import com.dlc.common.utils.R;
 import com.dlc.modules.sys.entity.SysUserEntity;
 import com.dlc.modules.sys.service.SysManagerStatsService;
@@ -36,9 +37,6 @@ public class SysManagerStatsController extends AbstractController {
             return R.error(401, "未登录");
         }
         Long parsedStoreAddrId = parseOptionalPositiveLong(storeAddrId);
-        if (StringUtils.isNotBlank(storeAddrId) && parsedStoreAddrId == null) {
-            return R.error(400, "门店参数不合法");
-        }
         Map<String, Object> data = sysManagerStatsService.overview(user, parsedStoreAddrId, sdate, edate);
         return R.ok().put("data", data);
     }
@@ -58,9 +56,6 @@ public class SysManagerStatsController extends AbstractController {
             return R.error(401, "未登录");
         }
         Long parsedStoreAddrId = parseOptionalPositiveLong(storeAddrId);
-        if (StringUtils.isNotBlank(storeAddrId) && parsedStoreAddrId == null) {
-            return R.error(400, "门店参数不合法");
-        }
         Map<String, Object> data = sysManagerStatsService.transactions(
                 user, parsedStoreAddrId, sdate, edate, bizType, page, limit);
         return R.ok().put("data", data);
@@ -70,11 +65,18 @@ public class SysManagerStatsController extends AbstractController {
         if (StringUtils.isBlank(value)) {
             return null;
         }
-        try {
-            long parsed = Long.parseLong(value.trim());
-            return parsed > 0L ? parsed : null;
-        } catch (NumberFormatException e) {
+        String text = value.trim();
+        if ("null".equalsIgnoreCase(text) || "undefined".equalsIgnoreCase(text)) {
             return null;
+        }
+        try {
+            long parsed = Long.parseLong(text);
+            if (parsed <= 0L) {
+                throw new RRException("门店参数不合法", 400);
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            throw new RRException("门店参数不合法", 400);
         }
     }
 }
