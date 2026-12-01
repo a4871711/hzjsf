@@ -70,7 +70,10 @@
 		'sys:store:storeStats',
 		'sys:sysCoupon:tungouCouponCheck',
 		'sys:store:storemember',
-		'sys:incomepaydetail:list'
+		'sys:incomepaydetail:list',
+		'sys:privateAppointment:list',
+		'sys:privateAppointment:coachBook',
+		'sys:managerStats:overview'
 	]
 	
 	onLoad(() => {
@@ -93,7 +96,7 @@
 	
 	function toAgreement(type, title) {
 		uni.navigateTo({
-			url: `/pagesA/agreemen/agreement?type=${type}&title=${title}`
+			url: `/pagesA/agreement/agreement?type=${type}&title=${title}`
 		})
 	}
 	
@@ -104,24 +107,24 @@
 		if(!check) return
 		
 		login(formData.value).then(res => {
-			if(checkData.value.remember.length > 0) {
+			if(checkData.value.remember && checkData.value.remember.length > 0) {
 				uni.setStorageSync('account', {username: formData.value.username, password: formData.value.password})
 			}
 			
 			uni.setStorageSync('token', res.token)
 			uni.setStorageSync('user', res)
 			
-			getEnvList().then(res => {
-				uni.setStorageSync('envList', res)
+			getEnvList().then(envRes => {
+				uni.setStorageSync('envList', Array.isArray(envRes) ? envRes : [])
 				
 				toolTip.success('登录成功')
 				
 				if(!checkEnv(env) || !checkEnv(false)) {
-					uni.navigateTo({
+					uni.reLaunch({
 						url: '/pages/env/env'
 					})
 				}else{
-					uni.navigateTo({
+					uni.reLaunch({
 						url: '/pages/index/index'
 					})
 				}

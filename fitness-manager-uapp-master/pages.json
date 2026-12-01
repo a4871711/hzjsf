@@ -1,5 +1,5 @@
 {
-	"pages": [ //pages数组中第一项表示应用启动页，参考：https://uniapp.dcloud.io/collocation/pages
+	"pages": [
 		{
 			"path": "pages/index/index",
 			"style": {
@@ -45,6 +45,20 @@
 					"path": "agreement/agreement",
 					"style": {
 						"navigationBarTitleText": "协议"
+					}
+				},
+				{
+					"path": "orderDetail/orderDetail",
+					"style": {
+						"navigationBarTitleText": "交易明细",
+						"enablePullDownRefresh": true,
+						"backgroundTextStyle": "dark"
+					}
+				},
+				{
+					"path": "pt/coachBook",
+					"style": {
+						"navigationBarTitleText": "帮教练代预约"
 					}
 				}
 			]
