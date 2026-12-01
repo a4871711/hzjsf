@@ -317,6 +317,8 @@
 
 	let memberSearchTimer = null
 	let memberReqSeq = 0
+	let productReqSeq = 0
+	let storeReqSeq = 0
 	let slotReqSeq = 0
 
 	const canQuerySlots = computed(() => {
@@ -393,24 +395,32 @@
 		}
 		if (!changed) return
 
-		// 切换教练后清空下游已选项
+		// 切换教练后清空下游已选项，并作废在途的下游请求
+		++productReqSeq
+		++storeReqSeq
+		++slotReqSeq
+
 		selectedMember.value = null
 		memberKeyword.value = ''
 		memberList.value = []
 
 		selectedProduct.value = null
 		productList.value = []
+		productLoading.value = false
+		productError.value = ''
 
 		selectedStore.value = null
 		bookingStoreList.value = []
+		storeLoading.value = false
+		storeError.value = ''
 
 		selectedSlot.value = null
 		slotList.value = []
+		slotLoading.value = false
 		slotError.value = ''
 
-		// 预拉取该教练可用会员与课程
+		// 预拉取该教练可用会员（课程等选定会员后再按会员可用课包拉取）
 		loadMemberOptions()
-		loadProductOptions()
 	}
 
 	function openMemberPopup() {
@@ -469,15 +479,22 @@
 		}
 		if (!changed) return
 
-		// 选中会员后重置课程/门店/时段，并拉取该会员可用课程
+		// 选中会员后重置课程/门店/时段并作废旧的门店/时段请求，再拉取该会员可用课程
+		++storeReqSeq
+		++slotReqSeq
+
 		selectedProduct.value = null
 		productList.value = []
+		productError.value = ''
 
 		selectedStore.value = null
 		bookingStoreList.value = []
+		storeLoading.value = false
+		storeError.value = ''
 
 		selectedSlot.value = null
 		slotList.value = []
+		slotLoading.value = false
 		slotError.value = ''
 
 		loadProductOptions()
@@ -499,18 +516,18 @@
 	}
 
 	function loadProductOptions() {
-		if (!selectedCoach.value) return
+		if (!selectedCoach.value || !selectedMember.value) return
+		const seq = ++productReqSeq
 		productLoading.value = true
 		productError.value = ''
 
 		const params = {
-			coachId: selectedCoach.value.id
-		}
-		if (selectedMember.value && selectedMember.value.id != null) {
-			params.memberId = selectedMember.value.id
+			coachId: selectedCoach.value.id,
+			memberId: selectedMember.value.id
 		}
 		getPtProductOptions(params, false)
 			.then((res) => {
+				if (seq !== productReqSeq) return
 				productLoading.value = false
 				productList.value = normalizeList(res)
 				// 若已选会员且仅有一个可用商品，自动选中并联动拉取上课门店
@@ -519,6 +536,7 @@
 				}
 			})
 			.catch((err) => {
+				if (seq !== productReqSeq) return
 				productLoading.value = false
 				productList.value = []
 				productError.value = extractErrMsg(err, '获取私教课程失败')
@@ -537,10 +555,13 @@
 		selectedProduct.value = item
 		if (!changed && bookingStoreList.value.length > 0) return
 
+		++slotReqSeq
 		selectedStore.value = null
 		bookingStoreList.value = []
+		storeError.value = ''
 		selectedSlot.value = null
 		slotList.value = []
+		slotLoading.value = false
 		slotError.value = ''
 
 		loadBookingStores()
@@ -563,6 +584,7 @@
 
 	function loadBookingStores() {
 		if (!selectedCoach.value || !selectedProduct.value) return
+		const seq = ++storeReqSeq
 		storeLoading.value = true
 		storeError.value = ''
 
@@ -574,6 +596,7 @@
 			false
 		)
 			.then((res) => {
+				if (seq !== storeReqSeq) return
 				storeLoading.value = false
 				const list = normalizeList(res)
 				bookingStoreList.value = list
@@ -589,6 +612,7 @@
 				}
 			})
 			.catch((err) => {
+				if (seq !== storeReqSeq) return
 				storeLoading.value = false
 				bookingStoreList.value = []
 				storeError.value = extractErrMsg(err, '获取上课门店失败')

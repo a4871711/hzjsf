@@ -22,7 +22,7 @@
 				<view class="tx-row-1 flx_between">
 					<text class="tx-store">{{ formatRowOneLeft(item) }}</text>
 					<text class="tx-amount" :class="{ 'is-refund': item.isRefund }">
-						{{ item.isRefund ? '-' : '' }}{{ formatMoney(item.amount) }}元
+						{{ formatSignedAmount(item) }}
 					</text>
 				</view>
 
@@ -167,6 +167,20 @@
 		const num = Number(val)
 		if (Number.isNaN(num)) return String(val)
 		return Number.isInteger(num) ? String(num) : String(parseFloat(num.toFixed(2)))
+	}
+
+	function formatSignedAmount(item) {
+		if (!item) return '0元'
+		const raw = item.amount
+		const num = Number(raw)
+		if (item.isRefund) {
+			if (!Number.isNaN(num)) {
+				return `-${formatMoney(Math.abs(num))}元`
+			}
+			const cleaned = String(raw || '0').replace(/^-+/, '')
+			return `-${cleaned}元`
+		}
+		return `${formatMoney(raw)}元`
 	}
 
 	function formatRowOneLeft(item) {
