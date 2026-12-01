@@ -1,0 +1,726 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<!--
+  管理端小程序：全渠道营收总览与交易明细查询。
+  口径要点：
+    1) 所有门店过滤统一锚定 store_address.storeAddrId，参数 storeAddrIds 为已校验的 Long 列表；
+    2) self_card / auto_renew 按 card_order.realPayment 统计且 > 0，用美团/抖音券全额抵扣换卡的 0 元单
+       不重复计入自助购卡笔数与金额，差价部分才入 self_card；
+    3) meituan / douyin 兼容历史未回填行：金额 COALESCE(c.verify_amount, sc.verify_price, c.couponPrice, 0)，
+       门店 COALESCE(c.verify_store_addr_id, 单店数字 storeAddrIds)；
+    4) pt 走现金流口径：income_pay_detail (payType=14 收款 - payType=9 关联非删除私教单退款)，
+       自动覆盖全款(后缀b)、分期首付(主单后缀b或独立单后缀9)与分期还款(后缀a)，并排除 0 元赠课；
+    5) UNION ALL 合并 9 类时全部字符串列统一 CONVERT(... USING utf8mb4) COLLATE utf8mb4_unicode_ci，
+       避免 MySQL 8 新旧表混排报 Illegal mix of collations。
+-->
+<mapper namespace="com.dlc.modules.sys.dao.SysManagerStatsDao">
+
+    <sql id="StoreIdIn">
+        <foreach collection="storeAddrIds" item="sid" open="(" separator="," close=")">
+            #{sid}
+        </foreach>
+    </sql>
+
+    <!-- ==================== 公共表达式 ==================== -->
+
+    <sql id="CouponStoreExpr">
+        COALESCE(
+            c.verify_store_addr_id,
+            CASE WHEN TRIM(COALESCE(c.storeAddrIds, '')) REGEXP '^[0-9]+$'
+                 THEN CAST(TRIM(c.storeAddrIds) AS UNSIGNED)
+                 ELSE NULL END
+        )
+    </sql>
+
+    <sql id="CouponAmountExpr">
+        COALESCE(c.verify_amount, sc.verify_price, c.couponPrice, 0)
+    </sql>
+
+    <sql id="PtJoins">
+        FROM income_pay_detail ipd
+        LEFT JOIN pt_private_order o_direct
+               ON o_direct.order_no = CONVERT(ipd.orderNo USING utf8mb4) COLLATE utf8mb4_unicode_ci
+              AND o_direct.deleted = 0
+        LEFT JOIN pt_order_installment_bill ib
+               ON ib.pay_order_no = CONVERT(ipd.orderNo USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        LEFT JOIN pt_order_installment_plan ip
+               ON ip.id = ib.plan_id
+        LEFT JOIN pt_private_order o_bill
+               ON o_bill.id = ip.order_id
+              AND o_bill.deleted = 0
+    </sql>
+
+    <sql id="PtStoreExpr">
+        COALESCE(o_direct.store_id, o_bill.store_id)
+    </sql>
+
+    <sql id="VipCardStoreExpr">
+        COALESCE(
+            b.store_addr_id,
+            (SELECT MIN(sa_fb.storeAddrId) FROM store_address sa_fb WHERE sa_fb.storeId = b.store_id)
+        )
+    </sql>
+
+    <sql id="VipTransferStoreExpr">
+        COALESCE(
+            t.from_store_addr_id,
+            b.store_addr_id,
+            (SELECT MIN(sa_fb.storeAddrId) FROM store_address sa_fb WHERE sa_fb.storeId = t.from_store_id)
+        )
+    </sql>
+
+    <sql id="PauseFeeStoreExpr">
+        COALESCE(t.store_addr_id, co.storeAddressId, u.nowStoreId)
+    </sql>
+
+    <!-- ==================== 9 类统一过滤条件（总览与明细共用，保证口径 100% 一致） ==================== -->
+
+    <sql id="SelfCardWhere">
+        c.status = 4
+        AND COALESCE(c.payType, 0) &lt;&gt; 13
+        AND COALESCE(c.realPayment, 0) &gt; 0
+        AND c.finishTime BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND c.storeAddressId IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <sql id="AutoRenewWhere">
+        c.status = 4
+        AND c.payType = 13
+        AND COALESCE(c.realPayment, 0) &gt; 0
+        AND c.finishTime BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND c.storeAddressId IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <sql id="MeituanWhere">
+        c.couponType = 2
+        AND c.couponStatus IN (0, 1, 2, 3)
+        AND c.createdDate BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND <include refid="CouponStoreExpr"/> IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <sql id="DouyinWhere">
+        c.couponType = 1
+        AND c.couponStatus IN (0, 1, 2, 3)
+        AND c.createdDate BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND <include refid="CouponStoreExpr"/> IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <sql id="PtWhere">
+        ipd.tradeStatus = 3
+        AND COALESCE(ipd.money, 0) &gt; 0
+        AND (
+            (ipd.payType = 14 AND (o_direct.id IS NOT NULL OR o_bill.id IS NOT NULL))
+            OR (ipd.payType = 9 AND o_direct.id IS NOT NULL)
+        )
+        AND COALESCE(o_direct.order_source, o_bill.order_source, 0) &lt;&gt; 1
+        AND COALESCE(ipd.transactionTime, ipd.createdDate) BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND <include refid="PtStoreExpr"/> IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <sql id="VipCardWhere">
+        b.status &lt;&gt; 9
+        AND b.created_date BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND <include refid="VipCardStoreExpr"/> IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <sql id="VipTransferWhere">
+        t.service_fee &gt; 0
+        AND t.status &lt;&gt; 10
+        AND t.created_date BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND <include refid="VipTransferStoreExpr"/> IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <sql id="PauseFeeWhere">
+        t.pause_type = 1
+        AND t.status NOT IN (10, 3)
+        AND COALESCE(t.amount, 0) &gt; 0
+        AND COALESCE(t.pay_time, t.created_date) BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND <include refid="PauseFeeStoreExpr"/> IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <sql id="CouponPackWhere">
+        o.order_status = 1
+        AND o.paid_time BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND o.purchase_store_addr_id IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <!-- ==================== 1) 营收总览聚合（9 大类目一次返回） ==================== -->
+
+    <select id="queryOverviewStats" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            'self_card' AS bizType,
+            ROUND(COALESCE(SUM(COALESCE(c.realPayment, 0)), 0), 2) AS grossAmount,
+            0.00 AS refundAmount,
+            ROUND(COALESCE(SUM(COALESCE(c.realPayment, 0)), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        FROM card_order c
+        WHERE <include refid="SelfCardWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'auto_renew' AS bizType,
+            ROUND(COALESCE(SUM(COALESCE(c.realPayment, 0)), 0), 2) AS grossAmount,
+            0.00 AS refundAmount,
+            ROUND(COALESCE(SUM(COALESCE(c.realPayment, 0)), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        FROM card_order c
+        WHERE <include refid="AutoRenewWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'meituan' AS bizType,
+            ROUND(COALESCE(SUM(<include refid="CouponAmountExpr"/>), 0), 2) AS grossAmount,
+            0.00 AS refundAmount,
+            ROUND(COALESCE(SUM(<include refid="CouponAmountExpr"/>), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        FROM coupon c
+        LEFT JOIN sys_coupon sc ON sc.sysCouponId = c.sysCouponId
+        WHERE <include refid="MeituanWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'douyin' AS bizType,
+            ROUND(COALESCE(SUM(<include refid="CouponAmountExpr"/>), 0), 2) AS grossAmount,
+            0.00 AS refundAmount,
+            ROUND(COALESCE(SUM(<include refid="CouponAmountExpr"/>), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        FROM coupon c
+        LEFT JOIN sys_coupon sc ON sc.sysCouponId = c.sysCouponId
+        WHERE <include refid="DouyinWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'pt' AS bizType,
+            ROUND(COALESCE(SUM(CASE WHEN ipd.payType = 14 THEN COALESCE(ipd.money, 0) ELSE 0 END), 0), 2) AS grossAmount,
+            ROUND(COALESCE(SUM(CASE WHEN ipd.payType = 9 THEN COALESCE(ipd.money, 0) ELSE 0 END), 0), 2) AS refundAmount,
+            ROUND(COALESCE(SUM(CASE WHEN ipd.payType = 9 THEN -COALESCE(ipd.money, 0) ELSE COALESCE(ipd.money, 0) END), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        <include refid="PtJoins"/>
+        WHERE <include refid="PtWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'vip_card' AS bizType,
+            ROUND(COALESCE(SUM(COALESCE(b.origin_price, 0)), 0), 2) AS grossAmount,
+            0.00 AS refundAmount,
+            ROUND(COALESCE(SUM(COALESCE(b.origin_price, 0)), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        FROM vip_benefit b
+        WHERE <include refid="VipCardWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'vip_transfer' AS bizType,
+            ROUND(COALESCE(SUM(COALESCE(t.service_fee, 0)), 0), 2) AS grossAmount,
+            ROUND(COALESCE(SUM(CASE WHEN t.refund_status = 1 THEN COALESCE(t.service_fee, 0) ELSE 0 END), 0), 2) AS refundAmount,
+            ROUND(COALESCE(SUM(CASE WHEN t.refund_status = 1 THEN 0 ELSE COALESCE(t.service_fee, 0) END), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        FROM vip_benefit_transfer t
+        LEFT JOIN vip_benefit b ON b.vip_benefit_id = t.vip_benefit_id
+        WHERE <include refid="VipTransferWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'pause_fee' AS bizType,
+            ROUND(COALESCE(SUM(COALESCE(t.amount, 0)), 0), 2) AS grossAmount,
+            0.00 AS refundAmount,
+            ROUND(COALESCE(SUM(COALESCE(t.amount, 0)), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        FROM card_pause_record t
+        LEFT JOIN card_order co ON co.cardOrderId = t.card_order_id
+        LEFT JOIN user_info u ON u.userId = t.user_id
+        WHERE <include refid="PauseFeeWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'coupon_pack' AS bizType,
+            ROUND(COALESCE(SUM(COALESCE(o.payable_amount, 0)), 0), 2) AS grossAmount,
+            0.00 AS refundAmount,
+            ROUND(COALESCE(SUM(COALESCE(o.payable_amount, 0)), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        FROM mk_coupon_pack_order o
+        WHERE <include refid="CouponPackWhere"/>
+    </select>
+
+    <!-- ==================== 2) 单分类汇总（单表查，性能最优） ==================== -->
+
+    <select id="querySelfCardSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(COALESCE(c.realPayment, 0)), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM card_order c
+        WHERE <include refid="SelfCardWhere"/>
+    </select>
+
+    <select id="queryAutoRenewSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(COALESCE(c.realPayment, 0)), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM card_order c
+        WHERE <include refid="AutoRenewWhere"/>
+    </select>
+
+    <select id="queryMeituanSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(<include refid="CouponAmountExpr"/>), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM coupon c
+        LEFT JOIN sys_coupon sc ON sc.sysCouponId = c.sysCouponId
+        WHERE <include refid="MeituanWhere"/>
+    </select>
+
+    <select id="queryDouyinSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(<include refid="CouponAmountExpr"/>), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM coupon c
+        LEFT JOIN sys_coupon sc ON sc.sysCouponId = c.sysCouponId
+        WHERE <include refid="DouyinWhere"/>
+    </select>
+
+    <select id="queryPtSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(CASE WHEN ipd.payType = 9 THEN -COALESCE(ipd.money, 0) ELSE COALESCE(ipd.money, 0) END), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        <include refid="PtJoins"/>
+        WHERE <include refid="PtWhere"/>
+    </select>
+
+    <select id="queryVipCardSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(COALESCE(b.origin_price, 0)), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM vip_benefit b
+        WHERE <include refid="VipCardWhere"/>
+    </select>
+
+    <select id="queryVipTransferSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(CASE WHEN t.refund_status = 1 THEN 0 ELSE COALESCE(t.service_fee, 0) END), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM vip_benefit_transfer t
+        LEFT JOIN vip_benefit b ON b.vip_benefit_id = t.vip_benefit_id
+        WHERE <include refid="VipTransferWhere"/>
+    </select>
+
+    <select id="queryPauseFeeSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(COALESCE(t.amount, 0)), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM card_pause_record t
+        LEFT JOIN card_order co ON co.cardOrderId = t.card_order_id
+        LEFT JOIN user_info u ON u.userId = t.user_id
+        WHERE <include refid="PauseFeeWhere"/>
+    </select>
+
+    <select id="queryCouponPackSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(COALESCE(o.payable_amount, 0)), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM mk_coupon_pack_order o
+        WHERE <include refid="CouponPackWhere"/>
+    </select>
+
+    <sql id="StoreNameExpr">
+        COALESCE(
+            NULLIF(TRIM(CONVERT(sa.storeName USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+            CONVERT(s.storeName USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+            CONVERT('' USING utf8mb4) COLLATE utf8mb4_unicode_ci
+        )
+    </sql>
+
+    <!-- ==================== 3) 9 类交易明细 SQL 片段（单表与 UNION ALL 共用） ==================== -->
+
+    <sql id="SelfCardSelect">
+        SELECT
+            CONVERT(CONCAT('self_card_', c.cardOrderId) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('self_card' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('自助购卡' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            c.storeAddressId AS storeAddrId,
+            <include refid="StoreNameExpr"/> AS storeName,
+            CONVERT(COALESCE(NULLIF(TRIM(fc.cardName), ''), '会员卡') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS itemName,
+            ROUND(COALESCE(c.realPayment, 0), 2) AS amount,
+            0 AS isRefund,
+            CONVERT(COALESCE(u.nickname, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT(COALESCE(u.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT(CASE WHEN c.couponId IS NOT NULL OR c.memberCouponId IS NOT NULL THEN '用券抵扣差价' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(c.finishTime, '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(COALESCE(c.orderNo, CAST(c.cardOrderId AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            c.finishTime AS sortTime
+        FROM card_order c
+        LEFT JOIN fit_card fc ON fc.fitCardId = c.cardId
+        LEFT JOIN store_address sa ON sa.storeAddrId = c.storeAddressId
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        LEFT JOIN user_info u ON u.userId = c.userId
+        WHERE <include refid="SelfCardWhere"/>
+    </sql>
+
+    <sql id="AutoRenewSelect">
+        SELECT
+            CONVERT(CONCAT('auto_renew_', c.cardOrderId) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('auto_renew' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('自动续费' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            c.storeAddressId AS storeAddrId,
+            <include refid="StoreNameExpr"/> AS storeName,
+            CONVERT(COALESCE(NULLIF(TRIM(fc.cardName), ''), '自动续费会员卡') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS itemName,
+            ROUND(COALESCE(c.realPayment, 0), 2) AS amount,
+            0 AS isRefund,
+            CONVERT(COALESCE(u.nickname, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT(COALESCE(u.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT('微信代扣' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(c.finishTime, '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(COALESCE(c.orderNo, CAST(c.cardOrderId AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            c.finishTime AS sortTime
+        FROM card_order c
+        LEFT JOIN fit_card fc ON fc.fitCardId = c.cardId
+        LEFT JOIN store_address sa ON sa.storeAddrId = c.storeAddressId
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        LEFT JOIN user_info u ON u.userId = c.userId
+        WHERE <include refid="AutoRenewWhere"/>
+    </sql>
+
+    <sql id="MeituanSelect">
+        SELECT
+            CONVERT(CONCAT('meituan_', c.couponId) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('meituan' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('美团核销' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            <include refid="CouponStoreExpr"/> AS storeAddrId,
+            COALESCE(
+                NULLIF(TRIM(CONVERT(sa.storeName USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                NULLIF(TRIM(CONVERT(s.storeName USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                CONVERT(CASE WHEN COALESCE(c.storeAddrIds, '') LIKE '%,%' THEN '多店通用' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            ) AS storeName,
+            COALESCE(
+                NULLIF(TRIM(CONVERT(c.verify_deal_title USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                NULLIF(TRIM(CONVERT(c.couponTitle USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                NULLIF(TRIM(CONVERT(sc.couponTitle USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                CONVERT('美团团购券' USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            ) AS itemName,
+            ROUND(<include refid="CouponAmountExpr"/>, 2) AS amount,
+            0 AS isRefund,
+            CONVERT(COALESCE(u.nickname, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT(COALESCE(u.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT(CASE c.amount_source WHEN 1 THEN '平台实付' WHEN 2 THEN '团购参考价' WHEN 3 THEN '券面值兜底' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(c.createdDate, '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(COALESCE(NULLIF(TRIM(c.verify_code), ''), CAST(c.couponId AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            c.createdDate AS sortTime
+        FROM coupon c
+        LEFT JOIN sys_coupon sc ON sc.sysCouponId = c.sysCouponId
+        LEFT JOIN store_address sa ON sa.storeAddrId = <include refid="CouponStoreExpr"/>
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        LEFT JOIN user_info u ON u.userId = c.userId
+        WHERE <include refid="MeituanWhere"/>
+    </sql>
+
+    <sql id="DouyinSelect">
+        SELECT
+            CONVERT(CONCAT('douyin_', c.couponId) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('douyin' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('抖音核销' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            <include refid="CouponStoreExpr"/> AS storeAddrId,
+            COALESCE(
+                NULLIF(TRIM(CONVERT(sa.storeName USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                NULLIF(TRIM(CONVERT(s.storeName USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                CONVERT(CASE WHEN COALESCE(c.storeAddrIds, '') LIKE '%,%' THEN '多店通用' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            ) AS storeName,
+            COALESCE(
+                NULLIF(TRIM(CONVERT(c.verify_deal_title USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                NULLIF(TRIM(CONVERT(c.couponTitle USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                NULLIF(TRIM(CONVERT(sc.couponTitle USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                CONVERT('抖音团购券' USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            ) AS itemName,
+            ROUND(<include refid="CouponAmountExpr"/>, 2) AS amount,
+            0 AS isRefund,
+            CONVERT(COALESCE(u.nickname, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT(COALESCE(u.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT(CASE c.amount_source WHEN 1 THEN '平台实付' WHEN 2 THEN '团购参考价' WHEN 3 THEN '券面值兜底' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(c.createdDate, '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(COALESCE(NULLIF(TRIM(c.verify_code), ''), CAST(c.couponId AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            c.createdDate AS sortTime
+        FROM coupon c
+        LEFT JOIN sys_coupon sc ON sc.sysCouponId = c.sysCouponId
+        LEFT JOIN store_address sa ON sa.storeAddrId = <include refid="CouponStoreExpr"/>
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        LEFT JOIN user_info u ON u.userId = c.userId
+        WHERE <include refid="DouyinWhere"/>
+    </sql>
+
+    <sql id="PtSelect">
+        SELECT
+            CONVERT(CONCAT('pt_', ipd.incomePayDetailId) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('pt' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('私教收入' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            <include refid="PtStoreExpr"/> AS storeAddrId,
+            <include refid="StoreNameExpr"/> AS storeName,
+            CONVERT(CASE
+                WHEN ipd.payType = 9 THEN CONCAT(COALESCE(NULLIF(TRIM(o_direct.product_name), ''), '私教课程'), '（退款）')
+                WHEN ib.id IS NOT NULL THEN CONCAT(
+                    COALESCE(NULLIF(TRIM(o_direct.product_name), ''), NULLIF(TRIM(o_bill.product_name), ''), '私教课程'),
+                    '（第', ib.period_no, '/', COALESCE(ip.installment_count, ib.period_no), '期）')
+                ELSE COALESCE(NULLIF(TRIM(o_direct.product_name), ''), NULLIF(TRIM(o_bill.product_name), ''), '私教课程')
+            END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS itemName,
+            ROUND(COALESCE(ipd.money, 0), 2) AS amount,
+            CASE WHEN ipd.payType = 9 THEN 1 ELSE 0 END AS isRefund,
+            COALESCE(
+                NULLIF(TRIM(CONVERT(o_direct.member_name USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                NULLIF(TRIM(CONVERT(o_bill.member_name USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                CONVERT(u.nickname USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                CONVERT('' USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            ) AS memberName,
+            COALESCE(
+                NULLIF(TRIM(CONVERT(o_direct.member_mobile USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                NULLIF(TRIM(CONVERT(o_bill.member_mobile USING utf8mb4) COLLATE utf8mb4_unicode_ci), ''),
+                CONVERT(u.phone USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                CONVERT('' USING utf8mb4) COLLATE utf8mb4_unicode_ci
+            ) AS phone,
+            CONVERT(CASE
+                WHEN ipd.payType = 9 THEN '私教退款'
+                WHEN ib.id IS NOT NULL THEN CONCAT('分期第', ib.period_no, '/', COALESCE(ip.installment_count, ib.period_no), '期')
+                ELSE ''
+            END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(COALESCE(ipd.transactionTime, ipd.createdDate), '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(COALESCE(ipd.orderNo, CAST(ipd.incomePayDetailId AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            COALESCE(ipd.transactionTime, ipd.createdDate) AS sortTime
+        <include refid="PtJoins"/>
+        LEFT JOIN store_address sa ON sa.storeAddrId = <include refid="PtStoreExpr"/>
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        LEFT JOIN user_info u ON u.userId = COALESCE(o_direct.member_id, o_bill.member_id, ipd.userId)
+        WHERE <include refid="PtWhere"/>
+    </sql>
+
+    <sql id="VipCardSelect">
+        SELECT
+            CONVERT(CONCAT('vip_card_', b.vip_benefit_id) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('vip_card' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('VIP权益卡' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            <include refid="VipCardStoreExpr"/> AS storeAddrId,
+            <include refid="StoreNameExpr"/> AS storeName,
+            CONVERT(COALESCE(NULLIF(TRIM(vc.card_name), ''), 'VIP权益卡') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS itemName,
+            ROUND(COALESCE(b.origin_price, 0), 2) AS amount,
+            0 AS isRefund,
+            CONVERT(COALESCE(ou.nickname, hu.nickname, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT(COALESCE(ou.phone, hu.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT('' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(b.created_date, '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(COALESCE(b.source_order_no, CAST(b.vip_benefit_id AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            b.created_date AS sortTime
+        FROM vip_benefit b
+        LEFT JOIN vip_benefit_card vc ON vc.vip_card_id = b.vip_card_id
+        LEFT JOIN store_address sa ON sa.storeAddrId = <include refid="VipCardStoreExpr"/>
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        LEFT JOIN user_info ou ON ou.userId = b.origin_user_id
+        LEFT JOIN user_info hu ON hu.userId = b.user_id
+        WHERE <include refid="VipCardWhere"/>
+    </sql>
+
+    <sql id="VipTransferSelect">
+        SELECT
+            CONVERT(CONCAT('vip_transfer_', t.transfer_id) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('vip_transfer' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('转让手续费' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            <include refid="VipTransferStoreExpr"/> AS storeAddrId,
+            <include refid="StoreNameExpr"/> AS storeName,
+            CONVERT(CONCAT(
+                COALESCE(NULLIF(TRIM(vc.card_name), ''), 'VIP权益卡'),
+                ' · 第',
+                CASE WHEN t.status = 70 THEN GREATEST(COALESCE(b.transfer_count, 1), 1)
+                     ELSE COALESCE(b.transfer_count, 0) + 1 END,
+                '次转让',
+                CASE WHEN t.refund_status = 1 THEN '（已退费）' ELSE '' END
+            ) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS itemName,
+            ROUND(COALESCE(t.service_fee, 0), 2) AS amount,
+            CASE WHEN t.refund_status = 1 THEN 1 ELSE 0 END AS isRefund,
+            CONVERT(CONCAT(COALESCE(fu.nickname, ''), ' → ', COALESCE(tu.nickname, '')) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT(COALESCE(fu.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT(CASE WHEN t.refund_status = 1 THEN '已退费' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(t.created_date, '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(COALESCE(t.service_fee_order_no, CAST(t.transfer_id AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            t.created_date AS sortTime
+        FROM vip_benefit_transfer t
+        LEFT JOIN vip_benefit b ON b.vip_benefit_id = t.vip_benefit_id
+        LEFT JOIN vip_benefit_card vc ON vc.vip_card_id = b.vip_card_id
+        LEFT JOIN store_address sa ON sa.storeAddrId = <include refid="VipTransferStoreExpr"/>
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        LEFT JOIN user_info fu ON fu.userId = t.from_user_id
+        LEFT JOIN user_info tu ON tu.userId = t.to_user_id
+        WHERE <include refid="VipTransferWhere"/>
+    </sql>
+
+    <sql id="PauseFeeSelect">
+        SELECT
+            CONVERT(CONCAT('pause_fee_', t.pause_id) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('pause_fee' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('请假/停卡费' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            <include refid="PauseFeeStoreExpr"/> AS storeAddrId,
+            <include refid="StoreNameExpr"/> AS storeName,
+            CONVERT(CONCAT(
+                COALESCE(NULLIF(TRIM(fc.cardName), ''), '会员卡'),
+                CASE WHEN t.pause_days IS NOT NULL AND t.pause_days &gt; 0
+                     THEN CONCAT(' · 停卡', t.pause_days, '天')
+                     ELSE ' · 付费停卡' END
+            ) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS itemName,
+            ROUND(COALESCE(t.amount, 0), 2) AS amount,
+            0 AS isRefund,
+            CONVERT(COALESCE(u.nickname, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT(COALESCE(u.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT('' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(COALESCE(t.pay_time, t.created_date), '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(COALESCE(t.pay_order_no, CAST(t.pause_id AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            COALESCE(t.pay_time, t.created_date) AS sortTime
+        FROM card_pause_record t
+        LEFT JOIN card_order co ON co.cardOrderId = t.card_order_id
+        LEFT JOIN fit_card fc ON fc.fitCardId = co.cardId
+        LEFT JOIN user_info u ON u.userId = t.user_id
+        LEFT JOIN store_address sa ON sa.storeAddrId = <include refid="PauseFeeStoreExpr"/>
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        WHERE <include refid="PauseFeeWhere"/>
+    </sql>
+
+    <sql id="CouponPackSelect">
+        SELECT
+            CONVERT(CONCAT('coupon_pack_', o.id) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('coupon_pack' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('优惠券包' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            o.purchase_store_addr_id AS storeAddrId,
+            <include refid="StoreNameExpr"/> AS storeName,
+            CONVERT(COALESCE(NULLIF(TRIM(o.coupon_name), ''), '优惠券包') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS itemName,
+            ROUND(COALESCE(o.payable_amount, 0), 2) AS amount,
+            0 AS isRefund,
+            CONVERT(COALESCE(u.nickname, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT(COALESCE(u.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT(CASE WHEN o.pack_quantity IS NOT NULL AND o.pack_quantity &gt; 1
+                         THEN CONCAT(o.pack_quantity, '张') ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(o.paid_time, '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(COALESCE(o.order_no, CAST(o.id AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            o.paid_time AS sortTime
+        FROM mk_coupon_pack_order o
+        LEFT JOIN store_address sa ON sa.storeAddrId = o.purchase_store_addr_id
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        LEFT JOIN user_info u ON u.userId = o.member_id
+        WHERE <include refid="CouponPackWhere"/>
+    </sql>
+
+    <!-- ==================== 4) 单分类交易明细分页 ==================== -->
+
+    <select id="querySelfCardTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="SelfCardSelect"/>
+        ORDER BY c.finishTime DESC, c.cardOrderId DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="queryAutoRenewTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="AutoRenewSelect"/>
+        ORDER BY c.finishTime DESC, c.cardOrderId DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="queryMeituanTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="MeituanSelect"/>
+        ORDER BY c.createdDate DESC, c.couponId DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="queryDouyinTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="DouyinSelect"/>
+        ORDER BY c.createdDate DESC, c.couponId DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="queryPtTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="PtSelect"/>
+        ORDER BY COALESCE(ipd.transactionTime, ipd.createdDate) DESC, ipd.incomePayDetailId DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="queryVipCardTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="VipCardSelect"/>
+        ORDER BY b.created_date DESC, b.vip_benefit_id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="queryVipTransferTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="VipTransferSelect"/>
+        ORDER BY t.created_date DESC, t.transfer_id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="queryPauseFeeTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="PauseFeeSelect"/>
+        ORDER BY COALESCE(t.pay_time, t.created_date) DESC, t.pause_id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="queryCouponPackTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="CouponPackSelect"/>
+        ORDER BY o.paid_time DESC, o.id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- ==================== 5) 全渠道交易明细分页（UNION ALL 按 tradeTime DESC） ==================== -->
+
+    <select id="queryAllTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            tx.id,
+            tx.bizType,
+            tx.bizLabel,
+            tx.storeAddrId,
+            tx.storeName,
+            tx.itemName,
+            tx.amount,
+            tx.isRefund,
+            tx.memberName,
+            tx.phone,
+            tx.extra,
+            tx.tradeTime,
+            tx.orderNo
+        FROM (
+            <include refid="SelfCardSelect"/>
+            UNION ALL
+            <include refid="AutoRenewSelect"/>
+            UNION ALL
+            <include refid="MeituanSelect"/>
+            UNION ALL
+            <include refid="DouyinSelect"/>
+            UNION ALL
+            <include refid="PtSelect"/>
+            UNION ALL
+            <include refid="VipCardSelect"/>
+            UNION ALL
+            <include refid="VipTransferSelect"/>
+            UNION ALL
+            <include refid="PauseFeeSelect"/>
+            UNION ALL
+            <include refid="CouponPackSelect"/>
+        ) tx
+        ORDER BY tx.sortTime DESC, tx.id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+</mapper>

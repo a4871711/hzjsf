@@ -17,6 +17,9 @@
         <if test="coachName != null and coachName != ''">
             AND c.coach_name LIKE concat('%', #{coachName}, '%')
         </if>
+        <if test="coachId != null and coachId != ''">
+            AND a.coach_id = #{coachId}
+        </if>
         <if test="storeId != null and storeId != ''">
             AND a.store_id = #{storeId}
         </if>
@@ -185,7 +188,10 @@
                FROM pt_coach_store_rel r
                LEFT JOIN store_address sa ON sa.storeAddrId = r.store_id
                LEFT JOIN store s ON s.storeId = sa.storeId
-              WHERE r.coach_id = c.id) AS storeNames
+              WHERE r.coach_id = c.id
+              <if test="storeIds != null and storeIds != ''">
+                  AND r.store_id IN (${storeIds})
+              </if>) AS storeNames
         FROM pt_coach c
         WHERE c.deleted = 0
           AND c.status = 1
@@ -200,21 +206,51 @@
         LIMIT 20
     </select>
 
-    <!-- 会员候选按可用权益和可预约门店筛选，不依赖会员当前门店或销售/服务人。 -->
+    <!-- 启用教练列表:用于预约列表按教练精准筛选及代预约教练选择,按门店权限隔离 -->
+    <select id="queryCoaches" resultType="java.util.LinkedHashMap">
+        SELECT
+            c.id,
+            c.coach_name AS coachName,
+            c.mobile,
+            (SELECT GROUP_CONCAT(COALESCE(s.storeName, sa.storeName) ORDER BY r.store_id)
+               FROM pt_coach_store_rel r
+               LEFT JOIN store_address sa ON sa.storeAddrId = r.store_id
+               LEFT JOIN store s ON s.storeId = sa.storeId
+              WHERE r.coach_id = c.id
+              <if test="storeIds != null and storeIds != ''">
+                  AND r.store_id IN (${storeIds})
+              </if>) AS storeNames
+        FROM pt_coach c
+        WHERE c.deleted = 0
+          AND c.status = 1
+        <if test="storeId != null">
+            AND EXISTS (SELECT 1 FROM pt_coach_store_rel r
+                        WHERE r.coach_id = c.id AND r.store_id = #{storeId})
+        </if>
+        <if test="storeIds != null and storeIds != ''">
+            AND EXISTS (SELECT 1 FROM pt_coach_store_rel r
+                        WHERE r.coach_id = c.id AND r.store_id IN (${storeIds}))
+        </if>
+        ORDER BY c.sort_no DESC, c.id DESC
+    </select>
+
+    <!-- 会员候选按可用权益和可预约门店筛选，不依赖会员当前门店或销售/服务人；keyword 为空时返回最近 20 名有可用权益的会员。 -->
     <select id="queryMemberOptions" resultType="java.util.LinkedHashMap">
         SELECT
             u.userId AS id,
             u.nickname,
             u.phone,
             u.nowStoreId AS storeId,
-            s.storeName
+            COALESCE(s.storeName, sa.storeName) AS storeName
         FROM user_info u
         LEFT JOIN store_address sa ON sa.storeAddrId = u.nowStoreId
         LEFT JOIN store s ON s.storeId = sa.storeId
         WHERE u.isDel = 0
+        <if test="keyword != null and keyword != ''">
           AND (CAST(u.userId AS CHAR) LIKE concat('%', #{keyword}, '%')
                OR u.nickname LIKE concat('%', #{keyword}, '%')
                OR u.phone LIKE concat('%', #{keyword}, '%'))
+        </if>
         AND EXISTS (
             SELECT 1 FROM pt_member_private_benefit b
             INNER JOIN pt_product p ON p.id = b.product_id AND p.deleted = 0
@@ -233,7 +269,14 @@
                 AND c.id = #{coachId}
             </if>
         )
-        ORDER BY u.createdDate DESC, u.userId DESC
+        ORDER BY (
+            SELECT MAX(COALESCE(b2.updated_at, b2.created_at))
+            FROM pt_member_private_benefit b2
+            WHERE b2.member_id = u.userId
+              AND b2.status = 1
+              AND (b2.expire_at IS NULL OR b2.expire_at &gt;= CURDATE())
+              AND (b2.lesson_limit_type = 2 OR b2.remaining_lessons &gt;= 1)
+        ) DESC, u.userId DESC
         LIMIT 20
     </select>
 

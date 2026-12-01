@@ -1,6 +1,8 @@
 package com.dlc.modules.sys.service.impl;
 
+import com.dlc.modules.api.service.CoachApiService;
 import com.dlc.modules.api.service.PrivateAppointmentService;
+import com.dlc.modules.api.vo.PtAvailableSlotVo;
 import com.dlc.modules.api.dao.CoachApiDao;
 import com.dlc.common.exception.RRException;
 import com.dlc.modules.sys.dao.SysPrivateAppointmentDao;
@@ -32,6 +34,9 @@ public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentSe
 
     @Autowired
     private CoachApiDao coachApiDao;
+
+    @Autowired
+    private CoachApiService coachApiService;
 
     @Override
     public List<Map<String, Object>> queryList(Map<String, Object> params) {
@@ -73,6 +78,11 @@ public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentSe
     }
 
     @Override
+    public List<Map<String, Object>> queryCoaches(Long storeId, String storeIds) {
+        return sysPrivateAppointmentDao.queryCoaches(storeId, storeIds);
+    }
+
+    @Override
     public List<Map<String, Object>> queryMemberOptions(String keyword, String storeIds, Long coachId) {
         return sysPrivateAppointmentDao.queryMemberOptions(keyword, storeIds, coachId);
     }
@@ -93,6 +103,11 @@ public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentSe
             }
         }
         return result;
+    }
+
+    @Override
+    public List<PtAvailableSlotVo> availableSlots(Long productId, Long coachId, Long storeId, String date) {
+        return coachApiService.availableSlots(productId, coachId, storeId, date);
     }
 
     @Override

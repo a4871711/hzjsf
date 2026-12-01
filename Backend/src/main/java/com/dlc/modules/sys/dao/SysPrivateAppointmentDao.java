@@ -46,6 +46,10 @@ public interface SysPrivateAppointmentDao {
     List<Map<String, Object>> queryCoachOptions(@Param("keyword") String keyword,
                                                 @Param("storeIds") String storeIds);
 
+    /** 管理员权限范围内（及可选门店下）的启用教练列表 */
+    List<Map<String, Object>> queryCoaches(@Param("storeId") Long storeId,
+                                           @Param("storeIds") String storeIds);
+
     /**
      * 代预约会员候选:按姓名/手机号/ID搜索,按管理员门店隔离;
      * 选择教练后按可用权益和可预约门店筛选，不依赖会员当前门店。
