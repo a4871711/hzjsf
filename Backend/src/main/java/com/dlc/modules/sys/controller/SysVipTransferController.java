@@ -6,10 +6,12 @@ import com.dlc.common.utils.Query;
 import com.dlc.common.utils.R;
 import com.dlc.modules.sys.service.SysVipTransferService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
+import com.dlc.modules.sys.shiro.StoreScopeHelper;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -39,8 +41,11 @@ public class SysVipTransferController {
     @RequestMapping("/list")
     @RequiresPermissions("sys:vipTransfer:list")
     public R list(@RequestParam Map<String, Object> params) {
-        // 门店数据权限:注入当前登录管理员可见门店(超级管理员为空则不过滤)
-        params.put("storeIds", ShiroUtils.getUserEntity().getStoreIds());
+        Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddrId", "storeAddressId");
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+        params.remove("storeIds");
+        params.remove("storeAddrIds");
+        params.put("scopeStoreAddrIds", scope.getStoreAddrIdsCsv());
         Query query = new Query(params);
         List<Map<String, Object>> list = sysVipTransferService.queryList(query);
         int total = sysVipTransferService.queryTotal(query);
@@ -66,11 +71,20 @@ public class SysVipTransferController {
         String remark = body.get("remark") == null ? null : body.get("remark").toString();
         Long auditUserId = ShiroUtils.getUserId();
         try {
+            StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), null);
+            if (!scope.isUnrestricted()) {
+                Map<String, Object> check = new HashMap<String, Object>();
+                check.put("transferId", transferId);
+                check.put("scopeStoreAddrIds", scope.getStoreAddrIdsCsv());
+                if (sysVipTransferService.queryTotal(check) <= 0) {
+                    return R.error(StoreScopeHelper.HTTP_FORBIDDEN, "无权审核该门店的转让申请");
+                }
+            }
             vipTransferService.audit(transferId, auditUserId, pass, remark);
             return R.ok();
         } catch (RRException e) {
             // 状态已变/退款失败等业务失败:整笔已回滚,回传文案供后台提示重试
-            return R.error(e.getMsg());
+            return R.error(e.getCode(), e.getMsg());
         }
     }
 }

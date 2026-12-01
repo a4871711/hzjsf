@@ -4,6 +4,8 @@ import com.dlc.common.utils.PageUtils;
 import com.dlc.common.utils.Query;
 import com.dlc.common.utils.R;
 import com.dlc.modules.sys.service.SysCardPauseService;
+import com.dlc.modules.sys.shiro.ShiroUtils;
+import com.dlc.modules.sys.shiro.StoreScopeHelper;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -31,6 +33,7 @@ public class SysCardPauseController {
     @RequestMapping("/list")
     @RequiresPermissions("sys:cardPause:list")
     public R list(@RequestParam Map<String, Object> params) {
+        applyStoreScope(params);
         Query query = new Query(params);
         List<Map<String, Object>> list = sysCardPauseService.queryList(query);
         int total = sysCardPauseService.queryTotal(query);
@@ -46,6 +49,7 @@ public class SysCardPauseController {
     @RequestMapping("/export")
     @RequiresPermissions("sys:cardPause:list")
     public void export(@RequestParam Map<String, Object> params, HttpServletResponse response) throws Exception {
+        applyStoreScope(params);
         params.remove("page");
         params.remove("offset");
         params.remove("limit");
@@ -62,6 +66,14 @@ public class SysCardPauseController {
         String[] columns = {"pauseId", "nickname", "phone", "memberStoreName", "cardName", "pauseTypeText", "amountText",
                 "startTime", "endTime", "pauseDays", "cancelTime", "actualDays", "displayStatusText", "payOrderNo", "createdDate"};
         SysUserController.export(response, list, "会员停卡记录.xls", titles, columns);
+    }
+
+    private void applyStoreScope(Map<String, Object> params) {
+        Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddrId", "storeAddressId");
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+        params.remove("storeIds");
+        params.remove("storeAddrIds");
+        params.put("scopeStoreAddrIds", scope.getStoreAddrIdsCsv());
     }
 
     private static int intValue(Object value) {

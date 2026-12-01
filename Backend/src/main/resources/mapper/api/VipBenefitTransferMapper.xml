@@ -5,7 +5,8 @@
 
     <sql id="Base_Column_List">
         transfer_id AS transferId, vip_benefit_id AS vipBenefitId, from_user_id AS fromUserId,
-        to_user_id AS toUserId, from_store_id AS fromStoreId, to_store_id AS toStoreId,
+        to_user_id AS toUserId, from_store_id AS fromStoreId, from_store_addr_id AS fromStoreAddrId,
+        to_store_id AS toStoreId,
         service_fee AS serviceFee, service_fee_order_no AS serviceFeeOrderNo,
         transaction_number AS transactionNumber, status, audit_user_id AS auditUserId,
         audit_time AS auditTime, audit_remark AS auditRemark, confirm_deadline AS confirmDeadline,
@@ -21,6 +22,7 @@
             <if test="fromUserId != null">from_user_id,</if>
             <if test="toUserId != null">to_user_id,</if>
             <if test="fromStoreId != null">from_store_id,</if>
+            <if test="fromStoreAddrId != null">from_store_addr_id,</if>
             <if test="toStoreId != null">to_store_id,</if>
             <if test="serviceFee != null">service_fee,</if>
             <if test="serviceFeeOrderNo != null">service_fee_order_no,</if>
@@ -32,6 +34,7 @@
             <if test="fromUserId != null">#{fromUserId},</if>
             <if test="toUserId != null">#{toUserId},</if>
             <if test="fromStoreId != null">#{fromStoreId},</if>
+            <if test="fromStoreAddrId != null">#{fromStoreAddrId},</if>
             <if test="toStoreId != null">#{toStoreId},</if>
             <if test="serviceFee != null">#{serviceFee},</if>
             <if test="serviceFeeOrderNo != null">#{serviceFeeOrderNo},</if>
@@ -161,7 +164,8 @@
     <select id="selectMyList" resultType="com.dlc.modules.api.entity.VipBenefitTransfer" parameterType="map">
         SELECT
             t.transfer_id AS transferId, t.vip_benefit_id AS vipBenefitId, t.from_user_id AS fromUserId,
-            t.to_user_id AS toUserId, t.from_store_id AS fromStoreId, t.to_store_id AS toStoreId,
+            t.to_user_id AS toUserId, t.from_store_id AS fromStoreId, t.from_store_addr_id AS fromStoreAddrId,
+            t.to_store_id AS toStoreId,
             t.service_fee AS serviceFee, t.service_fee_order_no AS serviceFeeOrderNo,
             t.transaction_number AS transactionNumber, t.status, t.audit_user_id AS auditUserId,
             t.audit_time AS auditTime, t.audit_remark AS auditRemark, t.confirm_deadline AS confirmDeadline,

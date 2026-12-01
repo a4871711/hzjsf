@@ -32,9 +32,15 @@
             <if test="endDate != null and endDate != ''">
                 AND b.created_date &lt; DATE_ADD(#{endDate}, INTERVAL 1 DAY)
             </if>
-            <!-- 门店数据权限:storeIds 为逗号分隔串,空则不过滤(超级管理员看全部) -->
-            <if test="storeIds != null and storeIds != ''">
-                AND b.store_id IN (${storeIds})
+            <if test="vipBenefitId != null">
+                AND b.vip_benefit_id = #{vipBenefitId}
+            </if>
+            <!-- 门店数据权限: 统一按实体 store_addr_id 收口隔离(兼容历史仅落 store_id 的记录通过 store_address 映射) -->
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                AND COALESCE(
+                    NULLIF(b.store_addr_id, 0),
+                    (SELECT MIN(sa_map.storeAddrId) FROM store_address sa_map WHERE sa_map.storeId = b.store_id)
+                ) IN (${scopeStoreAddrIds})
             </if>
         </where>
     </sql>

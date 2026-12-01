@@ -1,9 +1,11 @@
 package com.dlc.modules.sys.service.impl;
 
+import com.dlc.common.exception.RRException;
 import com.dlc.modules.api.dao.SystemMsgDao;
 import com.dlc.modules.api.entity.SystemMsgEntity;
 import com.dlc.modules.sys.dao.SysInstallmentDao;
 import com.dlc.modules.sys.service.SysPtInstallmentService;
+import com.dlc.modules.sys.shiro.StoreScopeHelper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,20 +44,27 @@ public class SysPtInstallmentServiceImpl implements SysPtInstallmentService {
     }
 
     @Override
-    public Map<String, Object> queryDetail(Long id) {
+    public Map<String, Object> queryDetail(Long id, String scopeStoreAddrIds) {
         Map<String, Object> result = new HashMap<String, Object>();
-        result.put("plan", sysInstallmentDao.queryObject(id));
+        Map<String, Object> plan = sysInstallmentDao.queryObject(id, scopeStoreAddrIds);
+        if (plan == null) {
+            return result;
+        }
+        result.put("plan", plan);
         result.put("bills", sysInstallmentDao.queryBills(id));
         return result;
     }
 
     @Override
-    public boolean remind(Long id) {
+    public boolean remind(Long id, String scopeStoreAddrIds) {
         if (id == null) {
             return false;
         }
-        Map<String, Object> plan = sysInstallmentDao.queryObject(id);
+        Map<String, Object> plan = sysInstallmentDao.queryObject(id, scopeStoreAddrIds);
         if (plan == null) {
+            if (scopeStoreAddrIds != null && !scopeStoreAddrIds.isEmpty()) {
+                throw new RRException("分期计划不存在或无权操作", StoreScopeHelper.HTTP_FORBIDDEN);
+            }
             return false;
         }
         // 催缴前置:必须存在逾期账单(status=2),否则视为"无逾期账单"

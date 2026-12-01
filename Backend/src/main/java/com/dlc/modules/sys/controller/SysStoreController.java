@@ -16,6 +16,7 @@ import com.dlc.modules.sys.entity.SysStoreGroupEntity;
 import com.dlc.modules.sys.entity.SysUserEntity;
 import com.dlc.modules.sys.service.*;
 import com.dlc.modules.sys.shiro.ShiroUtils;
+import com.dlc.modules.sys.shiro.StoreScopeHelper;
 import com.dlc.modules.sys.vo.OpenRecordVo;
 import org.apache.commons.lang.StringUtils;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -64,10 +65,40 @@ public class SysStoreController {
 	@RequestMapping("/list")
 	@RequiresPermissions("sys:store:list")
 	public R list(@RequestParam Map<String, Object> params){
+		SysUserEntity user = ShiroUtils.getUserEntity();
+		Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddrId", "storeAddressId");
+		StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(user, reqStoreAddrId);
+		Long reqStoreId = StoreScopeHelper.parseOptionalPositiveLong(params.get("storeId"), "门店参数不合法");
+		if (reqStoreId != null) {
+			StoreScopeHelper.assertLegacyStoreIdAllowed(user, reqStoreId);
+			Long mappedAddrId = sysStoreService.queryStoreAddrId(reqStoreId);
+			if (!scope.contains(mappedAddrId)) {
+				throw new RRException("无权查看或操作该门店数据", StoreScopeHelper.HTTP_FORBIDDEN);
+			}
+		} else if (reqStoreAddrId != null) {
+			SysStoreAddressEntity addr = sysStoreAddressService.queryObject(reqStoreAddrId);
+			if (addr == null || addr.getStoreId() == null) {
+				Query emptyQuery = new Query(params);
+				return R.ok().put("page", new PageUtils(Collections.emptyList(), 0, emptyQuery.getLimit(), emptyQuery.getPage()));
+			}
+			params.put("storeId", addr.getStoreId());
+		}
 		//查询列表数据
         Query query = new Query(params);
 		List<SysStoreEntity> storeList = sysStoreService.queryList(query);
 		int total = sysStoreService.queryTotal(query);
+		if (!scope.isUnrestricted() && storeList != null) {
+			List<SysStoreEntity> filtered = new ArrayList<SysStoreEntity>(storeList.size());
+			for (SysStoreEntity item : storeList) {
+				if (item != null && scope.contains(item.getStoreAddrId())) {
+					filtered.add(item);
+				}
+			}
+			if (filtered.size() != storeList.size()) {
+				storeList = filtered;
+				total = filtered.size();
+			}
+		}
 		PageUtils pageUtil = new PageUtils(storeList, total, query.getLimit(), query.getPage());
 		return R.ok().put("page", pageUtil);
 	}
@@ -498,7 +529,7 @@ public class SysStoreController {
 	@RequestMapping("/cardStats")
 	//@RequiresPermissions("sys:store:list")
 	public R cardStats(@RequestParam Map<String, Object> params){
-		params.put("storeAddressIds", ShiroUtils.getUserEntity().getStoreAddrIds());
+		applyStatsStoreScope(params);
 		List<Map<String, Object>> statsList = incomePayDetailDao.selectStoreStatsByCard(params);
 		BigDecimal total = BigDecimal.ZERO;
 		if(statsList != null && !statsList.isEmpty()) {
@@ -516,10 +547,26 @@ public class SysStoreController {
 	@RequestMapping("/cardCountStats")
 	//@RequiresPermissions("sys:store:list")
 	public R cardCountStats(@RequestParam Map<String, Object> params){
-		params.put("storeAddressIds", ShiroUtils.getUserEntity().getStoreAddrIds());
+		applyStatsStoreScope(params);
 		List<Map<String, Object>> statsList = incomePayDetailDao.selectStoreStatsCountByCard(params);
 		Map<String, Object> statsCount = sysCouponDao.selectCouponStats(params);		
 		return R.ok().put("data", statsList).put("coupon", statsCount);
+	}
+
+	private void applyStatsStoreScope(Map<String, Object> params) {
+		Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddressId", "storeAddrId");
+		StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+		params.remove("storeAddrIds");
+		if (scope.getSingleStoreAddrId() != null) {
+			params.put("storeAddressId", String.valueOf(scope.getSingleStoreAddrId()));
+			params.put("storeAddressIds", scope.getStoreAddrIdsCsv());
+		} else if (!scope.isUnrestricted()) {
+			params.remove("storeAddressId");
+			params.put("storeAddressIds", scope.getStoreAddrIdsCsv());
+		} else {
+			params.remove("storeAddressId");
+			params.remove("storeAddressIds");
+		}
 	}
 
 }

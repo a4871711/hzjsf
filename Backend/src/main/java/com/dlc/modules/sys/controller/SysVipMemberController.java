@@ -6,6 +6,7 @@ import com.dlc.common.utils.Query;
 import com.dlc.common.utils.R;
 import com.dlc.modules.sys.service.SysVipMemberService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
+import com.dlc.modules.sys.shiro.StoreScopeHelper;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -35,8 +36,7 @@ public class SysVipMemberController {
     @RequestMapping("/list")
     @RequiresPermissions("sys:vipMember:list")
     public R list(@RequestParam Map<String, Object> params) {
-        // 门店数据权限:注入当前登录管理员可见门店(超级管理员为空则不过滤),与 SysVipCardOrderController 一致
-        params.put("storeIds", ShiroUtils.getUserEntity().getStoreIds());
+        applyStoreScope(params);
         Query query = new Query(params);
         List<Map<String, Object>> list = sysVipMemberService.queryList(query);
         int total = sysVipMemberService.queryTotal(query);
@@ -52,7 +52,7 @@ public class SysVipMemberController {
     @RequestMapping("/export")
     @RequiresPermissions("sys:vipMember:list")
     public R export(@RequestParam Map<String, Object> params, HttpServletResponse response) throws Exception {
-        params.put("storeIds", ShiroUtils.getUserEntity().getStoreIds());
+        applyStoreScope(params);
         List<Map<String, Object>> list = sysVipMemberService.queryExportList(params);
         String fileName = "权益会员列表.xls";
         String[] titles = {"ID", "昵称", "开通手机号码", "开通门店", "可用门店", "权益名称", "权益状态", "到期时间", "购买时间", "备注"};
@@ -74,7 +74,7 @@ public class SysVipMemberController {
             sysVipMemberService.freeze(vipBenefitId, disable);
             return R.ok();
         } catch (RRException e) {
-            return R.error(e.getMsg());
+            return R.error(e.getCode(), e.getMsg());
         }
     }
 
@@ -91,7 +91,7 @@ public class SysVipMemberController {
             sysVipMemberService.updateRemark(vipBenefitId, remark);
             return R.ok();
         } catch (RRException e) {
-            return R.error(e.getMsg());
+            return R.error(e.getCode(), e.getMsg());
         }
     }
 
@@ -108,7 +108,7 @@ public class SysVipMemberController {
             sysVipMemberService.updateValidity(vipBenefitId, expireTime);
             return R.ok();
         } catch (RRException e) {
-            return R.error(e.getMsg());
+            return R.error(e.getCode(), e.getMsg());
         }
     }
 
@@ -122,10 +122,11 @@ public class SysVipMemberController {
             return R.error("缺少参数");
         }
         try {
+            StoreScopeHelper.assertStoreAddrAllowed(ShiroUtils.getUserEntity(), storeAddrId);
             sysVipMemberService.changeStore(vipBenefitId, storeAddrId);
             return R.ok();
         } catch (RRException e) {
-            return R.error(e.getMsg());
+            return R.error(e.getCode(), e.getMsg());
         }
     }
 
@@ -141,8 +142,16 @@ public class SysVipMemberController {
             sysVipMemberService.cancel(vipBenefitId);
             return R.ok();
         } catch (RRException e) {
-            return R.error(e.getMsg());
+            return R.error(e.getCode(), e.getMsg());
         }
+    }
+
+    private void applyStoreScope(Map<String, Object> params) {
+        Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddrId", "storeAddressId");
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+        params.remove("storeIds");
+        params.remove("storeAddrIds");
+        params.put("scopeStoreAddrIds", scope.getStoreAddrIdsCsv());
     }
 
     private Long getLong(Map<String, Object> body, String key) {

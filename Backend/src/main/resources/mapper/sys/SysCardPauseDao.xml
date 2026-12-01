@@ -28,6 +28,10 @@
             <if test="endDate != null and endDate != ''">
                 AND t.created_date &lt; DATE_ADD(#{endDate}, INTERVAL 1 DAY)
             </if>
+            <!-- 门店数据权限: 实体门店 storeAddrId 过滤, 优先取快照 store_addr_id, 兼容历史回落至购卡订单门店/会员当前门店 -->
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                AND COALESCE(NULLIF(t.store_addr_id, 0), NULLIF(co.storeAddressId, 0), NULLIF(u.nowStoreId, 0)) IN (${scopeStoreAddrIds})
+            </if>
         </where>
     </sql>
 
@@ -37,7 +41,8 @@
             t.user_id           AS userId,
             u.nickname          AS nickname,
             u.phone             AS phone,
-            COALESCE(NULLIF(TRIM(sa.storeName), ''), order_sa.storeName) AS memberStoreName,
+            COALESCE(NULLIF(t.store_addr_id, 0), NULLIF(co.storeAddressId, 0), NULLIF(u.nowStoreId, 0)) AS storeAddrId,
+            COALESCE(NULLIF(TRIM(sa.storeName), ''), NULLIF(TRIM(snap_sa.storeName), ''), order_sa.storeName) AS memberStoreName,
             t.card_order_id     AS cardOrderId,
             fc.cardName         AS cardName,
             t.pause_type        AS pauseType,
@@ -53,8 +58,9 @@
             DATE_FORMAT(t.created_date, '%Y-%m-%d %H:%i:%s') AS createdDate
         FROM card_pause_record t
         LEFT JOIN user_info u ON t.user_id = u.userId
-        <!-- 当前门店优先；未设置或门店名称缺失时，展示本次停卡对应订单的购卡门店，不回写会员归属。 -->
+        <!-- 当前门店优先；未设置或门店名称缺失时，依次回退停卡门店快照与对应订单的购卡门店 -->
         LEFT JOIN store_address sa ON u.nowStoreId = sa.storeAddrId
+        LEFT JOIN store_address snap_sa ON t.store_addr_id = snap_sa.storeAddrId
         LEFT JOIN card_order co ON t.card_order_id = co.cardOrderId
         LEFT JOIN store_address order_sa ON co.storeAddressId = order_sa.storeAddrId
         LEFT JOIN fit_card fc ON co.cardId = fc.fitCardId
@@ -69,6 +75,7 @@
         SELECT COUNT(1)
         FROM card_pause_record t
         LEFT JOIN user_info u ON t.user_id = u.userId
+        LEFT JOIN card_order co ON t.card_order_id = co.cardOrderId
         <include refid="Filter"/>
     </select>
 </mapper>

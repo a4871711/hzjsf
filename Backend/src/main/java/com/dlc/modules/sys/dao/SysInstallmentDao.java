@@ -25,8 +25,8 @@ public interface SysInstallmentDao {
     /** 与 queryList 同条件总数 */
     int queryTotal(Map<String, Object> params);
 
-    /** 计划详情(联会员昵称/手机 + 商品名) */
-    Map<String, Object> queryObject(@Param("id") Long id);
+    /** 计划详情(联会员昵称/手机 + 商品名，带门店隔离条件) */
+    Map<String, Object> queryObject(@Param("id") Long id, @Param("scopeStoreAddrIds") String scopeStoreAddrIds);
 
     /** 计划下全部账单期明细(按期数升序) */
     List<Map<String, Object>> queryBills(@Param("planId") Long planId);

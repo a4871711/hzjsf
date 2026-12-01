@@ -434,6 +434,24 @@
         <if test="goodsId != null">
         	,goodsId
         </if>
+        <if test="verifyStoreAddrId != null">
+        	,verify_store_addr_id
+        </if>
+        <if test="verifyAmount != null">
+        	,verify_amount
+        </if>
+        <if test="platformOriginalAmount != null">
+        	,platform_original_amount
+        </if>
+        <if test="verifyCode != null">
+        	,verify_code
+        </if>
+        <if test="verifyDealTitle != null">
+        	,verify_deal_title
+        </if>
+        <if test="amountSource != null">
+        	,amount_source
+        </if>
        )
       values (
         #{userId},
@@ -464,6 +482,24 @@
         </if>
         <if test="goodsId != null">
         	,#{goodsId}
+        </if>
+        <if test="verifyStoreAddrId != null">
+        	,#{verifyStoreAddrId}
+        </if>
+        <if test="verifyAmount != null">
+        	,#{verifyAmount}
+        </if>
+        <if test="platformOriginalAmount != null">
+        	,#{platformOriginalAmount}
+        </if>
+        <if test="verifyCode != null">
+        	,#{verifyCode}
+        </if>
+        <if test="verifyDealTitle != null">
+        	,#{verifyDealTitle}
+        </if>
+        <if test="amountSource != null">
+        	,#{amountSource}
         </if>
        )
     </insert>
@@ -727,8 +763,18 @@
             <if test="storeIds != null and storeIds != ''">
                 AND c.operateStoreId in (${storeIds})
             </if>
-            <if test="storeAddrIds != null and storeAddrIds != ''">
-                AND (HaveCommonElements(c.storeAddrIds, #{storeAddrIds}) or c.storeAddrIds is null or c.storeAddrIds='')
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                <choose>
+                    <when test="used != null">
+                        AND o.storeAddressId IN (${scopeStoreAddrIds})
+                    </when>
+                    <otherwise>
+                        AND (
+                            (c.verify_store_addr_id IS NOT NULL AND c.verify_store_addr_id IN (${scopeStoreAddrIds}))
+                            OR (c.verify_store_addr_id IS NULL AND c.storeAddrIds IS NOT NULL AND TRIM(c.storeAddrIds) != '' AND HaveCommonElements(c.storeAddrIds, #{scopeStoreAddrIds}))
+                        )
+                    </otherwise>
+                </choose>
             </if>
             <if test="couponStatus != null and couponStatus != ''">
                 AND (c.couponStatus = #{couponStatus} OR (#{couponStatus}=0 AND c.couponStatus=3))
@@ -801,8 +847,18 @@
             <if test="storeIds != null and storeIds != ''">
                 AND c.operateStoreId in (${storeIds})
             </if>
-            <if test="storeAddrIds != null and storeAddrIds != ''">
-                AND (HaveCommonElements(c.storeAddrIds, #{storeAddrIds}) or c.storeAddrIds is null or c.storeAddrIds='')
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                <choose>
+                    <when test="used != null">
+                        AND o.storeAddressId IN (${scopeStoreAddrIds})
+                    </when>
+                    <otherwise>
+                        AND (
+                            (c.verify_store_addr_id IS NOT NULL AND c.verify_store_addr_id IN (${scopeStoreAddrIds}))
+                            OR (c.verify_store_addr_id IS NULL AND c.storeAddrIds IS NOT NULL AND TRIM(c.storeAddrIds) != '' AND HaveCommonElements(c.storeAddrIds, #{scopeStoreAddrIds}))
+                        )
+                    </otherwise>
+                </choose>
             </if>
             <if test="couponStatus != null and couponStatus != ''">
                 AND (c.couponStatus = #{couponStatus} OR (#{couponStatus}=0 AND c.couponStatus=3))

@@ -1,5 +1,6 @@
 package com.dlc.modules.api.controller;
 
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.dlc.common.utils.CommonUtil;
 import com.dlc.common.utils.DateUtils;
@@ -28,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import javax.servlet.http.HttpServletRequest;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -149,12 +151,19 @@ public class ApiCouponController extends BaseController {
 	    	SysCouponEntity sysCoupon = null;
 	    	int couponType = 0;
 	    	Long issueGoodsId = null;
+	    	Long verifyStoreAddrId = null;
+	    	BigDecimal verifyAmount = null;
+	    	BigDecimal platformOriginalAmount = null;
+	    	String verifyCode = null;
+	    	String verifyDealTitle = null;
+	    	Integer amountSource = null;
 	    	//验券
 	    	if(StringUtils.isNotBlank(couponCode)) {
 	    		if(StringUtils.isBlank(storeAddrId)) {
 	    			throw new Exception("请选择门店");
 	    		}
-	    		SysStoreAddressEntity storeAddress = sysStoreAddressService.queryObject(Long.valueOf(storeAddrId));
+	    		Long parsedStoreAddrId = Long.valueOf(storeAddrId.trim());
+	    		SysStoreAddressEntity storeAddress = sysStoreAddressService.queryObject(parsedStoreAddrId);
 	    		if(storeAddress == null) {
 	    			throw new Exception("门店不存在");
 	    		}
@@ -186,6 +195,24 @@ public class ApiCouponController extends BaseController {
 	    			verifyIsDouyin = true;
 	    			couponType = 1;
 	    			issueGoodsId = parseVerifyGoodsId(prepare.getSkuId(), prepare.getProductId());
+	    			verifyStoreAddrId = parsedStoreAddrId;
+	    			verifyCode = maskVerifyCode(couponCode);
+	    			verifyDealTitle = truncateTitle(StringUtils.isNotBlank(prepare.getSkuTitle())
+	    					? prepare.getSkuTitle() : sysCoupon.getCouponTitle());
+	    			platformOriginalAmount = prepare.getOriginalAmount();
+	    			if(prepare.getPayAmount() != null) {
+	    				verifyAmount = prepare.getPayAmount();
+	    				amountSource = 1;
+	    			} else if(prepare.getOriginalAmount() != null) {
+	    				verifyAmount = prepare.getOriginalAmount();
+	    				amountSource = 1;
+	    			} else if(sysCoupon.getVerifyPrice() != null) {
+	    				verifyAmount = sysCoupon.getVerifyPrice();
+	    				amountSource = 2;
+	    			} else {
+	    				verifyAmount = sysCoupon.getCouponPrice();
+	    				amountSource = 3;
+	    			}
 	    		} else {
 	    			if(storeAddress.getGoodsIdStoreId() == null) {
 	    				throw new Exception("该门店未配置美团门店ID");
@@ -206,9 +233,9 @@ public class ApiCouponController extends BaseController {
 		    		if(!json.getString("code").equals("OP_SUCCESS")) {
 		    			throw new Exception(json.getString("msg"));
 		    		}
-		    		json = json.getJSONObject("data");
+		    		JSONObject meituanPrepareData = json.getJSONObject("data");
 		    		SysCouponEntity search = new SysCouponEntity();
-		    		search.setGoodsId(json.getLong("dealGroupId"));
+		    		search.setGoodsId(meituanPrepareData.getLong("dealGroupId"));
 		    		search.setCouponStatus(1L);
 		    		List<SysCouponEntity> list = sysCouponService.selectSysCouponList(search);
 		    		if(list == null || list.isEmpty()) {
@@ -227,7 +254,7 @@ public class ApiCouponController extends BaseController {
 		    			throw new Exception("该优惠券不可在此门店核销");
 		    		}
 		    		couponType = 2;
-		    		issueGoodsId = json.getLong("dealGroupId");
+		    		issueGoodsId = meituanPrepareData.getLong("dealGroupId");
 		    		meituanStoreIdCancel = meituanStoreId;
 		    		meituanNumCancel = couponCode;
 		    		meituanDealIdCancel = issueGoodsId;
@@ -242,11 +269,28 @@ public class ApiCouponController extends BaseController {
 		    		if(json.getInteger("code") != 200) {
 		    			throw new Exception(json.getString("msg"));
 		    		}
-		    		json = json.getJSONObject("data");
-		    		if(!json.getString("code").equals("OP_SUCCESS")) {
-		    			throw new Exception(json.getString("msg"));
+		    		JSONObject meituanHexiaoOuter = json.getJSONObject("data");
+		    		if(!meituanHexiaoOuter.getString("code").equals("OP_SUCCESS")) {
+		    			throw new Exception(meituanHexiaoOuter.getString("msg"));
 		    		}
 		    		platformVerified = true;
+		    		verifyStoreAddrId = parsedStoreAddrId;
+		    		verifyCode = maskVerifyCode(couponCode);
+		    		MeituanVerifyMeta mtMeta = extractMeituanVerifyMeta(
+		    				meituanPrepareData, extractFirstJsonObject(meituanHexiaoOuter.get("data")), sysCoupon);
+		    		verifyDealTitle = truncateTitle(StringUtils.isNotBlank(mtMeta.dealTitle)
+		    				? mtMeta.dealTitle : sysCoupon.getCouponTitle());
+		    		platformOriginalAmount = mtMeta.originalAmount;
+		    		if(mtMeta.payAmount != null) {
+		    			verifyAmount = mtMeta.payAmount;
+		    			amountSource = 1;
+		    		} else if(sysCoupon.getVerifyPrice() != null) {
+		    			verifyAmount = sysCoupon.getVerifyPrice();
+		    			amountSource = 2;
+		    		} else {
+		    			verifyAmount = sysCoupon.getCouponPrice();
+		    			amountSource = 3;
+		    		}
 	    		}
 	    	}
 	    	if(sysCoupon == null) {
@@ -277,7 +321,7 @@ public class ApiCouponController extends BaseController {
 	        updateMap.put("validDay", vDate);
 	        updateMap.put("limitPrice", sysCoupon.getLimitPrice());
 	        updateMap.put("couponTitle", sysCoupon.getCouponTitle());
-	        updateMap.put("storeAddrIds", StringUtils.isNotBlank(storeAddrId) ? storeAddrId : sysCoupon.getStoreAddrIds());
+	        updateMap.put("storeAddrIds", StringUtils.isNotBlank(storeAddrId) ? storeAddrId.trim() : sysCoupon.getStoreAddrIds());
 	        updateMap.put("sysCouponId", sysCoupon.getSysCouponId());
 	        if(issueGoodsId != null) {
 	        	updateMap.put("goodsId", issueGoodsId);
@@ -285,12 +329,20 @@ public class ApiCouponController extends BaseController {
 	        	updateMap.put("goodsId", sysCoupon.getGoodsId());
 	        }
 	        updateMap.put("fitCardIds", sysCoupon.getFitCardIds());
-        updateMap.put("privateProductIds", sysCoupon.getPrivateProductIds());
+	        updateMap.put("privateProductIds", sysCoupon.getPrivateProductIds());
 	        updateMap.put("operateStoreId", 0);
 	        updateMap.put("operateStore", null);
 	        updateMap.put("userId", userId);
 	        updateMap.put("couponType", couponType);
 	        updateMap.put("couponNew", sysCoupon.getCouponNew());
+	        if(couponType == 1 || couponType == 2) {
+	        	updateMap.put("verifyStoreAddrId", verifyStoreAddrId);
+	        	updateMap.put("verifyAmount", verifyAmount);
+	        	updateMap.put("platformOriginalAmount", platformOriginalAmount);
+	        	updateMap.put("verifyCode", verifyCode);
+	        	updateMap.put("verifyDealTitle", verifyDealTitle);
+	        	updateMap.put("amountSource", amountSource);
+	        }
 	        sysUserDao.insertCouponInfo(updateMap);
 
 	        SysCouponEntity up = new SysCouponEntity();
@@ -446,5 +498,245 @@ public class ApiCouponController extends BaseController {
     	return userId != null
     			&& !sysIncomePayDetailService.hasValidCardPurchase(userId)
     			&& !hasClaimedNewUserCoupon(userId);
+    }
+
+    /** 核销券码脱敏：保留前4后4（短码中间掩码，最长不超过64字符） */
+    private static String maskVerifyCode(String rawCode) {
+    	if(StringUtils.isBlank(rawCode)) {
+    		return null;
+    	}
+    	String code = rawCode.trim();
+    	int len = code.length();
+    	if(len <= 4) {
+    		return "****";
+    	}
+    	if(len <= 8) {
+    		return code.substring(0, 2) + "****" + code.substring(len - 2);
+    	}
+    	return code.substring(0, 4) + "****" + code.substring(len - 4);
+    }
+
+    /** 团购商品名称快照安全截断至 128 字符，避免超长写库失败 */
+    private static String truncateTitle(String title) {
+    	if(StringUtils.isBlank(title)) {
+    		return null;
+    	}
+    	String trimmed = title.trim();
+    	if(trimmed.length() <= 128) {
+    		return trimmed;
+    	}
+    	int end = 128;
+    	if(Character.isHighSurrogate(trimmed.charAt(end - 1))) {
+    		end--;
+    	}
+    	return trimmed.substring(0, end);
+    }
+
+    /** 兼容美团核销返回的 data 为 JSONObject 或 JSONArray（取首项） */
+    private static JSONObject extractFirstJsonObject(Object raw) {
+    	if(raw instanceof JSONObject) {
+    		return (JSONObject) raw;
+    	}
+    	if(raw instanceof JSONArray) {
+    		JSONArray arr = (JSONArray) raw;
+    		if(!arr.isEmpty() && arr.get(0) instanceof JSONObject) {
+    			return arr.getJSONObject(0);
+    		}
+    	}
+    	return null;
+    }
+
+    private static final class MeituanVerifyMeta {
+    	BigDecimal payAmount;
+    	BigDecimal originalAmount;
+    	String dealTitle;
+    }
+
+    /**
+     * 防御性提取美团 prepare / hexiao 返回的价格与商品标题，并打印关键字段便于线上核对。
+     * 任何解析异常均吞掉并回退模板价/面值，绝不中断已核销的主流程。
+     */
+    private MeituanVerifyMeta extractMeituanVerifyMeta(JSONObject prepareData, JSONObject hexiaoData, SysCouponEntity sysCoupon) {
+    	MeituanVerifyMeta meta = new MeituanVerifyMeta();
+    	try {
+    		BigDecimal refPrice = (sysCoupon != null && sysCoupon.getVerifyPrice() != null)
+    				? sysCoupon.getVerifyPrice()
+    				: (sysCoupon != null ? sysCoupon.getCouponPrice() : null);
+
+    		// 1) 实付价优先级：hexiao 实付 -> prepare 实付 -> hexiao 团购价 -> prepare 团购价 -> paymentDetail
+    		String[] actualKeys = {"actualPrice", "actual_price", "payAmount", "pay_amount",
+    				"payPrice", "pay_price", "receiptPrice", "receipt_price", "actualAmount", "actual_amount"};
+    		String[] dealKeys = {"dealPrice", "deal_price"};
+    		String[] originalKeys = {"dealMarketPrice", "deal_market_price", "marketPrice", "market_price",
+    				"originalAmount", "original_amount", "originalPrice", "original_price"};
+    		String[] titleKeys = {"dealTitle", "deal_title", "dealName", "deal_name", "title", "skuTitle", "sku_title"};
+
+    		BigDecimal pay = firstExtractedPrice(hexiaoData, actualKeys, refPrice);
+    		if(pay == null) {
+    			pay = firstExtractedPrice(prepareData, actualKeys, refPrice);
+    		}
+    		if(pay == null) {
+    			pay = firstExtractedPrice(hexiaoData, dealKeys, refPrice);
+    		}
+    		if(pay == null) {
+    			pay = firstExtractedPrice(prepareData, dealKeys, refPrice);
+    		}
+    		if(pay == null) {
+    			pay = extractPaymentDetailAmount(hexiaoData, refPrice);
+    		}
+    		if(pay == null) {
+    			pay = extractPaymentDetailAmount(prepareData, refPrice);
+    		}
+    		meta.payAmount = pay;
+
+    		// 2) 平台原价/门市价
+    		BigDecimal orig = firstExtractedPrice(hexiaoData, originalKeys, refPrice);
+    		if(orig == null) {
+    			orig = firstExtractedPrice(prepareData, originalKeys, refPrice);
+    		}
+    		if(orig == null) {
+    			orig = firstExtractedPrice(hexiaoData, dealKeys, refPrice);
+    		}
+    		if(orig == null) {
+    			orig = firstExtractedPrice(prepareData, dealKeys, refPrice);
+    		}
+    		meta.originalAmount = orig;
+
+    		// 3) 商品名称
+    		String title = firstNonBlankString(hexiaoData, titleKeys);
+    		if(StringUtils.isBlank(title)) {
+    			title = firstNonBlankString(prepareData, titleKeys);
+    		}
+    		meta.dealTitle = title;
+
+    		log.info("美团验券金额采集 preparePriceSnap={}, hexiaoPriceSnap={}, extractedPay={}, extractedOriginal={}, dealTitle={}",
+    				buildMeituanPriceSnapshot(prepareData), buildMeituanPriceSnapshot(hexiaoData),
+    				meta.payAmount, meta.originalAmount, meta.dealTitle);
+    	} catch (Exception e) {
+    		log.warn("美团验券金额字段解析异常，已降级使用模板价/面值: {}", e.getMessage());
+    	}
+    	return meta;
+    }
+
+    private static BigDecimal firstExtractedPrice(JSONObject obj, String[] keys, BigDecimal refPrice) {
+    	if(obj == null) {
+    		return null;
+    	}
+    	for(String key : keys) {
+    		if(obj.containsKey(key) && obj.get(key) != null) {
+    			BigDecimal val = normalizeMeituanMoney(key, obj.get(key), refPrice);
+    			if(val != null) {
+    				return val;
+    			}
+    		}
+    	}
+    	return null;
+    }
+
+    private static BigDecimal extractPaymentDetailAmount(JSONObject obj, BigDecimal refPrice) {
+    	if(obj == null) {
+    		return null;
+    	}
+    	Object raw = obj.containsKey("paymentDetail") ? obj.get("paymentDetail") : obj.get("payment_detail");
+    	if(raw == null) {
+    		return null;
+    	}
+    	if(raw instanceof JSONObject) {
+    		JSONObject detail = (JSONObject) raw;
+    		String[] keys = {"actualPrice", "actual_price", "payAmount", "pay_amount", "amount"};
+    		return firstExtractedPrice(detail, keys, refPrice);
+    	}
+    	if(raw instanceof JSONArray) {
+    		JSONArray arr = (JSONArray) raw;
+    		BigDecimal sum = BigDecimal.ZERO;
+    		boolean found = false;
+    		for(int i = 0; i < arr.size(); i++) {
+    			Object item = arr.get(i);
+    			if(item instanceof JSONObject) {
+    				JSONObject d = (JSONObject) item;
+    				BigDecimal amt = firstExtractedPrice(d, new String[]{"amount", "payAmount", "pay_amount", "actualPrice"}, refPrice);
+    				if(amt != null && amt.compareTo(BigDecimal.ZERO) > 0) {
+    					sum = sum.add(amt);
+    					found = true;
+    				}
+    			}
+    		}
+    		if(found) {
+    			return sum.setScale(2, RoundingMode.HALF_UP);
+    		}
+    	}
+    	return null;
+    }
+
+    /**
+     * 兼容美团返回元/分两种单位：
+     * - 带小数点直接按元；
+     * - 字段名含 fen/cent 明确按分除以 100；
+     * - 纯整数结合模板参考价判断是否疑似分单位（raw >= ref*50 且 raw/100 落在合理区间 [ref*0.1, ref*10]）。
+     */
+    private static BigDecimal normalizeMeituanMoney(String key, Object raw, BigDecimal refPrice) {
+    	if(raw == null) {
+    		return null;
+    	}
+    	String str = String.valueOf(raw).trim();
+    	if(str.isEmpty()) {
+    		return null;
+    	}
+    	try {
+    		BigDecimal val = new BigDecimal(str);
+    		if(val.compareTo(BigDecimal.ZERO) < 0) {
+    			return null;
+    		}
+    		String lowerKey = key == null ? "" : key.toLowerCase();
+    		if(lowerKey.endsWith("fen") || lowerKey.endsWith("cent") || lowerKey.endsWith("cents")) {
+    			return val.divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    		}
+    		boolean hasDecimal = str.indexOf('.') >= 0;
+    		if(!hasDecimal && refPrice != null && refPrice.compareTo(BigDecimal.ZERO) > 0) {
+    			boolean isAmountNamed = lowerKey.contains("amount");
+    			BigDecimal threshold = isAmountNamed ? new BigDecimal("100") : new BigDecimal("1000");
+    			if(val.compareTo(threshold) >= 0 && val.compareTo(refPrice.multiply(new BigDecimal("50"))) >= 0) {
+    				BigDecimal inYuan = val.divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+    				BigDecimal low = refPrice.multiply(new BigDecimal("0.1"));
+    				BigDecimal high = refPrice.multiply(new BigDecimal("10"));
+    				if(inYuan.compareTo(low) >= 0 && inYuan.compareTo(high) <= 0) {
+    					return inYuan;
+    				}
+    			}
+    		}
+    		return val.setScale(2, RoundingMode.HALF_UP);
+    	} catch (NumberFormatException e) {
+    		return null;
+    	}
+    }
+
+    private static String firstNonBlankString(JSONObject obj, String[] keys) {
+    	if(obj == null) {
+    		return null;
+    	}
+    	for(String key : keys) {
+    		String val = obj.getString(key);
+    		if(StringUtils.isNotBlank(val)) {
+    			return val.trim();
+    		}
+    	}
+    	return null;
+    }
+
+    private static String buildMeituanPriceSnapshot(JSONObject obj) {
+    	if(obj == null || obj.isEmpty()) {
+    		return "{}";
+    	}
+    	String[] observeKeys = {"dealGroupId", "dealId", "dealTitle", "deal_title", "dealPrice", "deal_price",
+    			"actualPrice", "actual_price", "payAmount", "pay_amount", "dealMarketPrice", "deal_market_price",
+    			"paymentDetail", "payment_detail"};
+    	JSONObject snap = new JSONObject();
+    	for(String k : observeKeys) {
+    		if(obj.containsKey(k)) {
+    			snap.put(k, obj.get(k));
+    		}
+    	}
+    	snap.put("_keys", obj.keySet());
+    	return snap.toJSONString();
     }
 }

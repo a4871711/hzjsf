@@ -8,11 +8,13 @@ import com.dlc.common.utils.OrderNoGenerator;
 import com.dlc.common.utils.PageUtils;
 import com.dlc.common.utils.Query;
 import com.dlc.modules.api.dao.CardPauseRecordMapper;
+import com.dlc.modules.api.dao.UserInfoMapper;
 import com.dlc.modules.api.dao.VipBenefitCardMapper;
 import com.dlc.modules.api.dao.VipBenefitMapper;
 import com.dlc.modules.api.dao.VipPauseRuleMapper;
 import com.dlc.modules.api.entity.CardOrder;
 import com.dlc.modules.api.entity.CardPauseRecord;
+import com.dlc.modules.api.entity.UserInfo;
 import com.dlc.modules.api.entity.VipBenefit;
 import com.dlc.modules.api.entity.VipBenefitCard;
 import com.dlc.modules.api.entity.VipPauseRule;
@@ -56,6 +58,8 @@ public class CardPauseServiceImpl implements CardPauseService {
     private VipPauseRuleMapper vipPauseRuleMapper;
     @Autowired
     private IncomePayDetailService incomePayDetailService;
+    @Autowired
+    private UserInfoMapper userInfoMapper;
 
     /** 会员卡生效中状态(参考 CardOrderMapper「查当前有效卡」均用 status=4) */
     private static final int CARD_STATUS_ACTIVE = 4;
@@ -272,16 +276,35 @@ public class CardPauseServiceImpl implements CardPauseService {
         if (cardPauseRecordMapper.selectActivePauseIdForUpdate(cardOrderId, 0L) != null) {
             throw new RRException(CodeAndMsg.ERROR_PAUSE_STATE);
         }
+        Long storeAddrId = resolvePauseStoreAddrId(card, userId);
         if (pauseType != null && pauseType == 0) {
-            return applyFree(userId, cardOrderId, pauseDays);
+            return applyFree(userId, cardOrderId, storeAddrId, pauseDays);
         } else if (pauseType != null && pauseType == 1) {
-            return applyPaid(userId, cardOrderId, tierIndex);
+            return applyPaid(userId, cardOrderId, storeAddrId, tierIndex);
         }
         throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
     }
 
+    /** 停卡归属门店快照：优先取被停卡订单购卡门店，其次取会员当前门店，再兜底会员在籍设备门店 */
+    private Long resolvePauseStoreAddrId(CardOrder card, Long userId) {
+        if (card != null && card.getStoreAddressId() != null && card.getStoreAddressId() > 0L) {
+            return card.getStoreAddressId();
+        }
+        if (userId != null) {
+            UserInfo user = userInfoMapper.selectByPrimaryKey(userId);
+            if (user != null && user.getNowStoreId() > 0) {
+                return Long.valueOf(user.getNowStoreId());
+            }
+            Long deviceStoreAddrId = userInfoMapper.queryStoreAddrIdByUserId(userId);
+            if (deviceStoreAddrId != null && deviceStoreAddrId > 0L) {
+                return deviceStoreAddrId;
+            }
+        }
+        return null;
+    }
+
     /** 免费停卡:滚动30天1次,自选1~7天,申请成功后从次日0点开始并预顺延有效期 */
-    private Map<String, Object> applyFree(Long userId, Long cardOrderId, Integer pauseDays) {
+    private Map<String, Object> applyFree(Long userId, Long cardOrderId, Long storeAddrId, Integer pauseDays) {
         // 免费停卡权益校验:该会员权益卡未开通免费停卡则拒绝(仅能付费停卡)
         if (!isFreePauseEntitled(userId)) {
             throw new RRException(CodeAndMsg.ERROR_PAUSE_FREE_NOT_ENTITLED);
@@ -302,6 +325,7 @@ public class CardPauseServiceImpl implements CardPauseService {
         CardPauseRecord record = new CardPauseRecord();
         record.setUserId(userId);
         record.setCardOrderId(cardOrderId);
+        record.setStoreAddrId(storeAddrId);
         record.setPauseType(0);
         record.setAmount(BigDecimal.ZERO);
         record.setPauseDays(pauseDays);
@@ -319,7 +343,7 @@ public class CardPauseServiceImpl implements CardPauseService {
     }
 
     /** 付费停卡:按权益卡绑定停卡规则选档建待支付单(金额/天数以后端规则为准,不信前端) */
-    private Map<String, Object> applyPaid(Long userId, Long cardOrderId, Integer tierIndex) {
+    private Map<String, Object> applyPaid(Long userId, Long cardOrderId, Long storeAddrId, Integer tierIndex) {
         List<Map<String, Object>> tiers = resolveTiers(userId);
         // 未绑定规则/规则停用/无有效档 → 该卡未开通付费停卡
         if (tiers.isEmpty()) {
@@ -356,6 +380,7 @@ public class CardPauseServiceImpl implements CardPauseService {
         CardPauseRecord record = new CardPauseRecord();
         record.setUserId(userId);
         record.setCardOrderId(cardOrderId);
+        record.setStoreAddrId(storeAddrId);
         record.setPauseType(1);
         record.setPauseRuleId(vipCard.getPauseRuleId());
         record.setAmount(price);
