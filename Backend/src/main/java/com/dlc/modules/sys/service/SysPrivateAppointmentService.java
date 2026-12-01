@@ -1,5 +1,7 @@
 package com.dlc.modules.sys.service;
 
+import com.dlc.modules.api.vo.PtAvailableSlotVo;
+
 import java.util.List;
 import java.util.Map;
 
@@ -31,6 +33,9 @@ public interface SysPrivateAppointmentService {
     /** 代预约教练远程搜索候选 */
     List<Map<String, Object>> queryCoachOptions(String keyword, String storeIds);
 
+    /** 管理员权限范围内（及可选门店下）的启用教练列表 */
+    List<Map<String, Object>> queryCoaches(Long storeId, String storeIds);
+
     /** 代预约会员远程搜索候选，按可用权益和管理员可操作的上课门店筛选 */
     List<Map<String, Object>> queryMemberOptions(String keyword, String storeIds, Long coachId);
 
@@ -39,6 +44,9 @@ public interface SysPrivateAppointmentService {
 
     /** 教练与商品可预约且管理员有权限的上课门店。 */
     List<Map<String, Object>> queryBookingStores(Long coachId, Long productId, String storeIds);
+
+    /** 查询指定教练/商品/门店/日期的可约时段列表 */
+    List<PtAvailableSlotVo> availableSlots(Long productId, Long coachId, Long storeId, String date);
 
     /** 完成核销:委托第14步 finishAppointment(条件 UPDATE 1→3 幂等 + 账本 finish) */
     void finish(Long appointmentId, Long operatorId);

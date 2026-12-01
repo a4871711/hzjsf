@@ -1,11 +1,15 @@
 package com.dlc.modules.sys.controller;
 
+import com.dlc.common.exception.RRException;
+import com.dlc.common.utils.Constant;
 import com.dlc.common.utils.PageUtils;
 import com.dlc.common.utils.Query;
 import com.dlc.common.utils.R;
 import com.dlc.modules.api.service.PrivateAppointmentRescheduleService;
+import com.dlc.modules.sys.entity.SysUserEntity;
 import com.dlc.modules.sys.service.SysPrivateAppointmentService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
+import org.apache.shiro.authz.annotation.Logical;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,14 +19,16 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 私教预约记录(pt_private_appointment,第15步)。路径 /sys/privateAppointment。
  * finish/cancel/coachBook 三个动作直接委托 api 侧 PrivateAppointmentService(第14步三态机),
  * remark 由 sys 侧直接维护;controller 统一负责参数解析与门店越权校验;cancel 不受免费取消时间窗限制。
- * 门店隔离:storeIds 为空(超管)不过滤;越权详情/操作一律按 404 处理。
+ * 门店隔离:仅超管(userId==1)不过滤;非超管必须配置有效 storeAddrIds,越权请求直接拦截。
  *
  * @author claude
  */
@@ -45,14 +51,11 @@ public class SysPrivateAppointmentController extends AbstractController {
     @RequestMapping("/signCode")
     @RequiresPermissions("sys:privateAppointment:finish")
     public R signCode(Long storeId) {
-        String scope = ShiroUtils.getUserEntity().getStoreAddrIds();
-        boolean allowed = scope == null || scope.trim().isEmpty();
-        if (!allowed && storeId != null) {
-            for (String id : scope.split(",")) {
-                if (String.valueOf(storeId).equals(id.trim())) allowed = true;
-            }
+        if (storeId == null || storeId <= 0) {
+            return R.error("门店不存在或无权操作");
         }
-        if (!allowed || storeId == null || storeAddressService.queryObject(storeId) == null) {
+        resolveScope(storeId);
+        if (storeAddressService.queryObject(storeId) == null) {
             return R.error("门店不存在或无权操作");
         }
         return R.ok().put("data", privateSignCodeService.issue(storeId));
@@ -62,8 +65,30 @@ public class SysPrivateAppointmentController extends AbstractController {
     @RequestMapping("/list")
     @RequiresPermissions("sys:privateAppointment:list")
     public R list(@RequestParam Map<String, Object> params) {
-        // 门店数据隔离:非超管按所属门店过滤(超管 storeIds 为空则不过滤)
-        params.put("storeIds", ShiroUtils.getUserEntity().getStoreAddrIds());
+        Long storeId = parseLong(params.get("storeId"));
+        Long coachId = parseLong(params.get("coachId"));
+        if (coachId != null && coachId <= 0L) {
+            return R.error(400, "教练参数不合法");
+        }
+        // 门店数据隔离:仅超管放行全库;非超管严控 storeAddrIds 且禁止越权查其他门店
+        String scope = resolveScope(storeId);
+        params.put("storeIds", scope);
+        if (storeId == null) {
+            params.remove("storeId");
+        } else {
+            params.put("storeId", storeId);
+        }
+        if (coachId == null) {
+            params.remove("coachId");
+        } else {
+            params.put("coachId", coachId);
+        }
+        if (params.get("page") == null || params.get("page").toString().trim().isEmpty()) {
+            params.put("page", 1);
+        }
+        if (params.get("limit") == null || params.get("limit").toString().trim().isEmpty()) {
+            params.put("limit", 20);
+        }
         Query query = new Query(params);
         List<Map<String, Object>> list = sysPrivateAppointmentService.queryList(query);
         int total = sysPrivateAppointmentService.queryTotal(query);
@@ -74,8 +99,7 @@ public class SysPrivateAppointmentController extends AbstractController {
     @RequestMapping("/info/{id}")
     @RequiresPermissions("sys:privateAppointment:info")
     public R info(@PathVariable("id") Long id) {
-        Map<String, Object> entity = sysPrivateAppointmentService.queryDetail(id,
-                ShiroUtils.getUserEntity().getStoreAddrIds());
+        Map<String, Object> entity = sysPrivateAppointmentService.queryDetail(id, resolveScope(null));
         if (entity == null) {
             // 不存在或不在管辖门店范围:统一 404
             return R.error(404, "预约记录不存在");
@@ -91,12 +115,22 @@ public class SysPrivateAppointmentController extends AbstractController {
         if (value == null) {
             return R.ok().put("list", java.util.Collections.emptyList());
         }
-        return R.ok().put("list", sysPrivateAppointmentService.queryCoachOptions(
-                value, ShiroUtils.getUserEntity().getStoreAddrIds()));
+        return R.ok().put("list", sysPrivateAppointmentService.queryCoachOptions(value, resolveScope(null)));
     }
 
     /**
-     * 代预约会员候选:输入姓名/手机号/ID后远程搜索。
+     * 管理员权限范围内（及所选门店下）的启用教练列表，供预约列表按教练筛选及代预约选择。
+     */
+    @RequestMapping("/coaches")
+    @RequiresPermissions(value = {"sys:privateAppointment:list", "sys:privateAppointment:coachBook"}, logical = Logical.OR)
+    public R coaches(@RequestParam(value = "storeId", required = false) String storeId) {
+        Long parsedStoreId = parseLong(storeId);
+        String scope = resolveScope(parsedStoreId);
+        return R.ok().put("data", sysPrivateAppointmentService.queryCoaches(parsedStoreId, scope));
+    }
+
+    /**
+     * 代预约会员候选:输入姓名/手机号/ID后远程搜索;keyword 为空时返回当前教练/门店范围内最近 20 名有可用权益的会员。
      * coachId 非空时先校验教练门店权限，再按会员可用权益及可约门店查询。
      */
     @RequestMapping("/memberOptions")
@@ -104,10 +138,7 @@ public class SysPrivateAppointmentController extends AbstractController {
     public R memberOptions(@RequestParam(value = "keyword", required = false) String keyword,
                            @RequestParam(value = "coachId", required = false) Long coachId) {
         String value = trim(keyword);
-        if (value == null) {
-            return R.ok().put("list", java.util.Collections.emptyList());
-        }
-        String storeIds = ShiroUtils.getUserEntity().getStoreAddrIds();
+        String storeIds = resolveScope(null);
         if (coachId != null && !sysPrivateAppointmentService.coachInScope(coachId, storeIds)) {
             return R.ok().put("list", java.util.Collections.emptyList());
         }
@@ -122,7 +153,7 @@ public class SysPrivateAppointmentController extends AbstractController {
     @RequiresPermissions("sys:privateAppointment:coachBook")
     public R productOptions(@RequestParam("coachId") Long coachId,
                             @RequestParam(value = "memberId", required = false) Long memberId) {
-        String storeIds = ShiroUtils.getUserEntity().getStoreAddrIds();
+        String storeIds = resolveScope(null);
         if (coachId == null || !sysPrivateAppointmentService.coachInScope(coachId, storeIds)) {
             return R.ok().put("list", java.util.Collections.emptyList());
         }
@@ -136,7 +167,27 @@ public class SysPrivateAppointmentController extends AbstractController {
     public R bookingStores(@RequestParam("coachId") Long coachId,
                            @RequestParam("productId") Long productId) {
         return R.ok().put("list", sysPrivateAppointmentService.queryBookingStores(
-                coachId, productId, ShiroUtils.getUserEntity().getStoreAddrIds()));
+                coachId, productId, resolveScope(null)));
+    }
+
+    /**
+     * 代预约可约时段查询:校验门店与教练权限后直接委托 CoachApiService.availableSlots。
+     */
+    @RequestMapping("/availableSlots")
+    @RequiresPermissions(value = {"sys:privateAppointment:coachBook", "sys:privateAppointment:list"}, logical = Logical.OR)
+    public R availableSlots(@RequestParam(value = "coachId", required = false) Long coachId,
+                            @RequestParam(value = "productId", required = false) Long productId,
+                            @RequestParam(value = "storeId", required = false) Long storeId,
+                            @RequestParam(value = "date", required = false) String date) {
+        String targetDate = trim(date);
+        if (coachId == null || productId == null || storeId == null || targetDate == null) {
+            return R.error(400, "缺少参数:coachId/productId/storeId/date");
+        }
+        String scope = resolveScope(storeId);
+        if (!sysPrivateAppointmentService.coachInScope(coachId, scope)) {
+            return R.error(404, "教练不存在");
+        }
+        return R.ok().put("data", sysPrivateAppointmentService.availableSlots(productId, coachId, storeId, targetDate));
     }
 
     /** 完成核销:{appointmentId};仅已预约(1)可完成,已完成幂等返回成功不重复扣课 */
@@ -147,8 +198,7 @@ public class SysPrivateAppointmentController extends AbstractController {
         if (appointmentId == null) {
             return R.error("缺少参数:appointmentId");
         }
-        if (!sysPrivateAppointmentService.existsInScope(appointmentId,
-                ShiroUtils.getUserEntity().getStoreAddrIds())) {
+        if (!sysPrivateAppointmentService.existsInScope(appointmentId, resolveScope(null))) {
             return R.error(404, "预约记录不存在");
         }
         sysPrivateAppointmentService.finish(appointmentId, getUserId());
@@ -163,8 +213,7 @@ public class SysPrivateAppointmentController extends AbstractController {
         if (appointmentId == null) {
             return R.error("缺少参数:appointmentId");
         }
-        if (!sysPrivateAppointmentService.existsInScope(appointmentId,
-                ShiroUtils.getUserEntity().getStoreAddrIds())) {
+        if (!sysPrivateAppointmentService.existsInScope(appointmentId, resolveScope(null))) {
             return R.error(404, "预约记录不存在");
         }
         String cancelReason = params.get("cancelReason") == null ? null : params.get("cancelReason").toString();
@@ -187,7 +236,7 @@ public class SysPrivateAppointmentController extends AbstractController {
         if (remark != null && remark.isEmpty()) {
             remark = null;
         }
-        String storeIds = ShiroUtils.getUserEntity().getStoreAddrIds();
+        String storeIds = resolveScope(null);
         if (!sysPrivateAppointmentService.existsInScope(appointmentId, storeIds)) {
             return R.error(404, "预约记录不存在");
         }
@@ -213,13 +262,14 @@ public class SysPrivateAppointmentController extends AbstractController {
                 || appointmentDate == null || startTime == null || endTime == null) {
             return R.error("缺少参数:coachId/memberId/productId/storeId/appointmentDate/startTime/endTime");
         }
+        String scope = resolveScope(storeId);
         // 越权校验:教练必须在管辖门店范围内,否则按不存在处理
-        if (!sysPrivateAppointmentService.coachInScope(coachId, ShiroUtils.getUserEntity().getStoreAddrIds())) {
+        if (!sysPrivateAppointmentService.coachInScope(coachId, scope)) {
             return R.error(404, "教练不存在");
         }
         Map<String, Object> result = sysPrivateAppointmentService.coachBook(
                 coachId, memberId, productId, storeId, appointmentDate, startTime, endTime, getUserId(),
-                ShiroUtils.getUserEntity().getStoreAddrIds());
+                scope);
         return R.ok().put("data", result);
     }
 
@@ -233,12 +283,68 @@ public class SysPrivateAppointmentController extends AbstractController {
         if (appointmentId == null || trim(date) == null || trim(startTime) == null) {
             return R.error("缺少参数:appointmentId/date/startTime");
         }
-        String storeIds = ShiroUtils.getUserEntity().getStoreAddrIds();
+        String storeIds = resolveScope(null);
         if (!sysPrivateAppointmentService.existsInScope(appointmentId, storeIds)) {
             return R.error(404, "预约记录不存在");
         }
         privateAppointmentRescheduleService.rescheduleByAdmin(appointmentId, date, startTime, getUserId(), storeIds);
         return R.ok();
+    }
+
+    /**
+     * 统一门店数据权限解析（与 StoreScopeHelper 口径一致）：
+     * - 仅超管(userId==1) 返回 null 表示不限门店；
+     * - 非超管必须配置有效正整数 storeAddrIds，否则直接拒绝；
+     * - 指定 targetStoreId 时必须在授权门店集合内，否则抛 403。
+     */
+    private String resolveScope(Long targetStoreId) {
+        SysUserEntity user = ShiroUtils.getUserEntity();
+        if (user == null || user.getUserId() == null) {
+            throw new RRException("未登录", 401);
+        }
+        if (targetStoreId != null && targetStoreId <= 0L) {
+            throw new RRException("门店参数不合法");
+        }
+        if (Long.valueOf(Constant.SUPER_ADMIN).equals(user.getUserId())) {
+            return null;
+        }
+        Set<Long> allowed = parseStoreAddrIds(user.getStoreAddrIds());
+        if (allowed.isEmpty()) {
+            throw new RRException("请先配置管理员门店权限");
+        }
+        if (targetStoreId != null && !allowed.contains(targetStoreId)) {
+            throw new RRException("无权操作该门店数据", 403);
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Long id : allowed) {
+            if (sb.length() > 0) {
+                sb.append(',');
+            }
+            sb.append(id);
+        }
+        return sb.toString();
+    }
+
+    private Set<Long> parseStoreAddrIds(String raw) {
+        Set<Long> ids = new LinkedHashSet<Long>();
+        if (raw == null || raw.trim().isEmpty()) {
+            return ids;
+        }
+        for (String token : raw.split(",")) {
+            String trimmed = token == null ? "" : token.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            try {
+                long id = Long.parseLong(trimmed);
+                if (id > 0L) {
+                    ids.add(id);
+                }
+            } catch (NumberFormatException ignore) {
+                // 忽略非法字符，仅保留合法正整数门店地址ID
+            }
+        }
+        return ids;
     }
 
     private Long parseLong(Object val) {
