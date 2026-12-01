@@ -7,6 +7,7 @@
         <result property="couponStatus"    column="couponStatus"    />
         <result property="validity"    column="validity"    />
         <result property="couponPrice"    column="couponPrice"    />
+        <result property="verifyPrice"    column="verify_price"    />
         <result property="createdDate"    column="createdDate"    />
         <result property="limitPrice"    column="limitPrice"    />
         <result property="couponType"    column="couponType"    />
@@ -23,7 +24,7 @@
     </resultMap>
 
     <sql id="selectSysCouponVo">
-        select sysCouponId, couponStatus, validity, couponPrice, createdDate, limitPrice, couponType, storeAddrIds, couponTitle, limitUser, limitAll, sendCount, fitCardIds, private_product_ids, goodsId, douyin_sku_id, couponNew from sys_coupon
+        select sysCouponId, couponStatus, validity, couponPrice, verify_price, createdDate, limitPrice, couponType, storeAddrIds, couponTitle, limitUser, limitAll, sendCount, fitCardIds, private_product_ids, goodsId, douyin_sku_id, couponNew from sys_coupon
     </sql>
 
     <select id="selectSysCouponList" parameterType="com.dlc.modules.sys.entity.SysCouponEntity" resultMap="SysCouponResult">
@@ -93,6 +94,7 @@
             <if test="couponStatus != null">couponStatus,</if>
             <if test="validity != null">validity,</if>
             <if test="couponPrice != null">couponPrice,</if>
+            <if test="verifyPrice != null">verify_price,</if>
             <if test="createdDate != null">createdDate,</if>
             <if test="limitPrice != null">limitPrice,</if>
             <if test="couponType != null">couponType,</if>
@@ -111,6 +113,7 @@
             <if test="couponStatus != null">#{couponStatus},</if>
             <if test="validity != null">#{validity},</if>
             <if test="couponPrice != null">#{couponPrice},</if>
+            <if test="verifyPrice != null">#{verifyPrice},</if>
             <if test="createdDate != null">#{createdDate},</if>
             <if test="limitPrice != null">#{limitPrice},</if>
             <if test="couponType != null">#{couponType},</if>
@@ -133,6 +136,7 @@
             <if test="couponStatus != null">couponStatus = #{couponStatus},</if>
             <if test="validity != null">validity = #{validity},</if>
             <if test="couponPrice != null">couponPrice = #{couponPrice},</if>
+            <if test="verifyPrice != null or couponTitle != null">verify_price = #{verifyPrice,jdbcType=DECIMAL},</if>
             <if test="createdDate != null">createdDate = #{createdDate},</if>
             <if test="limitPrice != null">limitPrice = #{limitPrice},</if>
             <if test="couponType != null">couponType = #{couponType},</if>
@@ -169,9 +173,17 @@
         FROM coupon c
         <where>
         	c.couponStatus in (0,1,2)
-            <if test="storeAddressId != null  and storeAddressId != ''"> and find_in_set(#{storeAddressId}, c.storeAddrIds)</if>    
+            <if test="storeAddressId != null and storeAddressId != ''">
+                AND (
+                    (c.verify_store_addr_id IS NOT NULL AND c.verify_store_addr_id = #{storeAddressId})
+                    OR (c.verify_store_addr_id IS NULL AND c.storeAddrIds IS NOT NULL AND TRIM(c.storeAddrIds) != '' AND find_in_set(#{storeAddressId}, c.storeAddrIds))
+                )
+            </if>
             <if test="storeAddressIds != null and storeAddressIds != ''">
-                AND HaveCommonElements(c.storeAddrIds, #{storeAddressIds})
+                AND (
+                    (c.verify_store_addr_id IS NOT NULL AND c.verify_store_addr_id IN (${storeAddressIds}))
+                    OR (c.verify_store_addr_id IS NULL AND c.storeAddrIds IS NOT NULL AND TRIM(c.storeAddrIds) != '' AND HaveCommonElements(c.storeAddrIds, #{storeAddressIds}))
+                )
             </if>        
             <if test="sdate!=null and sdate!='' and edate!=null and edate!=''">
                 AND c.createdDate BETWEEN #{sdate} AND #{edate}

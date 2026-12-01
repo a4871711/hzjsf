@@ -76,6 +76,7 @@ export default {
         { label: "美团团购ID", prop: "goodsId" },
         { label: "抖音团购ID", prop: "douyinSkuId" },
         { label: "优惠金额", prop: "couponPrice" },
+        { label: "团购核销价(元)", prop: "verifyPrice" },
         { label: "使用门槛", prop: "limitPrice" },
 		{ label: '有效天数', prop: 'validity' },
 		{
@@ -144,6 +145,7 @@ export default {
 			goodsId:'',
 			douyinSkuId:'',
 			couponPrice: '',
+			verifyPrice: '',
 			limitPrice: "",
 			validity:'',
 			storeAddrIds:'',
@@ -157,6 +159,7 @@ export default {
 			goodsId:'',
 			douyinSkuId:'',
 			couponPrice: '',
+			verifyPrice: '',
 			limitPrice: "",
 			validity:'',
 			storeAddrIds:'',
@@ -170,6 +173,7 @@ export default {
             { type: "input", label: "美团团购ID", width: 350, prop: "goodsId" },
 			{ type: "input", label: "抖音团购ID", width: 350, prop: "douyinSkuId" },
 			{ type: "input", label: "优惠金额", width: 350, prop: "couponPrice" },	
+			{ type: "input", label: "团购核销价(元)", width: 350, prop: "verifyPrice", placeholder: "选填，美团/抖音核销参考价" },
 			{ type: "input", label: "使用门槛", width: 350, prop: "limitPrice" },	
 			{ type: "input", label: "有效天数", width: 350, prop: "validity" },	
 			{ type: "select", label: "可用门店", width: 350, prop: "storeAddrIds", multiple: true },	
@@ -373,9 +377,19 @@ export default {
     },
     async submit() {
 	  let formData = Object.assign({}, this.formData)
-	  formData.storeAddrIds = formData.storeAddrIds.join(',')
+	  formData.storeAddrIds = Array.isArray(formData.storeAddrIds) ? formData.storeAddrIds.join(',') : (formData.storeAddrIds || '')
       formData.fitCardIds = (formData.fitCardIds || []).join(',')
       formData.privateProductIds = (formData.privateProductIds || []).join(',')
+      if (formData.verifyPrice === '' || formData.verifyPrice === null || formData.verifyPrice === undefined || String(formData.verifyPrice).trim() === '') {
+        formData.verifyPrice = null
+      } else {
+        const vp = Number(String(formData.verifyPrice).trim())
+        if (isNaN(vp) || vp < 0) {
+          this.$message.error('团购核销价(元)必须为非负数字')
+          return
+        }
+        formData.verifyPrice = vp
+      }
       if (!formData.sysCouponId) {
         var res = await this.apis.sysCoupon_save(formData);
       } else {

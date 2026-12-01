@@ -24,6 +24,7 @@ import com.dlc.modules.api.service.PayService;
 import com.dlc.modules.api.service.UserInfoService;
 import com.dlc.modules.api.service.VipTransferService;
 import com.dlc.modules.api.vo.UserInfoVo;
+import com.dlc.modules.sys.dao.SysUserDao;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -67,6 +68,8 @@ public class VipTransferServiceImpl implements VipTransferService {
     private SystemMsgDao systemMsgDao;
     @Autowired
     private PayService payService;
+    @Autowired
+    private SysUserDao sysUserDao;
 
     // ====================== 8.2 前置校验集 ======================
 
@@ -317,8 +320,16 @@ public class VipTransferServiceImpl implements VipTransferService {
         t.setVipBenefitId(vipBenefitId);
         t.setFromUserId(fromUser.getUserId());
         t.setToUserId(toUserId);
-        // 门店留痕(过户不改归属):双方统一取门店 store_id 口径,避免 from(store_id)/to(store_addr_id)混用
+        // 门店留痕(过户不改归属):同步记录旧 store_id 与实体门店 store_addr_id，供门店隔离与营收统计
         t.setFromStoreId(benefit.getStoreId());
+        Long fromStoreAddrId = benefit.getStoreAddrId();
+        if ((fromStoreAddrId == null || fromStoreAddrId <= 0L) && benefit.getStoreId() != null) {
+            fromStoreAddrId = sysUserDao.getStoreAddressIdBySId(benefit.getStoreId());
+        }
+        if ((fromStoreAddrId == null || fromStoreAddrId <= 0L) && fromUser != null && fromUser.getNowStoreId() > 0) {
+            fromStoreAddrId = Long.valueOf(fromUser.getNowStoreId());
+        }
+        t.setFromStoreAddrId(fromStoreAddrId);
         t.setToStoreId(userInfoMapper.queryStoreIdByUserId(toUserId));
         t.setServiceFee(fee);
         t.setRefundStatus(0);

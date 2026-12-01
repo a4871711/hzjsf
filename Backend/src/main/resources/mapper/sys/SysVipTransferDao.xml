@@ -25,9 +25,16 @@
             <if test="toDate != null and toDate != ''">
                 AND t.created_date &lt; DATE_ADD(#{toDate}, INTERVAL 1 DAY)
             </if>
-            <!-- 门店数据权限:storeIds 为逗号分隔串,空则不过滤(超级管理员看全部);按发起门店过滤 -->
-            <if test="storeIds != null and storeIds != ''">
-                AND t.from_store_id IN (${storeIds})
+            <if test="transferId != null">
+                AND t.transfer_id = #{transferId}
+            </if>
+            <!-- 门店数据权限: 统一按实体 store_addr_id 收口隔离(优先 from_store_addr_id, 兼容历史回落至权益 store_addr_id / store_address 映射) -->
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                AND COALESCE(
+                    NULLIF(t.from_store_addr_id, 0),
+                    NULLIF(b.store_addr_id, 0),
+                    (SELECT MIN(sa_map.storeAddrId) FROM store_address sa_map WHERE sa_map.storeId = COALESCE(t.from_store_id, b.store_id))
+                ) IN (${scopeStoreAddrIds})
             </if>
         </where>
     </sql>
@@ -37,6 +44,8 @@
             t.transfer_id       AS transferId,
             t.vip_benefit_id    AS vipBenefitId,
             c.card_name         AS cardName,
+            COALESCE(NULLIF(t.from_store_addr_id, 0), NULLIF(b.store_addr_id, 0), sa.storeAddrId) AS fromStoreAddrId,
+            COALESCE(NULLIF(TRIM(sa.storeName), ''), fs.storeName) AS storeName,
             t.from_user_id      AS fromUserId,
             fu.nickname         AS fromNickname,
             fu.phone            AS fromPhone,
@@ -54,6 +63,12 @@
         FROM vip_benefit_transfer t
         LEFT JOIN vip_benefit b ON t.vip_benefit_id = b.vip_benefit_id
         LEFT JOIN vip_benefit_card c ON b.vip_card_id = c.vip_card_id
+        LEFT JOIN store_address sa ON sa.storeAddrId = COALESCE(
+            NULLIF(t.from_store_addr_id, 0),
+            NULLIF(b.store_addr_id, 0),
+            (SELECT MIN(sa_map.storeAddrId) FROM store_address sa_map WHERE sa_map.storeId = COALESCE(t.from_store_id, b.store_id))
+        )
+        LEFT JOIN store fs ON fs.storeId = COALESCE(t.from_store_id, b.store_id)
         LEFT JOIN user_info fu ON t.from_user_id = fu.userId
         LEFT JOIN user_info tu ON t.to_user_id = tu.userId
         <include refid="Filter"/>
@@ -66,6 +81,7 @@
     <select id="queryTotal" resultType="int" parameterType="map">
         SELECT COUNT(1)
         FROM vip_benefit_transfer t
+        LEFT JOIN vip_benefit b ON t.vip_benefit_id = b.vip_benefit_id
         LEFT JOIN user_info fu ON t.from_user_id = fu.userId
         LEFT JOIN user_info tu ON t.to_user_id = tu.userId
         <include refid="Filter"/>

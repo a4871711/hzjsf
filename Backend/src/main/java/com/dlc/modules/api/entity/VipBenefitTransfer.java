@@ -23,6 +23,8 @@ public class VipBenefitTransfer implements Serializable {
     private Long toUserId;
     /** 转让人门店 */
     private Long fromStoreId;
+    /** 发起方权益卡归属门店(store_address.storeAddrId) */
+    private Long fromStoreAddrId;
     /** 受让人门店 */
     private Long toStoreId;
     /** 转让费用(转让人付) */
@@ -89,6 +91,14 @@ public class VipBenefitTransfer implements Serializable {
 
     public void setFromStoreId(Long fromStoreId) {
         this.fromStoreId = fromStoreId;
+    }
+
+    public Long getFromStoreAddrId() {
+        return fromStoreAddrId;
+    }
+
+    public void setFromStoreAddrId(Long fromStoreAddrId) {
+        this.fromStoreAddrId = fromStoreAddrId;
     }
 
     public Long getToStoreId() {

@@ -14,6 +14,8 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLDecoder;
@@ -134,9 +136,49 @@ public class DouyinOpenService {
             if (StringUtils.isNotBlank(productId)) {
                 result.setProductId(productId);
             }
+            String skuTitle = sku.getString("title");
+            if (StringUtils.isNotBlank(skuTitle)) {
+                result.setSkuTitle(skuTitle.trim());
+            }
         }
-        log.info("抖音验券准备成功 skuId={}, productId={}", result.getSkuId(), result.getProductId());
+        try {
+            JSONObject amount = cert.getJSONObject("amount");
+            if (amount != null) {
+                result.setPayAmount(parseCentToYuan(amount, "pay_amount"));
+                result.setOriginalAmount(parseCentToYuan(amount, "original_amount"));
+            }
+        } catch (Exception e) {
+            log.warn("抖音验券金额字段解析异常，已忽略不影响核销主流程: {}", e.getMessage());
+        }
+        log.info("抖音验券准备成功 skuId={}, productId={}, payAmount={}, originalAmount={}, skuTitle={}",
+                result.getSkuId(), result.getProductId(), result.getPayAmount(),
+                result.getOriginalAmount(), result.getSkuTitle());
         return result;
+    }
+
+    /** 将抖音金额字段（单位：分）安全转换为元（BigDecimal 保留2位小数），空或非法返回 null */
+    private static BigDecimal parseCentToYuan(JSONObject amount, String key) {
+        if (amount == null || !amount.containsKey(key)) {
+            return null;
+        }
+        Object raw = amount.get(key);
+        if (raw == null) {
+            return null;
+        }
+        String str = String.valueOf(raw).trim();
+        if (str.isEmpty()) {
+            return null;
+        }
+        try {
+            BigDecimal cents = new BigDecimal(str);
+            if (cents.compareTo(BigDecimal.ZERO) < 0) {
+                return null;
+            }
+            return cents.divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
+        } catch (NumberFormatException e) {
+            log.warn("抖音金额字段格式非法 key={}, value={}", key, raw);
+            return null;
+        }
     }
 
     /** 对齐 PHP：certificates[0]；无则取 certificates_v2[0] */

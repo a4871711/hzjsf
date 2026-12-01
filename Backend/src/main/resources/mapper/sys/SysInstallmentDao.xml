@@ -28,8 +28,8 @@
             <if test="endTime != null and endTime != ''">
                 AND p.created_at &lt;= #{endTime}
             </if>
-            <if test="storeIds != null and storeIds != ''">
-                AND o.store_id IN (${storeIds})
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                AND o.store_id IN (${scopeStoreAddrIds})
             </if>
         </where>
     </sql>
@@ -93,6 +93,9 @@
         FROM pt_order_installment_plan p
         LEFT JOIN pt_private_order o ON o.id = p.order_id
         WHERE p.id = #{id}
+        <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+            AND o.store_id IN (${scopeStoreAddrIds})
+        </if>
     </select>
 
     <!-- 账单期明细(详情抽屉用),按期数升序 -->

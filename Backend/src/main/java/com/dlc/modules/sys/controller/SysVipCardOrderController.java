@@ -5,6 +5,7 @@ import com.dlc.common.utils.Query;
 import com.dlc.common.utils.R;
 import com.dlc.modules.sys.service.SysVipCardOrderService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
+import com.dlc.modules.sys.shiro.StoreScopeHelper;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -36,8 +37,7 @@ public class SysVipCardOrderController {
     @RequestMapping("/list")
     @RequiresPermissions("sys:vipCardOrder:list")
     public R list(@RequestParam Map<String, Object> params) {
-        // 门店数据权限:注入当前登录管理员可见门店(超级管理员为空则不过滤),与 SysVipTransferController 一致
-        params.put("storeIds", ShiroUtils.getUserEntity().getStoreIds());
+        applyStoreScope(params);
         Query query = new Query(params);
         List<Map<String, Object>> list = sysVipCardOrderService.queryList(query);
         int total = sysVipCardOrderService.queryTotal(query);
@@ -54,12 +54,20 @@ public class SysVipCardOrderController {
     @RequestMapping("/export")
     @RequiresPermissions("sys:vipCardOrder:list")
     public R export(@RequestParam Map<String, Object> params, HttpServletResponse response) throws Exception {
-        params.put("storeIds", ShiroUtils.getUserEntity().getStoreIds());
+        applyStoreScope(params);
         List<Map<String, Object>> list = sysVipCardOrderService.queryExportList(params);
         String fileName = "权益卡购买记录.xls";
         String[] titles = {"ID", "购买人", "当前持有人", "权益卡", "门店", "购买售价", "购买时间", "生效", "到期", "转让次数", "状态"};
         String[] columns = {"vipBenefitId", "buyerText", "holderText", "cardName", "storeName", "originPrice", "createdDate", "startTime", "expireTime", "transferCount", "statusText"};
         SysUserController.export(response, list, fileName, titles, columns);
         return R.ok("正在导出数据...");
+    }
+
+    private void applyStoreScope(Map<String, Object> params) {
+        Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddrId", "storeAddressId");
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+        params.remove("storeIds");
+        params.remove("storeAddrIds");
+        params.put("scopeStoreAddrIds", scope.getStoreAddrIdsCsv());
     }
 }

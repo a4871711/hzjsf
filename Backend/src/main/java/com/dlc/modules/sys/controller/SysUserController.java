@@ -22,6 +22,7 @@ import com.dlc.modules.sys.entity.*;
 import com.dlc.modules.sys.service.SysUserRoleService;
 import com.dlc.modules.sys.service.SysUserService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
+import com.dlc.modules.sys.shiro.StoreScopeHelper;
 import org.apache.commons.lang.ArrayUtils;
 import org.apache.commons.lang.StringUtils;
 import org.apache.poi.hssf.usermodel.HSSFWorkbook;
@@ -655,10 +656,7 @@ public class SysUserController extends AbstractController {
      */
     @RequestMapping("/couponList")
     public R couponList(@RequestParam Map<String, Object> params){
-        //查询列表数据
-        //if(ShiroUtils.getUserEntity().getType().equals(1)){
-            params.put("storeAddrIds", ShiroUtils.getUserEntity().getStoreAddrIds());
-        //}
+        applyCouponStoreScope(params);
         PageUtils pageUtil = sysUserService.queryCouponList(params);
         return R.ok().put("page", pageUtil);
     }
@@ -688,7 +686,7 @@ public class SysUserController extends AbstractController {
      */
     @RequestMapping("/exportCouponList")
     public void exportCouponList(@RequestParam Map<String, Object> params, HttpServletResponse response) throws Exception {
-        params.put("storeAddrIds", ShiroUtils.getUserEntity().getStoreAddrIds());
+        applyCouponStoreScope(params);
         params.put("page", 1);
         params.put("limit", 999999);
         PageUtils pageUtil = sysUserService.queryCouponList(params);
@@ -856,9 +854,28 @@ public class SysUserController extends AbstractController {
 	 */
 	@RequestMapping("/userStats")
 	public R userStats(@RequestParam Map<String, Object> params){
-		params.put("storeAddressIds", ShiroUtils.getUserEntity().getStoreAddrIds());
+		Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddressId", "storeAddrId");
+		StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+		if (scope.getSingleStoreAddrId() != null) {
+			params.put("storeAddressId", String.valueOf(scope.getSingleStoreAddrId()));
+			params.put("storeAddressIds", scope.getStoreAddrIdsCsv());
+		} else if (!scope.isUnrestricted()) {
+			params.remove("storeAddressId");
+			params.put("storeAddressIds", scope.getStoreAddrIdsCsv());
+		} else {
+			params.remove("storeAddressId");
+			params.remove("storeAddressIds");
+		}
 		Map<String, Object> stats = userInfoMapper.userStats(params);		
 		return R.ok().put("data", stats);
+	}
+
+	private void applyCouponStoreScope(Map<String, Object> params) {
+		Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddrId", "storeAddressId");
+		StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+		params.remove("storeIds");
+		params.remove("storeAddrIds");
+		params.put("scopeStoreAddrIds", scope.getStoreAddrIdsCsv());
 	}
 
 }

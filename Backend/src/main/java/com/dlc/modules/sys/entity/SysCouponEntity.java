@@ -28,6 +28,9 @@ public class SysCouponEntity implements Serializable {
     /** 优惠券金额 */
     private BigDecimal couponPrice;
 
+    /** 团购核销参考价(元) */
+    private BigDecimal verifyPrice;
+
     /** 创建时间 */
     private Date createdDate;
 
@@ -93,6 +96,12 @@ public class SysCouponEntity implements Serializable {
 	}
 	public void setCouponPrice(BigDecimal couponPrice) {
 		this.couponPrice = couponPrice;
+	}
+	public BigDecimal getVerifyPrice() {
+		return verifyPrice;
+	}
+	public void setVerifyPrice(BigDecimal verifyPrice) {
+		this.verifyPrice = verifyPrice;
 	}
 	public Date getCreatedDate() {
 		return createdDate;

@@ -21,9 +21,12 @@
             <if test="endDate != null and endDate != ''">
                 AND b.created_date &lt; DATE_ADD(#{endDate}, INTERVAL 1 DAY)
             </if>
-            <!-- 门店数据权限:storeIds 为逗号分隔串,空则不过滤(超级管理员看全部);按购买/归属门店过滤 -->
-            <if test="storeIds != null and storeIds != ''">
-                AND b.store_id IN (${storeIds})
+            <!-- 门店数据权限: 统一按实体 store_addr_id 收口隔离(兼容历史仅落 store_id 的记录通过 store_address 映射) -->
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                AND COALESCE(
+                    NULLIF(b.store_addr_id, 0),
+                    (SELECT MIN(sa_map.storeAddrId) FROM store_address sa_map WHERE sa_map.storeId = b.store_id)
+                ) IN (${scopeStoreAddrIds})
             </if>
         </where>
     </sql>
@@ -39,7 +42,8 @@
             hu.phone            AS holderPhone,
             b.vip_card_id       AS vipCardId,
             c.card_name         AS cardName,
-            s.storeName         AS storeName,
+            b.store_addr_id     AS storeAddrId,
+            COALESCE(NULLIF(TRIM(sa.storeName), ''), s.storeName) AS storeName,
             b.source_order_no   AS sourceOrderNo,
             b.origin_price      AS originPrice,
             b.transfer_count    AS transferCount,
@@ -51,6 +55,7 @@
         LEFT JOIN user_info ou ON b.origin_user_id = ou.userId
         LEFT JOIN user_info hu ON b.user_id = hu.userId
         LEFT JOIN vip_benefit_card c ON b.vip_card_id = c.vip_card_id
+        LEFT JOIN store_address sa ON sa.storeAddrId = b.store_addr_id
         LEFT JOIN store s ON s.storeId = b.store_id
         <include refid="Filter"/>
         ORDER BY b.created_date DESC
@@ -77,7 +82,7 @@
             TRIM(CONCAT(COALESCE(ou.nickname, ''), ' ', COALESCE(ou.phone, ''))) AS buyerText,
             TRIM(CONCAT(COALESCE(hu.nickname, ''), ' ', COALESCE(hu.phone, ''))) AS holderText,
             c.card_name         AS cardName,
-            s.storeName         AS storeName,
+            COALESCE(NULLIF(TRIM(sa.storeName), ''), s.storeName) AS storeName,
             b.origin_price      AS originPrice,
             DATE_FORMAT(b.created_date, '%Y-%m-%d %H:%i:%s') AS createdDate,
             DATE_FORMAT(b.start_time, '%Y-%m-%d %H:%i:%s') AS startTime,
@@ -95,6 +100,7 @@
         LEFT JOIN user_info ou ON b.origin_user_id = ou.userId
         LEFT JOIN user_info hu ON b.user_id = hu.userId
         LEFT JOIN vip_benefit_card c ON b.vip_card_id = c.vip_card_id
+        LEFT JOIN store_address sa ON sa.storeAddrId = b.store_addr_id
         LEFT JOIN store s ON s.storeId = b.store_id
         <include refid="Filter"/>
         ORDER BY b.created_date DESC

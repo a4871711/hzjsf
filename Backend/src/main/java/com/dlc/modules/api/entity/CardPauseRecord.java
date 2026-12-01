@@ -20,6 +20,8 @@ public class CardPauseRecord implements Serializable {
     private Long userId;
     /** 被停的会员卡(card_order)ID */
     private Long cardOrderId;
+    /** 停卡归属门店快照(store_address.storeAddrId) */
+    private Long storeAddrId;
     /** 停卡类型 0免费 1付费 */
     private Integer pauseType;
     /** 付费停卡命中的规则(vip_pause_rule)ID */
@@ -72,6 +74,14 @@ public class CardPauseRecord implements Serializable {
 
     public void setCardOrderId(Long cardOrderId) {
         this.cardOrderId = cardOrderId;
+    }
+
+    public Long getStoreAddrId() {
+        return storeAddrId;
+    }
+
+    public void setStoreAddrId(Long storeAddrId) {
+        this.storeAddrId = storeAddrId;
     }
 
     public Integer getPauseType() {
