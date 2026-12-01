@@ -27,6 +27,7 @@
       <el-form-item>
         <el-button type="primary" @click="search">搜索</el-button>
         <el-button @click="reset">重置</el-button>
+        <el-button type="success" icon="el-icon-download" :loading="exporting" @click="exportData">导出Excel</el-button>
       </el-form-item>
     </el-form>
 
@@ -88,6 +89,7 @@ export default {
       dateRange: [],
       tableData: [],
       loading: false,
+      exporting: false,
       page: 1,
       limit: 10,
       total: 0,
@@ -131,21 +133,23 @@ export default {
       if (!val) return '—'
       return this.parseTime ? this.parseTime(val) : val
     },
+    buildFilterParams() {
+      const params = {
+        phone: this.filters.phone,
+        nickname: this.filters.nickname,
+        loginType: this.filters.loginType
+      }
+      if (this.dateRange && this.dateRange.length === 2) {
+        params.startTime = this.dateRange[0] + ' 00:00:00'
+        params.endTime = this.dateRange[1] + ' 23:59:59'
+      }
+      return params
+    },
     async getData() {
       const seq = ++this.requestSeq
       this.loading = true
       try {
-        const params = {
-          page: this.page,
-          limit: this.limit,
-          phone: this.filters.phone,
-          nickname: this.filters.nickname,
-          loginType: this.filters.loginType
-        }
-        if (this.dateRange && this.dateRange.length === 2) {
-          params.startTime = this.dateRange[0] + ' 00:00:00'
-          params.endTime = this.dateRange[1] + ' 23:59:59'
-        }
+        const params = Object.assign({ page: this.page, limit: this.limit }, this.buildFilterParams())
         const res = await this.apis.miniLoginLog_list(params)
         if (seq !== this.requestSeq) return
         if (res && res.code === 0 && res.page) {
@@ -162,6 +166,45 @@ export default {
         this.$message.error((e && (e.msg || e.message)) || '登录日志加载失败')
       } finally {
         if (seq === this.requestSeq) this.loading = false
+      }
+    },
+    async exportData() {
+      if (this.exporting) {
+        this.$message.warning('正在导出，请勿重复操作')
+        return
+      }
+      this.exporting = true
+      try {
+        const response = await this.apis.miniLoginLog_export(this.buildFilterParams())
+        const contentType = (response.headers && response.headers['content-type']) || ''
+        if (contentType.indexOf('application/json') !== -1) {
+          throw new Error('后端未返回 Excel 文件')
+        }
+        const disposition = (response.headers && response.headers['content-disposition']) || ''
+        let fileName = '小程序登录日志.xlsx'
+        const utf8Match = /filename\*=UTF-8''([^;]+)/i.exec(disposition)
+        const legacyMatch = /filename="?([^";]+)"?/i.exec(disposition)
+        if (utf8Match) {
+          fileName = decodeURIComponent(utf8Match[1])
+        } else if (legacyMatch) {
+          fileName = legacyMatch[1]
+        }
+        const blob = new Blob([response.data], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        })
+        const downloadUrl = window.URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = downloadUrl
+        link.download = fileName
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+        window.URL.revokeObjectURL(downloadUrl)
+        this.$message.success('导出成功')
+      } catch (e) {
+        this.$message.error('导出失败，请稍后重试')
+      } finally {
+        this.exporting = false
       }
     }
   }

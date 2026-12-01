@@ -175,7 +175,7 @@
         <div class="detail-section-title">权益信息</div>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">权益编号</span>{{ detail.benefitNo || '—' }}</el-col>
-          <el-col :span="12"><span class="lab">课程状态</span><span v-html="statusTag(detail.status, detail.activationPending)"></span></el-col>
+          <el-col :span="12"><span class="lab">课程状态</span><span v-html="statusTag(detail.status, detail.activationPending, detail.expireAt)"></span></el-col>
         </el-row>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">会员</span>{{ detail.memberName || '—' }}</el-col>
@@ -296,7 +296,7 @@ export default {
         { label: "到期日期", prop: "expireAt", width: 120, formatter: e => this.contractDate(e.expireAt) || '长期' },
         { label: "请假日期", prop: "pauseStartedAt", width: 230, formatter: e => e.pauseStartedAt
           ? e.pauseStartedAt + ' 至 ' + (e.pauseEndsAt || '手动结束') : '—' },
-        { label: "课程状态", prop: "status", width: 90, type: "html", html: e => this.statusTag(e.status, e.activationPending) },
+        { label: "课程状态", prop: "status", width: 90, type: "html", html: e => this.statusTag(e.status, e.activationPending, e.expireAt) },
         {
           label: "操作",
           type: "button",
@@ -344,9 +344,21 @@ export default {
       if (hasMultiCycle) this.$message.warning('已选择包多月合同，不能批量增减课时，请取消勾选后重试');
       return !hasMultiCycle;
     },
+    isBenefitExpired(expireAt) {
+      if (!expireAt) return false;
+      var m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(String(expireAt).trim());
+      if (m) {
+        var nextDayStart = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1).getTime();
+        return !isNaN(nextDayStart) && nextDayStart <= Date.now();
+      }
+      var d = new Date(expireAt);
+      if (isNaN(d.getTime())) return false;
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() <= Date.now();
+    },
     // 课程状态:1生效中 / 2已用完 / 3已过期 / 4已退款 / 5请假中
-    statusTag(status, activationPending) {
-      if (Number(activationPending) === 1) status = 6;
+    statusTag(status, activationPending, expireAt) {
+      if (Number(status) === 1 && this.isBenefitExpired(expireAt)) status = 3;
+      else if (Number(activationPending) === 1) status = 6;
       var map = {
         6: ['待生效', '#fdf6ec', '#E6A23C', '#faecd8'],
         1: ['生效中', '#f0f9eb', '#67C23A', '#e1f3d8'],

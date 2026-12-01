@@ -153,8 +153,14 @@
 			},
 			isExpired(value) {
 				if (!value) return false;
-				const date = new Date(typeof value === 'string' ? value.replace(/-/g, '/') : value);
-				return !isNaN(date.getTime()) && date.getTime() <= Date.now();
+				const m = typeof value === 'string' && /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(value.trim());
+				if (m) {
+					const nextDayStart = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1).getTime();
+					return !isNaN(nextDayStart) && nextDayStart <= Date.now();
+				}
+				const date = new Date(value);
+				if (isNaN(date.getTime())) return false;
+				return new Date(date.getFullYear(), date.getMonth(), date.getDate() + 1).getTime() <= Date.now();
 			},
 			expireText(value) {
 				if (!value) return '长期有效';

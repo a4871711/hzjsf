@@ -164,6 +164,18 @@ export default {
 			})
 		});
 	},
+	//微信小程序登录日志导出Excel
+	miniLoginLog_export(data) {
+		return $http({
+			url: $http.adornUrl('/sys/miniLoginLog/export'),
+			method: 'get',
+			params: $http.adornParams({
+				...data
+			}),
+			responseType: 'blob',
+			timeout: 1000 * 60
+		});
+	},
 	//用户列表
 	user_list2(data) {
 		return $http({

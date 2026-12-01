@@ -239,7 +239,7 @@
         <template v-if="detail.benefitId">
           <el-row class="detail-row">
             <el-col :span="12"><span class="lab">权益编号</span>{{ detail.benefitNo || '—' }}</el-col>
-            <el-col :span="12"><span class="lab">权益状态</span><span v-html="benefitStatusTag(detail.benefitStatus)"></span></el-col>
+            <el-col :span="12"><span class="lab">权益状态</span><span v-html="benefitStatusTag(detail.benefitStatus, detail.expireAt)"></span></el-col>
           </el-row>
           <el-row class="detail-row">
             <el-col :span="6"><span class="lab">总课时</span>{{ detail.totalLessons }}</el-col>
@@ -545,13 +545,28 @@ export default {
       var s = map[status] || ['未知', '#f4f4f5', '#909399', '#e9e9eb'];
       return '<span style="padding:2px 8px;border-radius:3px;font-size:12px;background:' + s[1] + ';color:' + s[2] + ';border:1px solid ' + s[3] + '">' + s[0] + '</span>';
     },
-    // 权益状态:1生效中绿 / 2已用完灰 / 3已过期橙 / 4已退款红
-    benefitStatusTag(status) {
+    isBenefitExpired(expireAt) {
+      if (!expireAt) return false;
+      var m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/.exec(String(expireAt).trim());
+      if (m) {
+        var nextDayStart = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1).getTime();
+        return !isNaN(nextDayStart) && nextDayStart <= Date.now();
+      }
+      var d = new Date(expireAt);
+      if (isNaN(d.getTime())) return false;
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() <= Date.now();
+    },
+    // 权益状态:1生效中绿 / 2已用完灰 / 3已过期橙 / 4已退款红 / 5请假中蓝
+    benefitStatusTag(status, expireAt) {
+      if (Number(status) === 1 && this.isBenefitExpired(expireAt)) {
+        status = 3;
+      }
       var map = {
         1: ['生效中', '#f0f9eb', '#67C23A', '#e1f3d8'],
         2: ['已用完', '#f4f4f5', '#909399', '#e9e9eb'],
         3: ['已过期', '#fdf6ec', '#E6A23C', '#faecd8'],
-        4: ['已退款', '#fef0f0', '#F56C6C', '#fde2e2']
+        4: ['已退款', '#fef0f0', '#F56C6C', '#fde2e2'],
+        5: ['请假中', '#ecf5ff', '#409EFF', '#d9ecff']
       };
       var s = map[status] || ['—', '#f4f4f5', '#909399', '#e9e9eb'];
       return '<span style="padding:2px 8px;border-radius:3px;font-size:12px;background:' + s[1] + ';color:' + s[2] + ';border:1px solid ' + s[3] + '">' + s[0] + '</span>';
