@@ -33,12 +33,18 @@
         c.handle_status      AS handleStatus,
         c.handle_remark      AS handleRemark,
         a.store_id           AS storeId,
-        s.storeName          AS storeName,
+        COALESCE(NULLIF(TRIM(sa.storeName), ''), s.storeName) AS storeName,
         DATE_FORMAT(c.comment_time, '%Y-%m-%d %H:%i:%s') AS commentTime
     </sql>
 
-    <!-- 公共筛选：教练名 / 会员昵称或手机 / 评分 / 回复状态 / 处理状态 / 评价时间区间 / 门店 -->
+    <!-- 公共筛选：教练名 / 会员昵称或手机 / 综合关键字 / 评分 / 最大评分 / 回复状态 / 处理状态 / 评价时间区间 / 门店 -->
     <sql id="CommonFilter">
+        <if test="keyword != null and keyword != ''">
+            AND (co.coach_name LIKE concat('%', #{keyword}, '%')
+                 OR c.member_nickname LIKE concat('%', #{keyword}, '%')
+                 OR c.member_mobile LIKE concat('%', #{keyword}, '%')
+                 OR c.comment_content LIKE concat('%', #{keyword}, '%'))
+        </if>
         <if test="coachName != null and coachName != ''">
             AND co.coach_name LIKE concat('%', #{coachName}, '%')
         </if>
@@ -46,13 +52,16 @@
             AND (c.member_nickname LIKE concat('%', #{memberKeyword}, '%')
                  OR c.member_mobile LIKE concat('%', #{memberKeyword}, '%'))
         </if>
-        <if test="score != null and score != ''">
+        <if test="score != null and score.toString() != ''">
             AND c.score = #{score}
         </if>
-        <if test="replyStatus != null and replyStatus != ''">
+        <if test="maxScore != null and maxScore.toString() != ''">
+            AND c.score &lt;= #{maxScore}
+        </if>
+        <if test="replyStatus != null and replyStatus.toString() != ''">
             AND c.reply_status = #{replyStatus}
         </if>
-        <if test="handleStatus != null and handleStatus != ''">
+        <if test="handleStatus != null and handleStatus.toString() != ''">
             AND c.handle_status = #{handleStatus}
         </if>
         <if test="beginTime != null and beginTime != ''">

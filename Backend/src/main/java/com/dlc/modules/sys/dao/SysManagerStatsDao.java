@@ -39,6 +39,10 @@ public interface SysManagerStatsDao {
 
     Map<String, Object> queryCouponPackSummary(Map<String, Object> params);
 
+    Map<String, Object> queryOtherIncomeSummary(Map<String, Object> params);
+
+    Map<String, Object> queryOtherRefundSummary(Map<String, Object> params);
+
     /* ==================== 单分类明细分页 ==================== */
 
     List<Map<String, Object>> querySelfCardTransactions(Map<String, Object> params);
@@ -59,7 +63,21 @@ public interface SysManagerStatsDao {
 
     List<Map<String, Object>> queryCouponPackTransactions(Map<String, Object> params);
 
+    List<Map<String, Object>> queryOtherIncomeTransactions(Map<String, Object> params);
+
+    List<Map<String, Object>> queryOtherRefundTransactions(Map<String, Object> params);
+
     /* ==================== 全渠道合并明细分页 ==================== */
 
     List<Map<String, Object>> queryAllTransactions(Map<String, Object> params);
+
+    /* ==================== 「门店会员」Tab 聚合待办角标 ==================== */
+
+    long countTodayOpenDoorRecords(Map<String, Object> params);
+
+    long countPendingStudentCerts();
+
+    long countPendingVipTransfers(Map<String, Object> params);
+
+    long countUnrepliedCoachComments(Map<String, Object> params);
 }

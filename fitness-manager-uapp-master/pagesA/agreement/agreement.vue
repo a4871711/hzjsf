@@ -16,7 +16,7 @@
 		
 		getAgreement({type: op.type}).then(res => {
 			content.value = res
-		})
+		}).catch(() => {})
 	})
 </script>
 

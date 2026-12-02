@@ -18,6 +18,14 @@
             <if test="phone != null and phone != ''">
                 AND (fu.phone LIKE concat('%', #{phone}, '%') OR tu.phone LIKE concat('%', #{phone}, '%'))
             </if>
+            <if test="keyword != null and keyword != ''">
+                AND (
+                    fu.nickname LIKE concat('%', #{keyword}, '%')
+                    OR tu.nickname LIKE concat('%', #{keyword}, '%')
+                    OR fu.phone LIKE concat('%', #{keyword}, '%')
+                    OR tu.phone LIKE concat('%', #{keyword}, '%')
+                )
+            </if>
             <!-- 发起时间区间:按 created_date 过滤;止日含当天(<次日零点),避免只到 00:00:00 漏当天记录 -->
             <if test="fromDate != null and fromDate != ''">
                 AND t.created_date &gt;= #{fromDate}

@@ -39,7 +39,7 @@
 					:key="item.key"
 					@click="goOrderDetail(item.key, item.label + '明细')"
 				>
-					<view class="cat-amount">{{ formatMoney(item.amount) }}元</view>
+					<view class="cat-amount" :class="{ 'cat-amount-refund': item.isNegative }">{{ formatMoney(item.amount) }}元</view>
 					<view class="cat-label">{{ item.label }}</view>
 					<view class="cat-count">{{ item.count || 0 }}{{ item.unit || '笔' }} ›</view>
 				</view>
@@ -110,8 +110,8 @@
 		</view>
 
 		<!-- Tab 2: 门店会员 -->
-		<view class="statistic-box" v-if="searchData['cardName'] == 2">
-			<view class="top-count flx_around">
+		<view class="statistic-box member-tab-box" v-if="searchData['cardName'] == 2">
+			<view class="top-count member-top-count flx_around">
 				<view class="count-item">
 					<view class="number big-number">
 						<text>{{ userStatus['all'] || 0 }}</text>
@@ -133,6 +133,31 @@
 				<view class="member-cell">
 					<view class="cat-amount">{{ userStatus['cardReNewCount'] || 0 }}</view>
 					<view class="cat-label">续费会员量</view>
+				</view>
+			</view>
+
+			<view class="member-menu-list">
+				<view
+					class="member-menu-item"
+					v-for="entry in visibleMemberEntries"
+					:key="entry.key"
+					@click="goMemberSubPage(entry.key)"
+				>
+					<view class="member-menu-icon">
+						<uv-icon :name="entry.icon" color="#E95624" size="20"></uv-icon>
+					</view>
+					<view class="member-menu-info">
+						<view class="member-menu-title">{{ entry.title }}</view>
+						<view class="member-menu-desc">{{ entry.desc }}</view>
+					</view>
+					<view
+						v-if="entry.badgeText"
+						class="member-menu-badge"
+						:class="entry.badgeUrgent ? 'member-menu-badge-urgent' : 'member-menu-badge-soft'"
+					>
+						{{ entry.badgeText }}
+					</view>
+					<uv-icon name="arrow-right" color="#BBBBBB" size="14"></uv-icon>
 				</view>
 			</view>
 		</view>
@@ -176,6 +201,7 @@
 		getStoreList,
 		getUserStatistic,
 		getManagerOverview,
+		getManagerMemberSummary,
 		getPrivateAppointmentList,
 		getPrivateCoaches
 	} from '@/http/api.js'
@@ -190,7 +216,9 @@
 		{ key: 'vip_card', label: 'VIP权益卡', amount: '0.00', count: 0, unit: '张' },
 		{ key: 'vip_transfer', label: '转让手续费', amount: '0.00', count: 0, unit: '笔' },
 		{ key: 'pause_fee', label: '请假/停卡费', amount: '0.00', count: 0, unit: '笔' },
-		{ key: 'coupon_pack', label: '优惠券包', amount: '0.00', count: 0, unit: '笔' }
+		{ key: 'coupon_pack', label: '优惠券包', amount: '0.00', count: 0, unit: '笔' },
+		{ key: 'other_income', label: '其他收入', amount: '0.00', count: 0, unit: '笔' },
+		{ key: 'other_refund', label: '退费', amount: '0.00', count: 0, unit: '笔' }
 	]
 
 	const user = ref(uni.getStorageSync('user') || {})
@@ -223,7 +251,7 @@
 			{
 				label: '门店会员',
 				type: 2,
-				show: isAdmin || checkEnv('sys:store:storemember,sys:incomepaydetail:list')
+				show: isAdmin || checkEnv('sys:store:storemember,sys:incomepaydetail:list,sys:store:list,sys:studentCertification:list,sys:vipTransfer:list,sys:coachComment:list')
 			}
 		]
 	})
@@ -255,7 +283,11 @@
 
 	const displayCategories = computed(() => {
 		const list = overview.value && Array.isArray(overview.value.categories) ? overview.value.categories : []
-		return list.length > 0 ? list : DEFAULT_CATEGORIES
+		const base = list.length > 0 ? list : DEFAULT_CATEGORIES
+		return base.map((item) => ({
+			...item,
+			isNegative: Number(item.amount) < 0
+		}))
 	})
 
 	// Tab 1 私教预约
@@ -299,9 +331,101 @@
 
 	// Tab 2 门店会员
 	const userStatus = ref({})
+	const memberSummary = ref({
+		todayScanCount: 0,
+		pendingStudentCertCount: 0,
+		pendingVipTransferCount: 0,
+		unrepliedCoachCommentCount: 0,
+		perms: {
+			studentCertList: false,
+			studentCertInfo: false,
+			studentCertReview: false,
+			studentCertManage: false,
+			vipTransferList: false,
+			vipTransferAudit: false,
+			coachCommentList: false,
+			coachCommentReply: false,
+			coachCommentDelete: false
+		}
+	})
+	const memberSummaryLoaded = ref(false)
+	const needRefreshMemberSummaryOnShow = ref(false)
+
+	const visibleMemberEntries = computed(() => {
+		const isAdmin = isSuperAdmin.value
+		const s = memberSummary.value || {}
+		const p = s.perms || {}
+		const loaded = memberSummaryLoaded.value
+
+		const canStudentCert = loaded
+			? Boolean(p.studentCertList)
+			: (isAdmin || checkEnv('sys:studentCertification:list'))
+		const canVipTransfer = loaded
+			? Boolean(p.vipTransferList)
+			: (isAdmin || checkEnv('sys:vipTransfer:list'))
+		const canCoachComment = loaded
+			? Boolean(p.coachCommentList)
+			: (isAdmin || checkEnv('sys:coachComment:list'))
+
+		const todayScan = Number(s.todayScanCount) || 0
+		const pendingStu = Number(s.pendingStudentCertCount) || 0
+		const pendingTr = Number(s.pendingVipTransferCount) || 0
+		const unreplied = Number(s.unrepliedCoachCommentCount) || 0
+
+		const allEntries = [
+			{
+				key: 'scanRecord',
+				icon: 'scan',
+				title: '会员扫码记录',
+				desc: `今日 ${todayScan} 条 · 查看会员进店扫码记录`,
+				badgeText: '',
+				badgeUrgent: false,
+				show: true
+			},
+			{
+				key: 'studentCert',
+				icon: 'file-text',
+				title: '学生认证审核',
+				desc: '查看学生证资料，审核通过或驳回',
+				badgeText: pendingStu > 0 ? `${pendingStu} 待审` : '',
+				badgeUrgent: true,
+				show: canStudentCert
+			},
+			{
+				key: 'vipTransfer',
+				icon: 'reload',
+				title: '权益转让审核',
+				desc: '核验转让人与受让人，通过或驳回退费',
+				badgeText: pendingTr > 0 ? `${pendingTr} 待审` : '',
+				badgeUrgent: true,
+				show: canVipTransfer
+			},
+			{
+				key: 'storeMember',
+				icon: 'search',
+				title: '门店会员',
+				desc: '直接按姓名或手机号搜索会员、查有效期',
+				badgeText: '',
+				badgeUrgent: false,
+				show: true
+			},
+			{
+				key: 'coachComment',
+				icon: 'chat',
+				title: '教练评价管理',
+				desc: '查看会员评分评价，支持回复与删除',
+				badgeText: unreplied > 0 ? `${unreplied} 未回复` : '',
+				badgeUrgent: false,
+				show: canCoachComment
+			}
+		]
+		return allEntries.filter((item) => item.show)
+	})
 
 	let overviewReqSeq = 0
 	let ptReqSeq = 0
+	let memberSummaryReqSeq = 0
+	const needRefreshOverviewOnShow = ref(false)
 
 	function handlePtBookedEvent() {
 		needRefreshPtOnShow.value = true
@@ -309,6 +433,14 @@
 			loadPrivateAppointments(true)
 			needRefreshPtOnShow.value = false
 		}
+	}
+
+	function handleMemberBadgeDirty() {
+		needRefreshMemberSummaryOnShow.value = true
+	}
+
+	function handleOtherIncomeDirty() {
+		needRefreshOverviewOnShow.value = true
 	}
 
 	onLoad(() => {
@@ -319,19 +451,31 @@
 		}
 
 		uni.$on('ptBooked', handlePtBookedEvent)
+		uni.$on('memberBadgeDirty', handleMemberBadgeDirty)
+		uni.$on('otherIncomeDirty', handleOtherIncomeDirty)
 
 		initStores()
 	})
 
 	onShow(() => {
+		if (needRefreshOverviewOnShow.value && storeReady.value && searchData.value.cardName == 0) {
+			needRefreshOverviewOnShow.value = false
+			loadOverview()
+		}
 		if (needRefreshPtOnShow.value && storeReady.value && searchData.value.cardName == 1) {
 			needRefreshPtOnShow.value = false
 			loadPrivateAppointments(true)
+		}
+		if (needRefreshMemberSummaryOnShow.value && storeReady.value && searchData.value.cardName == 2) {
+			needRefreshMemberSummaryOnShow.value = false
+			loadMemberSummary()
 		}
 	})
 
 	onUnload(() => {
 		uni.$off('ptBooked', handlePtBookedEvent)
+		uni.$off('memberBadgeDirty', handleMemberBadgeDirty)
+		uni.$off('otherIncomeDirty', handleOtherIncomeDirty)
 	})
 
 	function initStores() {
@@ -559,6 +703,30 @@
 			.catch(() => {
 				userStatus.value = { userCount: 0, cardCount: 0, cardReNewCount: 0, all: 0 }
 			})
+		loadMemberSummary()
+	}
+
+	function loadMemberSummary() {
+		const seq = ++memberSummaryReqSeq
+		const params = {}
+		if (searchData.value.storeAddrId !== '' && searchData.value.storeAddrId != null) {
+			params.storeAddrId = searchData.value.storeAddrId
+		}
+		getManagerMemberSummary(params, false)
+			.then((res) => {
+				if (seq !== memberSummaryReqSeq) return
+				if (res && typeof res === 'object') {
+					memberSummary.value = {
+						todayScanCount: Number(res.todayScanCount) || 0,
+						pendingStudentCertCount: Number(res.pendingStudentCertCount) || 0,
+						pendingVipTransferCount: Number(res.pendingVipTransferCount) || 0,
+						unrepliedCoachCommentCount: Number(res.unrepliedCoachCommentCount) || 0,
+						perms: res.perms && typeof res.perms === 'object' ? res.perms : memberSummary.value.perms
+					}
+					memberSummaryLoaded.value = true
+				}
+			})
+			.catch(() => {})
 	}
 
 	function extractDatePart(val) {
@@ -644,10 +812,26 @@
 		const dateText =
 			(jueliPicker.value && typeof jueliPicker.value.getDateText === 'function' && jueliPicker.value.getDateText()) ||
 			extractDatePart(searchData.value.sdate)
+		const storeAddrVal = searchData.value.storeAddrId !== '' && searchData.value.storeAddrId != null ? searchData.value.storeAddrId : ''
+		if (bizType === 'other_income' || bizType === 'other_refund') {
+			const recordType = bizType === 'other_refund' ? 2 : 1
+			const otherQuery = [
+				`recordType=${recordType}`,
+				`storeAddrId=${encodeURIComponent(storeAddrVal)}`,
+				`storeName=${encodeURIComponent(store.value.storeName || '全部门店')}`,
+				`sdate=${encodeURIComponent(searchData.value.sdate)}`,
+				`edate=${encodeURIComponent(searchData.value.edate)}`,
+				`dateText=${encodeURIComponent(dateText)}`
+			].join('&')
+			uni.navigateTo({
+				url: `/pagesA/otherIncome/otherIncome?${otherQuery}`
+			})
+			return
+		}
 		const query = [
 			`bizType=${encodeURIComponent(bizType)}`,
 			`title=${encodeURIComponent(title)}`,
-			`storeAddrId=${encodeURIComponent(searchData.value.storeAddrId !== '' && searchData.value.storeAddrId != null ? searchData.value.storeAddrId : '')}`,
+			`storeAddrId=${encodeURIComponent(storeAddrVal)}`,
 			`storeName=${encodeURIComponent(store.value.storeName || '全部门店')}`,
 			`sdate=${encodeURIComponent(searchData.value.sdate)}`,
 			`edate=${encodeURIComponent(searchData.value.edate)}`,
@@ -664,6 +848,24 @@
 		uni.navigateTo({
 			url: `/pagesA/pt/coachBook?storeAddrId=${encodeURIComponent(storeAddrId)}&storeName=${encodeURIComponent(storeName)}`
 		})
+	}
+
+	function goMemberSubPage(key) {
+		const storeAddrId = searchData.value.storeAddrId !== '' && searchData.value.storeAddrId != null ? searchData.value.storeAddrId : ''
+		const storeName = store.value.storeName || '全部门店'
+		const p = (memberSummary.value && memberSummary.value.perms) || {}
+		const baseQuery = `storeAddrId=${encodeURIComponent(storeAddrId)}&storeName=${encodeURIComponent(storeName)}`
+		const routeMap = {
+			scanRecord: `/pagesA/member/scanRecord?${baseQuery}`,
+			studentCert: `/pagesA/member/studentCert?canReview=${p.studentCertReview ? 1 : 0}&canManage=${p.studentCertManage ? 1 : 0}`,
+			vipTransfer: `/pagesA/member/vipTransfer?${baseQuery}&canAudit=${p.vipTransferAudit ? 1 : 0}`,
+			storeMember: `/pagesA/member/storeMember?${baseQuery}`,
+			coachComment: `/pagesA/member/coachComment?${baseQuery}&canReply=${p.coachCommentReply ? 1 : 0}&canDelete=${p.coachCommentDelete ? 1 : 0}`
+		}
+		const url = routeMap[key]
+		if (url) {
+			uni.navigateTo({ url })
+		}
 	}
 
 	function goCoupon() {
@@ -807,6 +1009,10 @@
 		word-break: break-all;
 	}
 
+	.cat-amount-refund {
+		color: #E53935;
+	}
+
 	.cat-label {
 		font-size: 24rpx;
 		color: #666;
@@ -819,15 +1025,91 @@
 		margin-top: 6rpx;
 	}
 
+	.member-top-count {
+		margin-top: 44rpx;
+		margin-bottom: 36rpx;
+	}
+
 	.member-grid {
 		display: grid;
 		grid-template-columns: repeat(3, 1fr);
 		column-gap: 12rpx;
-		padding: 12rpx 0 24rpx;
+		padding: 8rpx 0 32rpx;
 	}
 
 	.member-cell {
 		text-align: center;
+	}
+
+	.member-menu-list {
+		border-top: 1rpx solid #F2F2F2;
+		margin-top: 8rpx;
+	}
+
+	.member-menu-item {
+		display: flex;
+		align-items: center;
+		padding: 26rpx 4rpx;
+		border-bottom: 1rpx solid #F5F5F5;
+	}
+
+	.member-menu-item:last-child {
+		border-bottom: none;
+		padding-bottom: 10rpx;
+	}
+
+	.member-menu-icon {
+		width: 68rpx;
+		height: 68rpx;
+		border-radius: 16rpx;
+		background: #FFF3EE;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		margin-right: 24rpx;
+	}
+
+	.member-menu-info {
+		flex: 1;
+		min-width: 0;
+		margin-right: 16rpx;
+	}
+
+	.member-menu-title {
+		font-size: 28rpx;
+		font-weight: bold;
+		color: #222;
+		line-height: 1.3;
+	}
+
+	.member-menu-desc {
+		font-size: 23rpx;
+		color: #999;
+		margin-top: 8rpx;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.member-menu-badge {
+		flex-shrink: 0;
+		font-size: 22rpx;
+		padding: 6rpx 18rpx;
+		border-radius: 999rpx;
+		font-weight: 500;
+		margin-right: 12rpx;
+		line-height: 1.2;
+	}
+
+	.member-menu-badge-urgent {
+		background: #E95624;
+		color: #FFFFFF;
+	}
+
+	.member-menu-badge-soft {
+		background: #FFF1EB;
+		color: #E95624;
 	}
 
 	/* 私教预约 Tab */

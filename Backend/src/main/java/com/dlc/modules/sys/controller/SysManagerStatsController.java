@@ -61,6 +61,20 @@ public class SysManagerStatsController extends AbstractController {
         return R.ok().put("data", data);
     }
 
+    /**
+     * 管理端「门店会员」Tab 聚合角标与操作权限（今日扫码数 / 待审学生认证 / 待审权益转让 / 未回复教练评价）。
+     */
+    @RequestMapping(value = "/memberSummary", method = RequestMethod.GET)
+    public R memberSummary(@RequestParam(value = "storeAddrId", required = false) String storeAddrId) {
+        SysUserEntity user = getUser();
+        if (user == null) {
+            return R.error(401, "未登录");
+        }
+        Long parsedStoreAddrId = parseOptionalPositiveLong(storeAddrId);
+        Map<String, Object> data = sysManagerStatsService.memberSummary(user, parsedStoreAddrId);
+        return R.ok().put("data", data);
+    }
+
     private Long parseOptionalPositiveLong(String value) {
         if (StringUtils.isBlank(value)) {
             return null;

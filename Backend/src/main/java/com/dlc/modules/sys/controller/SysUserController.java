@@ -95,10 +95,12 @@ public class SysUserController extends AbstractController {
      */
     @RequestMapping("/storeMemberList")
     public R storeMemberList(@RequestParam Map<String, Object> params){
-        String storeIds = ShiroUtils.getUserEntity().getStoreIds();
-        //if(storeId == null){return R.error("暂无数据");}
+        Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddrId", "storeAddressId");
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+        params.remove("storeIds");
+        params.remove("storeAddrIds");
+        params.put("scopeStoreAddrIds", scope.getStoreAddrIdsCsv());
         //查询列表数据
-        params.put("storeIds",storeIds);
         PageUtils pageUtil = sysUserService.queryStoreMemberList(params);
         return R.ok().put("page", pageUtil);
     }

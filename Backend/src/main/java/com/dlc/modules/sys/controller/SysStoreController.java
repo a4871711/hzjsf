@@ -343,8 +343,12 @@ public class SysStoreController {
 	/**门店扫码开门记录*/
 	@RequestMapping("/openDoorRecordlist")
 	public R openDoorRecordlist(@RequestParam Map<String, Object> params){
+		Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddrId", "storeAddressId");
+		StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+		params.remove("storeIds");
+		params.remove("storeAddrIds");
+		params.put("scopeStoreAddrIds", scope.getStoreAddrIdsCsv());
 		Query query = new Query(params);
-		query.put("storeIds", ShiroUtils.getUserEntity().getStoreIds());
 		List<OpenRecordVo> list = sysStoreService.queryOpenDoorRecordList(query);
 		int total = sysStoreService.queryOpenDoorRecordTotal(query);
 		PageUtils pageUtil = new PageUtils(list, total, query.getLimit(), query.getPage());

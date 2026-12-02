@@ -73,7 +73,10 @@
 		'sys:incomepaydetail:list',
 		'sys:privateAppointment:list',
 		'sys:privateAppointment:coachBook',
-		'sys:managerStats:overview'
+		'sys:managerStats:overview',
+		'sys:studentCertification:list',
+		'sys:vipTransfer:list',
+		'sys:coachComment:list'
 	]
 	
 	onLoad(() => {
@@ -128,8 +131,8 @@
 						url: '/pages/index/index'
 					})
 				}
-			})
-		})
+			}).catch(() => {})
+		}).catch(() => {})
 	}
 	
 	function goForget() {

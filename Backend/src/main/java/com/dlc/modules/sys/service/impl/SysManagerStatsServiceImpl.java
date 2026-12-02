@@ -5,7 +5,10 @@ import com.dlc.common.utils.Constant;
 import com.dlc.modules.sys.dao.SysManagerStatsDao;
 import com.dlc.modules.sys.entity.SysUserEntity;
 import com.dlc.modules.sys.service.SysManagerStatsService;
+import com.dlc.modules.sys.shiro.ShiroUtils;
+import com.dlc.modules.sys.shiro.StoreScopeHelper;
 import org.apache.commons.lang.StringUtils;
+import org.apache.shiro.subject.Subject;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -51,6 +54,8 @@ public class SysManagerStatsServiceImpl implements SysManagerStatsService {
     private static final String BIZ_VIP_TRANSFER = "vip_transfer";
     private static final String BIZ_PAUSE_FEE = "pause_fee";
     private static final String BIZ_COUPON_PACK = "coupon_pack";
+    private static final String BIZ_OTHER_INCOME = "other_income";
+    private static final String BIZ_OTHER_REFUND = "other_refund";
 
     private static final CategoryMeta[] CATEGORIES = new CategoryMeta[] {
         new CategoryMeta(BIZ_SELF_CARD, "自助购卡", "笔"),
@@ -61,7 +66,9 @@ public class SysManagerStatsServiceImpl implements SysManagerStatsService {
         new CategoryMeta(BIZ_VIP_CARD, "VIP权益卡", "张"),
         new CategoryMeta(BIZ_VIP_TRANSFER, "转让手续费", "笔"),
         new CategoryMeta(BIZ_PAUSE_FEE, "请假/停卡费", "笔"),
-        new CategoryMeta(BIZ_COUPON_PACK, "优惠券包", "笔")
+        new CategoryMeta(BIZ_COUPON_PACK, "优惠券包", "笔"),
+        new CategoryMeta(BIZ_OTHER_INCOME, "其他收入", "笔"),
+        new CategoryMeta(BIZ_OTHER_REFUND, "退费", "笔")
     };
 
     @Autowired
@@ -205,6 +212,10 @@ public class SysManagerStatsServiceImpl implements SysManagerStatsService {
             return sysManagerStatsDao.queryPauseFeeSummary(query);
         } else if (BIZ_COUPON_PACK.equals(bizType)) {
             return sysManagerStatsDao.queryCouponPackSummary(query);
+        } else if (BIZ_OTHER_INCOME.equals(bizType)) {
+            return sysManagerStatsDao.queryOtherIncomeSummary(query);
+        } else if (BIZ_OTHER_REFUND.equals(bizType)) {
+            return sysManagerStatsDao.queryOtherRefundSummary(query);
         }
         throw new RRException("不支持的业务类型");
     }
@@ -231,10 +242,75 @@ public class SysManagerStatsServiceImpl implements SysManagerStatsService {
             rows = sysManagerStatsDao.queryPauseFeeTransactions(query);
         } else if (BIZ_COUPON_PACK.equals(bizType)) {
             rows = sysManagerStatsDao.queryCouponPackTransactions(query);
+        } else if (BIZ_OTHER_INCOME.equals(bizType)) {
+            rows = sysManagerStatsDao.queryOtherIncomeTransactions(query);
+        } else if (BIZ_OTHER_REFUND.equals(bizType)) {
+            rows = sysManagerStatsDao.queryOtherRefundTransactions(query);
         } else {
             throw new RRException("不支持的业务类型");
         }
         return rows == null ? Collections.<Map<String, Object>>emptyList() : rows;
+    }
+
+    @Override
+    public Map<String, Object> memberSummary(SysUserEntity user, Long storeAddrId) {
+        List<Long> storeScope = resolveStoreAddrScope(user, storeAddrId);
+        boolean isSuper = StoreScopeHelper.isSuperAdmin(user);
+        Subject subject = null;
+        try {
+            subject = ShiroUtils.getSubject();
+        } catch (Exception ignored) {
+            // 单元测试或非 Shiro 上下文兜底
+        }
+
+        boolean canStudentCertList = isSuper || hasPerm(subject, "sys:studentCertification:list");
+        boolean canStudentCertInfo = isSuper || hasPerm(subject, "sys:studentCertification:info");
+        boolean canStudentCertReview = isSuper || hasPerm(subject, "sys:studentCertification:review");
+        boolean canStudentCertManage = isSuper || hasPerm(subject, "sys:studentCertification:manage");
+        boolean canVipTransferList = isSuper || hasPerm(subject, "sys:vipTransfer:list");
+        boolean canVipTransferAudit = isSuper || hasPerm(subject, "sys:vipTransfer:audit");
+        boolean canCoachCommentList = isSuper || hasPerm(subject, "sys:coachComment:list");
+        boolean canCoachCommentReply = isSuper || hasPerm(subject, "sys:coachComment:reply");
+        boolean canCoachCommentDelete = isSuper || hasPerm(subject, "sys:coachComment:delete");
+
+        Map<String, Object> query = new HashMap<String, Object>();
+        query.put("storeAddrIds", storeScope);
+        query.put("todayStart", LocalDate.now().format(DATE_FMT) + " 00:00:00");
+
+        long todayScanCount = sysManagerStatsDao.countTodayOpenDoorRecords(query);
+        long pendingStudentCertCount = canStudentCertList ? sysManagerStatsDao.countPendingStudentCerts() : 0L;
+        long pendingVipTransferCount = canVipTransferList ? sysManagerStatsDao.countPendingVipTransfers(query) : 0L;
+        long unrepliedCoachCommentCount = canCoachCommentList ? sysManagerStatsDao.countUnrepliedCoachComments(query) : 0L;
+
+        Map<String, Object> perms = new LinkedHashMap<String, Object>();
+        perms.put("studentCertList", canStudentCertList);
+        perms.put("studentCertInfo", canStudentCertInfo);
+        perms.put("studentCertReview", canStudentCertReview);
+        perms.put("studentCertManage", canStudentCertManage);
+        perms.put("vipTransferList", canVipTransferList);
+        perms.put("vipTransferAudit", canVipTransferAudit);
+        perms.put("coachCommentList", canCoachCommentList);
+        perms.put("coachCommentReply", canCoachCommentReply);
+        perms.put("coachCommentDelete", canCoachCommentDelete);
+
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("todayScanCount", todayScanCount);
+        result.put("pendingStudentCertCount", pendingStudentCertCount);
+        result.put("pendingVipTransferCount", pendingVipTransferCount);
+        result.put("unrepliedCoachCommentCount", unrepliedCoachCommentCount);
+        result.put("perms", perms);
+        return result;
+    }
+
+    private boolean hasPerm(Subject subject, String perm) {
+        if (subject == null || StringUtils.isBlank(perm)) {
+            return false;
+        }
+        try {
+            return subject.isPermitted(perm);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private Map<String, Object> formatTransactionRow(Map<String, Object> row) {

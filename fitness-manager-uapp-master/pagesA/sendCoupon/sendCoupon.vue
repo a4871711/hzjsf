@@ -104,7 +104,7 @@
 		// return
 		sendCoupon({sysCouponId: coupon.value['sysCouponId'], userIds: userIds.join(',')}).then(res => {
 			modal.value.open()
-		})
+		}).catch(() => {})
 	}
 	
 </script>

@@ -25,4 +25,18 @@
         ORDER BY reply_time ASC, id ASC
     </select>
 
+    <select id="listByCommentIds" resultType="com.dlc.modules.sys.entity.PtCoachCommentReplyEntity">
+        SELECT id,
+               comment_id     AS commentId,
+               reply_content  AS replyContent,
+               reply_by       AS replyBy,
+               DATE_FORMAT(reply_time, '%Y-%m-%d %H:%i:%s') AS replyTime
+        FROM pt_coach_comment_reply
+        WHERE comment_id IN
+        <foreach collection="commentIds" item="cid" open="(" separator="," close=")">
+            #{cid}
+        </foreach>
+        ORDER BY reply_time ASC, id ASC
+    </select>
+
 </mapper>

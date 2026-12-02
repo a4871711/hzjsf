@@ -140,6 +140,10 @@ export default (param, needToken = true, needLoading = true) => {
 					return resolve(body.page)
 				}
 
+				if (keys.includes('pages')) {
+					return resolve(body.pages)
+				}
+
 				if (keys.includes('menuList')) {
 					return resolve(body.menuList)
 				}

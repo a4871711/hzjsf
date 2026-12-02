@@ -107,6 +107,8 @@
 			emit('update:dataList', props.dataList.concat(res.list))
 			emit('change', res.list)
 			page.value.page++
+		}).catch(() => {
+			refreshState.value = false
 		})
 	}
 

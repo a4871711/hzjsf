@@ -19,4 +19,9 @@ public interface SysManagerStatsService {
      */
     Map<String, Object> transactions(SysUserEntity user, Long storeAddrId, String sdate, String edate,
                                      String bizType, Integer page, Integer limit);
+
+    /**
+     * 管理端「门店会员」Tab 聚合角标与操作权限。
+     */
+    Map<String, Object> memberSummary(SysUserEntity user, Long storeAddrId);
 }

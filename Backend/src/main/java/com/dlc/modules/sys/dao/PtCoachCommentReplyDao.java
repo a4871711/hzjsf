@@ -22,4 +22,7 @@ public interface PtCoachCommentReplyDao {
 
     /** 某评价的全部回复（详情用），按回复时间升序 */
     List<PtCoachCommentReplyEntity> listByCommentId(@Param("commentId") Long commentId);
+
+    /** 批量查询多条评价的回复列表（列表页防 N+1），按回复时间升序 */
+    List<PtCoachCommentReplyEntity> listByCommentIds(@Param("commentIds") List<Long> commentIds);
 }

@@ -17,7 +17,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 教练评价后台 Service 实现（第21步·运营域·评价）。
@@ -43,6 +47,37 @@ public class SysCoachCommentServiceImpl implements SysCoachCommentService {
     public PageUtils queryPage(Query query) {
         List<PtCoachCommentEntity> list = ptCoachCommentDao.queryList(query);
         int total = ptCoachCommentDao.queryTotal(query);
+        if (list != null && !list.isEmpty()) {
+            List<Long> commentIds = new ArrayList<Long>(list.size());
+            for (PtCoachCommentEntity item : list) {
+                if (item != null && item.getId() != null) {
+                    commentIds.add(item.getId());
+                }
+            }
+            if (!commentIds.isEmpty()) {
+                List<PtCoachCommentReplyEntity> replies = ptCoachCommentReplyDao.listByCommentIds(commentIds);
+                Map<Long, List<PtCoachCommentReplyEntity>> replyMap = new HashMap<Long, List<PtCoachCommentReplyEntity>>();
+                if (replies != null) {
+                    for (PtCoachCommentReplyEntity r : replies) {
+                        if (r == null || r.getCommentId() == null) {
+                            continue;
+                        }
+                        List<PtCoachCommentReplyEntity> bucket = replyMap.get(r.getCommentId());
+                        if (bucket == null) {
+                            bucket = new ArrayList<PtCoachCommentReplyEntity>();
+                            replyMap.put(r.getCommentId(), bucket);
+                        }
+                        bucket.add(r);
+                    }
+                }
+                for (PtCoachCommentEntity item : list) {
+                    if (item != null) {
+                        List<PtCoachCommentReplyEntity> bucket = replyMap.get(item.getId());
+                        item.setReplyList(bucket != null ? bucket : Collections.<PtCoachCommentReplyEntity>emptyList());
+                    }
+                }
+            }
+        }
         return new PageUtils(list, total, query.getLimit(), query.getPage());
     }
 

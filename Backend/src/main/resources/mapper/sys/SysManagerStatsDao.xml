@@ -163,6 +163,24 @@
         </if>
     </sql>
 
+    <sql id="OtherIncomeWhere">
+        oi.deleted = 0
+        AND oi.record_type = 1
+        AND oi.income_time BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND oi.store_addr_id IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
+    <sql id="OtherRefundWhere">
+        oi.deleted = 0
+        AND oi.record_type = 2
+        AND oi.income_time BETWEEN #{sdate} AND #{edate}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND oi.store_addr_id IN <include refid="StoreIdIn"/>
+        </if>
+    </sql>
+
     <!-- ==================== 1) 营收总览聚合（9 大类目一次返回） ==================== -->
 
     <select id="queryOverviewStats" resultType="java.util.LinkedHashMap" parameterType="map">
@@ -267,6 +285,31 @@
             COUNT(1) AS cnt
         FROM mk_coupon_pack_order o
         WHERE <include refid="CouponPackWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'other_income' AS bizType,
+            ROUND(COALESCE(SUM(COALESCE(oi.amount, 0)), 0), 2) AS grossAmount,
+            0.00 AS refundAmount,
+            ROUND(COALESCE(SUM(COALESCE(oi.amount, 0)), 0), 2) AS netAmount,
+            COUNT(1) AS cnt
+        FROM store_other_income oi
+        WHERE <include refid="OtherIncomeWhere"/>
+
+        UNION ALL
+
+        SELECT
+            'other_refund' AS bizType,
+            0.00 AS grossAmount,
+            ROUND(COALESCE(SUM(COALESCE(oi.amount, 0)), 0), 2) AS refundAmount,
+            CASE
+                WHEN COALESCE(SUM(COALESCE(oi.amount, 0)), 0) = 0 THEN 0.00
+                ELSE -ROUND(COALESCE(SUM(COALESCE(oi.amount, 0)), 0), 2)
+            END AS netAmount,
+            COUNT(1) AS cnt
+        FROM store_other_income oi
+        WHERE <include refid="OtherRefundWhere"/>
     </select>
 
     <!-- ==================== 2) 单分类汇总（单表查，性能最优） ==================== -->
@@ -346,6 +389,25 @@
             COUNT(1) AS totalCount
         FROM mk_coupon_pack_order o
         WHERE <include refid="CouponPackWhere"/>
+    </select>
+
+    <select id="queryOtherIncomeSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(COALESCE(oi.amount, 0)), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM store_other_income oi
+        WHERE <include refid="OtherIncomeWhere"/>
+    </select>
+
+    <select id="queryOtherRefundSummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            CASE
+                WHEN COALESCE(SUM(COALESCE(oi.amount, 0)), 0) = 0 THEN 0.00
+                ELSE -ROUND(COALESCE(SUM(COALESCE(oi.amount, 0)), 0), 2)
+            END AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM store_other_income oi
+        WHERE <include refid="OtherRefundWhere"/>
     </select>
 
     <sql id="StoreNameExpr">
@@ -627,6 +689,56 @@
         WHERE <include refid="CouponPackWhere"/>
     </sql>
 
+    <sql id="OtherIncomeSelect">
+        SELECT
+            CONVERT(CONCAT('other_income_', oi.id) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('other_income' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('其他收入' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            oi.store_addr_id AS storeAddrId,
+            <include refid="StoreNameExpr"/> AS storeName,
+            CONVERT(COALESCE(NULLIF(TRIM(oi.item_name), ''), '其他收入') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS itemName,
+            ROUND(COALESCE(oi.amount, 0), 2) AS amount,
+            0 AS isRefund,
+            CONVERT(COALESCE(oi.operator_name, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT('' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT(CASE
+                WHEN NULLIF(TRIM(oi.remark), '') IS NOT NULL THEN CONCAT(COALESCE(oi.pay_method, ''), ' · ', TRIM(oi.remark))
+                ELSE COALESCE(oi.pay_method, '')
+            END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(oi.income_time, '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(CAST(oi.id AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            oi.income_time AS sortTime
+        FROM store_other_income oi
+        LEFT JOIN store_address sa ON sa.storeAddrId = oi.store_addr_id
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        WHERE <include refid="OtherIncomeWhere"/>
+    </sql>
+
+    <sql id="OtherRefundSelect">
+        SELECT
+            CONVERT(CONCAT('other_refund_', oi.id) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS id,
+            CONVERT('other_refund' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizType,
+            CONVERT('退费' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS bizLabel,
+            oi.store_addr_id AS storeAddrId,
+            <include refid="StoreNameExpr"/> AS storeName,
+            CONVERT(COALESCE(NULLIF(TRIM(oi.item_name), ''), '退费') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS itemName,
+            ROUND(COALESCE(oi.amount, 0), 2) AS amount,
+            1 AS isRefund,
+            CONVERT(COALESCE(oi.operator_name, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
+            CONVERT('' USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
+            CONVERT(CASE
+                WHEN NULLIF(TRIM(oi.remark), '') IS NOT NULL THEN CONCAT(COALESCE(oi.pay_method, ''), ' · ', TRIM(oi.remark))
+                ELSE COALESCE(oi.pay_method, '')
+            END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            DATE_FORMAT(oi.income_time, '%Y-%m-%d %H:%i:%s') AS tradeTime,
+            CONVERT(CAST(oi.id AS CHAR) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
+            oi.income_time AS sortTime
+        FROM store_other_income oi
+        LEFT JOIN store_address sa ON sa.storeAddrId = oi.store_addr_id
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        WHERE <include refid="OtherRefundWhere"/>
+    </sql>
+
     <!-- ==================== 4) 单分类交易明细分页 ==================== -->
 
     <select id="querySelfCardTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
@@ -683,6 +795,18 @@
         LIMIT #{offset}, #{limit}
     </select>
 
+    <select id="queryOtherIncomeTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="OtherIncomeSelect"/>
+        ORDER BY oi.income_time DESC, oi.id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
+    <select id="queryOtherRefundTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
+        <include refid="OtherRefundSelect"/>
+        ORDER BY oi.income_time DESC, oi.id DESC
+        LIMIT #{offset}, #{limit}
+    </select>
+
     <!-- ==================== 5) 全渠道交易明细分页（UNION ALL 按 tradeTime DESC） ==================== -->
 
     <select id="queryAllTransactions" resultType="java.util.LinkedHashMap" parameterType="map">
@@ -718,9 +842,62 @@
             <include refid="PauseFeeSelect"/>
             UNION ALL
             <include refid="CouponPackSelect"/>
+            UNION ALL
+            <include refid="OtherIncomeSelect"/>
+            UNION ALL
+            <include refid="OtherRefundSelect"/>
         ) tx
         ORDER BY tx.sortTime DESC, tx.id DESC
         LIMIT #{offset}, #{limit}
+    </select>
+
+    <!-- ==================== 6) 「门店会员」Tab 待办角标计数 ==================== -->
+
+    <select id="countTodayOpenDoorRecords" resultType="long" parameterType="map">
+        SELECT COUNT(1)
+        FROM user_open_door_record r
+        WHERE r.status = 1
+          AND r.result = 1
+          AND r.create_time &gt;= #{todayStart}
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND EXISTS (
+                SELECT 1
+                FROM store_address sa_od
+                WHERE sa_od.storeId = r.store_id
+                  AND sa_od.storeAddrId IN <include refid="StoreIdIn"/>
+            )
+        </if>
+    </select>
+
+    <select id="countPendingStudentCerts" resultType="long">
+        SELECT COUNT(1)
+        FROM member_student_certification
+        WHERE status = 1
+    </select>
+
+    <select id="countPendingVipTransfers" resultType="long" parameterType="map">
+        SELECT COUNT(1)
+        FROM vip_benefit_transfer t
+        LEFT JOIN vip_benefit b ON b.vip_benefit_id = t.vip_benefit_id
+        WHERE t.status = 20
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND COALESCE(
+                NULLIF(t.from_store_addr_id, 0),
+                NULLIF(b.store_addr_id, 0),
+                (SELECT MIN(sa_fb.storeAddrId) FROM store_address sa_fb WHERE sa_fb.storeId = COALESCE(t.from_store_id, b.store_id))
+            ) IN <include refid="StoreIdIn"/>
+        </if>
+    </select>
+
+    <select id="countUnrepliedCoachComments" resultType="long" parameterType="map">
+        SELECT COUNT(1)
+        FROM pt_coach_comment c
+        JOIN pt_private_appointment a ON a.id = c.appointment_id
+        WHERE c.deleted = 0
+          AND c.reply_status = 0
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND a.store_id IN <include refid="StoreIdIn"/>
+        </if>
     </select>
 
 </mapper>

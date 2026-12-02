@@ -522,6 +522,12 @@
             <if test="storeIds != null and storeIds != ''">
                 AND s.storeId in (${storeIds})
             </if>
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                AND s.storeAddrId in (${scopeStoreAddrIds})
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (u.nickname like concat('%',#{keyword},'%') or u.phone like concat('%',#{keyword},'%'))
+            </if>
             <if test="nickname != null and nickname != ''">
                 AND u.nickname like concat('%',#{nickname},'%')
             </if>
@@ -573,7 +579,7 @@
         select
         d.deviceId, u.userId, u.nickname, u.phone, u.sex, date_format(u.birthday, '%Y-%m-%d') as birthday,
                u.height, u.weight, u.faceStatus, u.remark, u.auditStatus,u.wtState,u.headImgUrl,
-        u.createdDate, s.storeName, d.status,d.inOutNum,d.autoPay,d.selecteFree,
+        u.createdDate, s.storeAddrId, s.storeName, d.status,d.inOutNum,d.autoPay,d.selecteFree,
         d.type,(select ct.ctName from card_type ct where ct.cardType=d.type limit 1) as ctName,
         (select fc.cardName from fit_card fc where fc.fitCardId = d.fitCardId limit 1) as cardName,
         date_format(d.validityDate, '%Y-%m-%d') as validityDate, d.createTime as buyTime, u.contractId,
@@ -587,6 +593,12 @@
             </if>
             <if test="storeIds != null and storeIds != ''">
                 AND s.storeId in (${storeIds})
+            </if>
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                AND s.storeAddrId in (${scopeStoreAddrIds})
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (u.nickname like concat('%',#{keyword},'%') or u.phone like concat('%',#{keyword},'%'))
             </if>
             <if test="nickname != null and nickname != ''">
                 AND u.nickname like concat('%',#{nickname},'%')
@@ -656,6 +668,12 @@
             </if>
             <if test="storeIds != null and storeIds != ''">
                 AND s.storeId in (${storeIds})
+            </if>
+            <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
+                AND s.storeAddrId in (${scopeStoreAddrIds})
+            </if>
+            <if test="keyword != null and keyword != ''">
+                AND (u.nickname like concat('%',#{keyword},'%') or u.phone like concat('%',#{keyword},'%'))
             </if>
             <if test="nickname != null and nickname != ''">
                 AND u.nickname like concat('%',#{nickname},'%')

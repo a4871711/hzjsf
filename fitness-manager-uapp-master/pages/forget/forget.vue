@@ -56,7 +56,7 @@
 		
 		sendCode(formData.value['phone']).then(res => {
 			startCountdown()
-		})
+		}).catch(() => {})
 	}
 	
 	function modifyFunc() {
@@ -73,7 +73,7 @@
 			uni.navigateTo({
 				url: '/pages/login/login'
 			})
-		})
+		}).catch(() => {})
 	}
 </script>
 

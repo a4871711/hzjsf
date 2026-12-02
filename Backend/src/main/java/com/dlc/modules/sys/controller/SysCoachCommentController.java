@@ -6,6 +6,7 @@ import com.dlc.common.utils.R;
 import com.dlc.modules.sys.entity.PtCoachCommentEntity;
 import com.dlc.modules.sys.service.SysCoachCommentService;
 import com.dlc.modules.sys.shiro.ShiroUtils;
+import com.dlc.modules.sys.shiro.StoreScopeHelper;
 import org.apache.shiro.authz.annotation.RequiresPermissions;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,8 +41,11 @@ public class SysCoachCommentController extends AbstractController {
     @RequestMapping("/list")
     @RequiresPermissions("sys:coachComment:list")
     public R list(@RequestParam Map<String, Object> params) {
-        // 门店数据隔离：非超管按所属门店过滤（超管 storeIds 为空则不过滤）
-        params.put("storeIds", ShiroUtils.getUserEntity().getStoreAddrIds());
+        Long reqStoreAddrId = StoreScopeHelper.extractStoreAddrId(params, "storeAddrId", "storeId");
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), reqStoreAddrId);
+        params.remove("storeId");
+        params.remove("storeAddrId");
+        params.put("storeIds", scope.getStoreAddrIdsCsv());
         Query query = new Query(params);
         PageUtils page = sysCoachCommentService.queryPage(query);
         return R.ok().put("page", page);
@@ -51,8 +55,8 @@ public class SysCoachCommentController extends AbstractController {
     @RequestMapping("/info/{id}")
     @RequiresPermissions("sys:coachComment:info")
     public R info(@PathVariable("id") Long id) {
-        PtCoachCommentEntity comment = sysCoachCommentService.queryDetail(id,
-                ShiroUtils.getUserEntity().getStoreAddrIds());
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), null);
+        PtCoachCommentEntity comment = sysCoachCommentService.queryDetail(id, scope.getStoreAddrIdsCsv());
         if (comment == null) {
             return R.error(404, "评价记录不存在");
         }
@@ -74,8 +78,8 @@ public class SysCoachCommentController extends AbstractController {
         if (comment.getId() == null) {
             return R.error("缺少参数：id");
         }
-        if (!sysCoachCommentService.existsInScope(comment.getId(),
-                ShiroUtils.getUserEntity().getStoreAddrIds())) {
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), null);
+        if (!sysCoachCommentService.existsInScope(comment.getId(), scope.getStoreAddrIdsCsv())) {
             return R.error(404, "评价记录不存在");
         }
         sysCoachCommentService.update(comment);
@@ -89,7 +93,8 @@ public class SysCoachCommentController extends AbstractController {
         if (ids == null || ids.length == 0) {
             return R.error("缺少参数：ids");
         }
-        sysCoachCommentService.deleteBatch(ids, ShiroUtils.getUserEntity().getStoreAddrIds());
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), null);
+        sysCoachCommentService.deleteBatch(ids, scope.getStoreAddrIdsCsv());
         return R.ok();
     }
 
@@ -105,7 +110,8 @@ public class SysCoachCommentController extends AbstractController {
         if (replyContent == null || replyContent.isEmpty()) {
             return R.error("回复内容不能为空");
         }
-        if (!sysCoachCommentService.existsInScope(commentId, ShiroUtils.getUserEntity().getStoreAddrIds())) {
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), null);
+        if (!sysCoachCommentService.existsInScope(commentId, scope.getStoreAddrIdsCsv())) {
             return R.error(404, "评价记录不存在");
         }
         sysCoachCommentService.reply(commentId, replyContent, getUserId());
@@ -125,7 +131,8 @@ public class SysCoachCommentController extends AbstractController {
         if (handleStatus == null || (handleStatus != 1 && handleStatus != 2)) {
             return R.error("处理状态须为 1已跟进 或 2已忽略");
         }
-        if (!sysCoachCommentService.existsInScope(commentId, ShiroUtils.getUserEntity().getStoreAddrIds())) {
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(ShiroUtils.getUserEntity(), null);
+        if (!sysCoachCommentService.existsInScope(commentId, scope.getStoreAddrIdsCsv())) {
             return R.error(404, "评价记录不存在");
         }
         sysCoachCommentService.handle(commentId, handleStatus, handleRemark);

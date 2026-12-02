@@ -56,9 +56,57 @@
 					}
 				},
 				{
+					"path": "otherIncome/otherIncome",
+					"style": {
+						"navigationBarTitleText": "其他收入明细",
+						"enablePullDownRefresh": true,
+						"backgroundTextStyle": "dark"
+					}
+				},
+				{
 					"path": "pt/coachBook",
 					"style": {
 						"navigationBarTitleText": "帮教练代预约"
+					}
+				},
+				{
+					"path": "member/scanRecord",
+					"style": {
+						"navigationBarTitleText": "会员扫码记录",
+						"enablePullDownRefresh": true,
+						"backgroundTextStyle": "dark"
+					}
+				},
+				{
+					"path": "member/studentCert",
+					"style": {
+						"navigationBarTitleText": "学生认证审核",
+						"enablePullDownRefresh": true,
+						"backgroundTextStyle": "dark"
+					}
+				},
+				{
+					"path": "member/vipTransfer",
+					"style": {
+						"navigationBarTitleText": "权益转让审核",
+						"enablePullDownRefresh": true,
+						"backgroundTextStyle": "dark"
+					}
+				},
+				{
+					"path": "member/storeMember",
+					"style": {
+						"navigationBarTitleText": "门店会员",
+						"enablePullDownRefresh": true,
+						"backgroundTextStyle": "dark"
+					}
+				},
+				{
+					"path": "member/coachComment",
+					"style": {
+						"navigationBarTitleText": "教练评价管理",
+						"enablePullDownRefresh": true,
+						"backgroundTextStyle": "dark"
 					}
 				}
 			]

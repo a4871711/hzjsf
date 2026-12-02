@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+
+<mapper namespace="com.dlc.modules.sys.dao.StoreOtherIncomeDao">
+
+    <sql id="StoreIdIn">
+        <foreach collection="storeAddrIds" item="sid" open="(" separator="," close=")">
+            #{sid}
+        </foreach>
+    </sql>
+
+    <sql id="SelectColumns">
+        oi.id,
+        oi.record_type AS recordType,
+        oi.store_addr_id AS storeAddrId,
+        COALESCE(NULLIF(TRIM(sa.storeName), ''), s.storeName, '') AS storeName,
+        oi.amount,
+        oi.pay_method AS payMethod,
+        oi.item_name AS itemName,
+        DATE_FORMAT(oi.income_time, '%Y-%m-%d %H:%i:%s') AS incomeTime,
+        oi.remark,
+        oi.voucher_urls AS voucherUrls,
+        oi.edit_count AS editCount,
+        oi.operator_id AS operatorId,
+        oi.operator_name AS operatorName,
+        oi.updated_by AS updatedBy,
+        oi.updated_by_name AS updatedByName,
+        oi.deleted,
+        DATE_FORMAT(oi.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt,
+        DATE_FORMAT(oi.updated_at, '%Y-%m-%d %H:%i:%s') AS updatedAt
+    </sql>
+
+    <sql id="FilterWhere">
+        oi.deleted = 0
+        <if test="recordType != null">
+            AND oi.record_type = #{recordType}
+        </if>
+        <if test="sdate != null and sdate != '' and edate != null and edate != ''">
+            AND oi.income_time BETWEEN #{sdate} AND #{edate}
+        </if>
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND oi.store_addr_id IN <include refid="StoreIdIn"/>
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+                oi.pay_method LIKE CONCAT('%', #{keyword}, '%')
+                OR oi.item_name LIKE CONCAT('%', #{keyword}, '%')
+                OR oi.remark LIKE CONCAT('%', #{keyword}, '%')
+                OR oi.operator_name LIKE CONCAT('%', #{keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <select id="queryList" resultType="com.dlc.modules.sys.entity.StoreOtherIncomeEntity" parameterType="map">
+        SELECT <include refid="SelectColumns"/>
+        FROM store_other_income oi
+        LEFT JOIN store_address sa ON sa.storeAddrId = oi.store_addr_id
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        WHERE <include refid="FilterWhere"/>
+        ORDER BY oi.income_time DESC, oi.id DESC
+        <if test="offset != null and limit != null">
+            LIMIT #{offset}, #{limit}
+        </if>
+    </select>
+
+    <select id="querySummary" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            ROUND(COALESCE(SUM(COALESCE(oi.amount, 0)), 0), 2) AS totalAmount,
+            COUNT(1) AS totalCount
+        FROM store_other_income oi
+        WHERE <include refid="FilterWhere"/>
+    </select>
+
+    <select id="queryById" resultType="com.dlc.modules.sys.entity.StoreOtherIncomeEntity">
+        SELECT <include refid="SelectColumns"/>
+        FROM store_other_income oi
+        LEFT JOIN store_address sa ON sa.storeAddrId = oi.store_addr_id
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        WHERE oi.id = #{id}
+          AND oi.deleted = 0
+        LIMIT 1
+    </select>
+
+    <select id="countStoreAddrExists" resultType="int">
+        SELECT COUNT(1)
+        FROM store_address
+        WHERE storeAddrId = #{storeAddrId}
+    </select>
+
+    <select id="queryStoreNameByAddrId" resultType="java.lang.String">
+        SELECT COALESCE(NULLIF(TRIM(sa.storeName), ''), s.storeName, '')
+        FROM store_address sa
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        WHERE sa.storeAddrId = #{storeAddrId}
+        LIMIT 1
+    </select>
+
+    <select id="queryUserRoleNames" resultType="java.lang.String">
+        SELECT r.role_name
+        FROM sys_user_role ur
+        JOIN sys_role r ON r.role_id = ur.role_id
+        WHERE ur.user_id = #{userId}
+    </select>
+
+    <insert id="insert" parameterType="com.dlc.modules.sys.entity.StoreOtherIncomeEntity"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO store_other_income
+            (record_type, store_addr_id, amount, pay_method, item_name, income_time, remark, voucher_urls,
+             edit_count, operator_id, operator_name, updated_by, updated_by_name, deleted)
+        VALUES
+            (#{recordType}, #{storeAddrId}, #{amount}, #{payMethod}, #{itemName}, #{incomeTime}, #{remark}, #{voucherUrls},
+             0, #{operatorId}, #{operatorName}, #{updatedBy}, #{updatedByName}, 0)
+    </insert>
+
+    <update id="update" parameterType="com.dlc.modules.sys.entity.StoreOtherIncomeEntity">
+        UPDATE store_other_income
+        SET store_addr_id = #{storeAddrId},
+            amount = #{amount},
+            pay_method = #{payMethod},
+            item_name = #{itemName},
+            income_time = #{incomeTime},
+            remark = #{remark},
+            voucher_urls = #{voucherUrls},
+            edit_count = edit_count + 1,
+            updated_by = #{updatedBy},
+            updated_by_name = #{updatedByName}
+        WHERE id = #{id}
+          AND deleted = 0
+    </update>
+
+    <update id="softDelete">
+        UPDATE store_other_income
+        SET deleted = 1,
+            updated_by = #{updatedBy},
+            updated_by_name = #{updatedByName}
+        WHERE id = #{id}
+          AND deleted = 0
+    </update>
+
+    <insert id="insertLog" parameterType="com.dlc.modules.sys.entity.StoreOtherIncomeLogEntity"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO store_other_income_log
+            (income_id, record_type, store_addr_id, action_type,
+             before_amount, after_amount, before_pay_method, after_pay_method,
+             before_item_name, after_item_name, before_income_time, after_income_time,
+             before_remark, after_remark, before_voucher_urls, after_voucher_urls,
+             change_summary, operator_id, operator_name)
+        VALUES
+            (#{incomeId}, #{recordType}, #{storeAddrId}, #{actionType},
+             #{beforeAmount}, #{afterAmount}, #{beforePayMethod}, #{afterPayMethod},
+             #{beforeItemName}, #{afterItemName}, #{beforeIncomeTime}, #{afterIncomeTime},
+             #{beforeRemark}, #{afterRemark}, #{beforeVoucherUrls}, #{afterVoucherUrls},
+             #{changeSummary}, #{operatorId}, #{operatorName})
+    </insert>
+
+    <select id="queryLogsByIncomeId" resultType="com.dlc.modules.sys.entity.StoreOtherIncomeLogEntity">
+        SELECT
+            id,
+            income_id AS incomeId,
+            record_type AS recordType,
+            store_addr_id AS storeAddrId,
+            action_type AS actionType,
+            before_amount AS beforeAmount,
+            after_amount AS afterAmount,
+            before_pay_method AS beforePayMethod,
+            after_pay_method AS afterPayMethod,
+            before_item_name AS beforeItemName,
+            after_item_name AS afterItemName,
+            DATE_FORMAT(before_income_time, '%Y-%m-%d %H:%i:%s') AS beforeIncomeTime,
+            DATE_FORMAT(after_income_time, '%Y-%m-%d %H:%i:%s') AS afterIncomeTime,
+            before_remark AS beforeRemark,
+            after_remark AS afterRemark,
+            before_voucher_urls AS beforeVoucherUrls,
+            after_voucher_urls AS afterVoucherUrls,
+            change_summary AS changeSummary,
+            operator_id AS operatorId,
+            operator_name AS operatorName,
+            DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS createdAt
+        FROM store_other_income_log
+        WHERE income_id = #{incomeId}
+        ORDER BY id DESC
+    </select>
+
+</mapper>
