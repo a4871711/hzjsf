@@ -190,6 +190,10 @@ public class PrivateAppointmentRescheduleServiceImpl implements PrivateAppointme
         String conflictStart = minuteTime(Math.max(0, start.getHour() * 60 + start.getMinute() - gap));
         String conflictEnd = minuteTime(Math.min(MINUTES_PER_DAY - 1, end.getHour() * 60 + end.getMinute() + gap));
         int capacity = Integer.valueOf(1).equals(product.getServiceType()) ? 1 : positiveOrDefault(product.getBookingCapacity(), 1);
+        if (rescheduleDao.countOccupiedOtherStoreExcluding(appointment.getId(), appointment.getCoachId(),
+                date.format(DATE), conflictStart, conflictEnd, appointment.getStoreId()) > 0) {
+            throw new RRException("该教练在目标时段已在其他门店有预约，不可改签至此门店该时段");
+        }
         if (rescheduleDao.countOccupiedExcluding(appointment.getId(), appointment.getCoachId(), date.format(DATE), conflictStart, conflictEnd) >= capacity) {
             throw new RRException("目标时段已被占用，请重新选择");
         }

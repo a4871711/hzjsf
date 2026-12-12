@@ -70,6 +70,11 @@ public interface PrivateAppointmentService {
      */
     Map<String, Object> coachWorkbench(Long userId, String date);
 
+    /**
+     * 手机端教练工作台：支持按日期范围（startDate~endDate）与会员手机号筛选课程。
+     */
+    Map<String, Object> coachWorkbench(Long userId, String date, String startDate, String endDate, String memberPhone);
+
     /* ==================== 以下供 sys 后台(第15步)委托调用,api 端不暴露 ==================== */
 
     /**
@@ -82,6 +87,12 @@ public interface PrivateAppointmentService {
      * 后台取消(不受 latest_free_cancel_hours 窗口限制):条件 UPDATE 1→2 幂等 + 清 slot_key + cancel 解冻。
      */
     void cancelByAdmin(Long appointmentId, String cancelReason, Long operatorId);
+
+    /**
+     * 后台教练代约查可约时段:按商品预约规则(不过滤上下架状态,已购下架课程仍可预约),
+     * 与 coachBook 复用同一排班切片与预约间隔冲突口径。
+     */
+    List<PtAvailableSlotVo> coachBookAvailableSlots(Long productId, Long coachId, Long storeId, String date);
 
     /**
      * 教练代约(后台):在管理员已校验的上课门店预约，不受销售人或服务人限制,

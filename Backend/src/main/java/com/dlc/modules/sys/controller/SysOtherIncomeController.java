@@ -42,6 +42,7 @@ public class SysOtherIncomeController extends AbstractController {
                   @RequestParam(value = "sdate", required = false) String sdate,
                   @RequestParam(value = "edate", required = false) String edate,
                   @RequestParam(value = "keyword", required = false) String keyword,
+                  @RequestParam(value = "allTime", required = false) Integer allTime,
                   @RequestParam(value = "page", required = false) Integer page,
                   @RequestParam(value = "limit", required = false) Integer limit) {
         SysUserEntity user = getUser();
@@ -50,7 +51,7 @@ public class SysOtherIncomeController extends AbstractController {
         }
         Long parsedStoreAddrId = parseOptionalPositiveLong(storeAddrId);
         Map<String, Object> data = storeOtherIncomeService.queryPage(
-                user, recordType, parsedStoreAddrId, sdate, edate, keyword, page, limit);
+                user, recordType, parsedStoreAddrId, sdate, edate, keyword, page, limit, Integer.valueOf(1).equals(allTime));
         return R.ok().put("data", data);
     }
 
@@ -104,6 +105,25 @@ public class SysOtherIncomeController extends AbstractController {
         }
         List<Map<String, Object>> list = storeOtherIncomeService.queryLogs(user, id);
         return R.ok().put("list", list);
+    }
+
+    @RequestMapping(value = "/auditLogs", method = RequestMethod.GET)
+    public R auditLogs(@RequestParam(value = "recordType", required = false) Integer recordType,
+                       @RequestParam(value = "actionType", required = false) String actionType,
+                       @RequestParam(value = "storeAddrId", required = false) String storeAddrId,
+                       @RequestParam(value = "sdate", required = false) String sdate,
+                       @RequestParam(value = "edate", required = false) String edate,
+                       @RequestParam(value = "keyword", required = false) String keyword,
+                       @RequestParam(value = "page", required = false) Integer page,
+                       @RequestParam(value = "limit", required = false) Integer limit) {
+        SysUserEntity user = getUser();
+        if (user == null) {
+            return R.error(401, "未登录");
+        }
+        Long parsedStoreAddrId = parseOptionalPositiveLong(storeAddrId);
+        Map<String, Object> data = storeOtherIncomeService.queryAuditLogs(
+                user, recordType, actionType, parsedStoreAddrId, sdate, edate, keyword, page, limit);
+        return R.ok().put("data", data);
     }
 
     @RequestMapping(value = "/uploadVoucher", method = RequestMethod.POST)

@@ -54,7 +54,7 @@ public class PrivateSettlementServiceImpl implements PrivateSettlementService {
     public void snapshot(PtPrivateOrderEntity order, PtProduct product) {
         int mode=PrivateSettlementRules.resolveProductMode(product.getProductTypeId(), product.getSettlementMode());
         int limitType=product.getLessonLimitType()==null ? 1 : product.getLessonLimitType();
-        if(mode!=1 && mode!=2 || limitType!=1 && limitType!=2 || mode!=2 && limitType==2)
+        if((mode!=1 && mode!=2 && mode!=3) || (limitType!=1 && limitType!=2) || (mode!=2 && limitType==2))
             throw new RRException("商品结算方式或次数限制不正确");
         JSONArray periods=PrivateSettlementRules.periods(mode,product.getSettlementCycleConfig(),product.getValidityDays());
         order.setSettlementVersion(1); order.setSettlementMode(mode);
@@ -94,24 +94,103 @@ public class PrivateSettlementServiceImpl implements PrivateSettlementService {
             }
             throw new RRException("上课日期不在课程结算有效期内");
         }
+        if(Integer.valueOf(3).equals(order.getSettlementMode())) {
+            return completeSpecialPackageLesson(order, benefit, apt);
+        }
         if(order.getLessonCount()==null || order.getLessonCount()<=0) throw new RRException("订单总课时异常，无法结算");
         BigDecimal rate=requireGrade(apt.getCoachId());
         PtCoachFeeRuleEntity rule=coachFeeRuleService.matchFeeRuleByProductType(apt.getCoachId(),order.getProductTypeId(),apt.getStoreId(),1);
         if (rule == null && Long.valueOf(3L).equals(order.getProductTypeId())) {
             throw new RRException("订单" + order.getId() + "为历史按节结算的包月商品，请配置历史课时提成或核对迁移方案，勿重复配置包月分成");
         }
-        // 一次预约计一节授课量；新订单不按时长折算多节。
-        LessonCommissionCalculator.Result calculated=LessonCommissionCalculator.calculate(
-                money(order.getPaidAmount()),order.getLessonCount(),rule,rate);
+        // 闭环按节结算：单节本金 = 未结算总金额 ÷ 当前剩余未完结课时（含本次待核销的冻结课时），课时加减或结算金额调整自动均摊闭环。
+        BigDecimal totalBasis=settlementBasis(order);
+        BigDecimal priorSettled=money(dao.sumSettledBasis(order.getId()));
+        BigDecimal unsettledBefore=totalBasis.subtract(priorSettled).max(BigDecimal.ZERO);
+        int thisLessons=apt.getLessonCount()==null || apt.getLessonCount()<=0 ? 1 : apt.getLessonCount();
+        int remainingBefore;
+        if(benefit.getRemainingLessons()==null && benefit.getFrozenLessons()==null) {
+            remainingBefore=order.getLessonCount();
+        } else {
+            int rem=benefit.getRemainingLessons()==null ? 0 : benefit.getRemainingLessons();
+            int frz=benefit.getFrozenLessons()==null ? 0 : benefit.getFrozenLessons();
+            remainingBefore=rem + frz;
+            if(remainingBefore<=0) { remainingBefore=thisLessons; }
+        }
+        BigDecimal unitBasis;
+        BigDecimal consumedBasis;
+        if(thisLessons >= remainingBefore) {
+            consumedBasis=unsettledBefore.setScale(2,RoundingMode.HALF_UP);
+            unitBasis=unsettledBefore.divide(BigDecimal.valueOf(thisLessons),8,RoundingMode.HALF_UP);
+        } else {
+            unitBasis=unsettledBefore.divide(BigDecimal.valueOf(remainingBefore),8,RoundingMode.HALF_UP);
+            consumedBasis=unitBasis.multiply(BigDecimal.valueOf(thisLessons)).setScale(2,RoundingMode.HALF_UP)
+                    .min(unsettledBefore);
+        }
+        BigDecimal settledAfter=priorSettled.add(consumedBasis).setScale(2,RoundingMode.HALF_UP);
+        BigDecimal unsettledAfter=totalBasis.subtract(settledAfter).max(BigDecimal.ZERO).setScale(2,RoundingMode.HALF_UP);
+        LessonCommissionCalculator.Result calculated=LessonCommissionCalculator.calculateFromBasis(
+                unitBasis,thisLessons,rule,rate);
         String tradeNo="PT_LESSON_"+apt.getId();
         Map<String,Object> detail=settlementDetail(order,apt.getBenefitId(),null,apt.getId(),
-                apt.getCoachId(),apt.getStoreId(),1,1,rate,calculated.getTotal(),tradeNo);
+                apt.getCoachId(),apt.getStoreId(),thisLessons,1,rate,calculated.getTotal(),tradeNo);
         detail.put("courseRate",calculated.getCourseRate());
         detail.put("courseAmount",calculated.getCourseAmount());
         detail.put("gradeAmount",calculated.getGradeAmount());
+        detail.put("settledBasis",consumedBasis);
+        detail.put("orderSettledBasisTotal",settledAfter);
+        detail.put("orderUnsettledBasis",unsettledAfter);
         dao.insertDetail(detail);
         BigDecimal combinedRate=calculated.getCourseRate()==null?null:calculated.getCourseRate().add(rate);
         saveTrade(order,apt.getCoachId(),calculated.getTotal(),calculated.getBasis(),combinedRate,tradeNo,"按节课程分成+等级提成");
+        return true;
+    }
+
+    /** 特殊节次套餐（含体验服务与特殊节次套餐）：按周期阶梯固定单价结算，合同有效期变更全部并入最后一个结算周期。 */
+    private boolean completeSpecialPackageLesson(PtPrivateOrderEntity order, PtMemberPrivateBenefitEntity benefit,
+                                                 PtPrivateAppointmentEntity apt) {
+        PtCoachFeeRuleEntity rule=coachFeeRuleService.matchFeeRuleByProductType(
+                apt.getCoachId(),order.getProductTypeId(),apt.getStoreId(),4);
+        if(rule==null || rule.getSpecialCycleConfig()==null || rule.getSpecialCycleConfig().trim().isEmpty()) {
+            throw new RRException("缺少该教练在上课门店的特殊节次套餐课时提成规则，请先配置");
+        }
+        List<SpecialPackageCommissionCalculator.CycleRule> cycles=
+                SpecialPackageCommissionCalculator.parseAndValidate(rule.getSpecialCycleConfig());
+        LocalDate lessonDate=apt.getAppointmentDate()==null
+                ? LocalDate.now(clock) : LocalDate.parse(apt.getAppointmentDate());
+        LocalDate anchorDate;
+        if(order.getSettlementStartedAt()!=null) {
+            anchorDate=toLocalDate(order.getSettlementStartedAt());
+        } else if(benefit.getEffectiveAt()!=null) {
+            LocalDate eff=toLocalDate(benefit.getEffectiveAt());
+            anchorDate=eff.isAfter(lessonDate) ? lessonDate : eff;
+            dao.markSettlementStarted(order.getId(),atStart(anchorDate));
+        } else {
+            anchorDate=lessonDate;
+            dao.markSettlementStarted(order.getId(),atStart(anchorDate));
+        }
+        SpecialPackageCommissionCalculator.CycleMatch match=
+                SpecialPackageCommissionCalculator.resolveCycle(anchorDate,lessonDate,cycles);
+        String startDateStr=match.getCycleNo()==1 ? null : match.getCycleStart().toString();
+        String endDateStr=match.getCycleEnd()==null ? null : match.getCycleEnd().toString();
+        int priorLessons=dao.countSpecialCycleLessons(order.getId(),startDateStr,endDateStr,apt.getId());
+        int thisLessons=apt.getLessonCount()==null || apt.getLessonCount()<=0 ? 1 : apt.getLessonCount();
+        BigDecimal fee=SpecialPackageCommissionCalculator.calculateFee(match.getRule(),priorLessons,thisLessons);
+        int lessonSeq=priorLessons + 1;
+        String remark="第"+match.getCycleNo()+"周期第"+lessonSeq+"节（前"+match.getRule().getThresholdLessons()
+                +"节¥"+match.getRule().getInThresholdFee().stripTrailingZeros().toPlainString()
+                +"/节，超出¥"+match.getRule().getOverThresholdFee().stripTrailingZeros().toPlainString()+"/节）";
+        String tradeNo="PT_LESSON_"+apt.getId();
+        Map<String,Object> detail=settlementDetail(order,apt.getBenefitId(),null,apt.getId(),
+                apt.getCoachId(),apt.getStoreId(),thisLessons,3,BigDecimal.ZERO.setScale(2),fee,tradeNo);
+        detail.put("courseRate",null);
+        detail.put("courseAmount",fee);
+        detail.put("gradeAmount",BigDecimal.ZERO.setScale(2));
+        detail.put("cycleNo",match.getCycleNo());
+        detail.put("cycleLessonSeq",lessonSeq);
+        detail.put("remark",remark);
+        dao.insertDetail(detail);
+        saveTrade(order,apt.getCoachId(),fee,fee,null,tradeNo,"特殊节次套餐授课提成："+remark);
         return true;
     }
 
@@ -123,13 +202,14 @@ public class PrivateSettlementServiceImpl implements PrivateSettlementService {
         BigDecimal assigned=BigDecimal.ZERO;
         int adjustDays=order.getSettlementAdjustDays()==null?0:order.getSettlementAdjustDays();
         long pauseSeconds=order.getSettlementPauseSeconds()==null?0L:order.getSettlementPauseSeconds();
+        BigDecimal orderBasis=settlementBasis(order);
         for(int i=0;i<configs.size();i++) {
             JSONObject config=configs.getJSONObject(i);
             int days=config.getIntValue("days")+(i==configs.size()-1?adjustDays:0);
             if (days<=0) throw new RRException("有效期调整后最后结算周期不足一天");
             LocalDate end=start.plusDays(days);
-            BigDecimal amount=i==configs.size()-1 ? money(order.getPaidAmount()).subtract(assigned)
-                : money(order.getPaidAmount()).multiply(config.getBigDecimal("amountPercent")).divide(HUNDRED,2,RoundingMode.DOWN);
+            BigDecimal amount=i==configs.size()-1 ? orderBasis.subtract(assigned).max(BigDecimal.ZERO)
+                : orderBasis.multiply(config.getBigDecimal("amountPercent")).divide(HUNDRED,2,RoundingMode.DOWN);
             assigned=assigned.add(amount);
             Map<String,Object> row=new LinkedHashMap<>();
             row.put("orderId",order.getId()); row.put("benefitId",apt.getBenefitId());
@@ -182,10 +262,21 @@ public class PrivateSettlementServiceImpl implements PrivateSettlementService {
             return;
         }
         BigDecimal rate=rule.getCommissionRate();
-        // 只在同销售人、同实际比例内累计到分，人工退费不补回；换销售人或改比例不重估旧付款。
-        BigDecimal receivedWithSales=money(dao.sumSalesReceivedByRate(latest.getOrderNo(),latest.getCoachId(),rate)).add(received);
-        BigDecimal target=receivedWithSales.multiply(rate).divide(HUNDRED,2,RoundingMode.HALF_UP);
+        // 销售提成按订单结算金额计算（默认等于实收金额）；分期订单按本次实收占应付比例折算结算基数。
+        BigDecimal target;
         BigDecimal already=money(dao.sumSalesIncomeByRate(latest.getOrderNo(),latest.getCoachId(),rate));
+        if(paymentKey==null) {
+            BigDecimal salesBasis=latest.getSettlementAmount()!=null ? money(latest.getSettlementAmount()) : received;
+            target=salesBasis.multiply(rate).divide(HUNDRED,2,RoundingMode.HALF_UP);
+        } else {
+            BigDecimal receivedWithSales=money(dao.sumSalesReceivedByRate(latest.getOrderNo(),latest.getCoachId(),rate)).add(received);
+            BigDecimal basisForRate=receivedWithSales;
+            if(latest.getSettlementAmount()!=null && latest.getPayableAmount()!=null && latest.getPayableAmount().signum()>0) {
+                basisForRate=receivedWithSales.multiply(money(latest.getSettlementAmount()))
+                        .divide(money(latest.getPayableAmount()),8,RoundingMode.HALF_UP);
+            }
+            target=basisForRate.multiply(rate).divide(HUNDRED,2,RoundingMode.HALF_UP);
+        }
         BigDecimal increment=target.subtract(already).max(BigDecimal.ZERO);
         saveTrade(latest,latest.getCoachId(),increment,received,rate,tradeNo,"私教销售提成（配置比例"+rate.stripTrailingZeros().toPlainString()+"%）");
     }
@@ -353,16 +444,61 @@ public class PrivateSettlementServiceImpl implements PrivateSettlementService {
         if(dao.countMultiCycle(benefitIds)>0) throw new RRException("包多月课程按既定周期结算，不支持批量调整课时");
     }
 
-    /** 各期先截到分，最后一期吸收尾差，避免低价多期出现负数或占比加总不等于实付。 */
+    @Override
+    public void syncOpenCycleAmounts(Long orderId) {
+        if(orderId==null) return;
+        PtPrivateOrderEntity order=orderDao.selectByIdForUpdate(orderId);
+        if(order==null || !Integer.valueOf(1).equals(order.getSettlementVersion())
+                || !Integer.valueOf(2).equals(order.getSettlementMode())) return;
+        List<Map<String,Object>> cycles=dao.cycles(orderId);
+        if(cycles==null || cycles.isEmpty()) return;
+        for(Map<String,Object> cycle:cycles) {
+            if(number(cycle,"status")!=0) continue;
+            BigDecimal newAmount=periodAmount(order,cycle,cycles);
+            dao.updatePeriodAmount(id(cycle,"id"),newAmount);
+            cycle.put("periodAmount",newAmount);
+        }
+    }
+
+    /** 各期先截到分，最后一期吸收尾差；以订单结算金额（默认等于实付）拆分，总和严格等于结算金额。 */
     private BigDecimal periodAmount(PtPrivateOrderEntity order, Map<String,Object> cycle) {
-        BigDecimal paid=money(order.getPaidAmount());
-        if (number(cycle,"cycleNo")<number(cycle,"totalCycles"))
-            return paid.multiply(decimal(cycle,"amountPercent")).divide(HUNDRED,2,RoundingMode.DOWN);
-        JSONArray configs=PrivateSettlementRules.periods(2,order.getSettlementCycleConfig(),order.getValidityDays());
+        return periodAmount(order, cycle, null);
+    }
+
+    private BigDecimal periodAmount(PtPrivateOrderEntity order, Map<String,Object> cycle, List<Map<String,Object>> allCycles) {
+        BigDecimal totalBasis=settlementBasis(order);
+        int cycleNo=number(cycle,"cycleNo");
+        int totalCycles=number(cycle,"totalCycles");
+        if(totalCycles<=1) { return totalBasis; }
+        if(cycleNo < totalCycles) {
+            return totalBasis.multiply(decimal(cycle,"amountPercent")).divide(HUNDRED,2,RoundingMode.DOWN);
+        }
         BigDecimal prior=BigDecimal.ZERO;
-        for(int i=0;i<configs.size()-1;i++) prior=prior.add(paid.multiply(configs.getJSONObject(i)
-                .getBigDecimal("amountPercent")).divide(HUNDRED,2,RoundingMode.DOWN));
-        return paid.subtract(prior);
+        if(allCycles!=null && !allCycles.isEmpty()) {
+            for(Map<String,Object> other:allCycles) {
+                if(number(other,"cycleNo") >= cycleNo) continue;
+                if(number(other,"status")!=0) {
+                    prior=prior.add(decimal(other,"periodAmount"));
+                } else {
+                    prior=prior.add(totalBasis.multiply(decimal(other,"amountPercent")).divide(HUNDRED,2,RoundingMode.DOWN));
+                }
+            }
+        } else {
+            JSONArray configs=PrivateSettlementRules.periods(2,order.getSettlementCycleConfig(),order.getValidityDays());
+            for(int i=0;i<configs.size()-1;i++) {
+                prior=prior.add(totalBasis.multiply(configs.getJSONObject(i)
+                        .getBigDecimal("amountPercent")).divide(HUNDRED,2,RoundingMode.DOWN));
+            }
+        }
+        return totalBasis.subtract(prior).max(BigDecimal.ZERO);
+    }
+
+    private BigDecimal settlementBasis(PtPrivateOrderEntity order) {
+        return order.getSettlementAmount()!=null ? money(order.getSettlementAmount()) : money(order.getPaidAmount());
+    }
+
+    private LocalDate toLocalDate(Date d) {
+        return d.toInstant().atZone(clock.getZone()).toLocalDate();
     }
 
     private Map<String,Object> settlementDetail(PtPrivateOrderEntity order,Long benefitId,Long cycleId,Long appointmentId,

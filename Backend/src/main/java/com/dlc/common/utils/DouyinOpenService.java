@@ -22,8 +22,13 @@ import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -42,6 +47,7 @@ public class DouyinOpenService {
     private static final String PREPARE_URL = "https://open.douyin.com/goodlife/v1/fulfilment/certificate/prepare/";
     private static final String VERIFY_URL = "https://open.douyin.com/goodlife/v1/fulfilment/certificate/verify/";
     private static final String CANCEL_URL = "https://open.douyin.com/goodlife/v1/fulfilment/certificate/cancel/";
+    private static final String LEDGER_QUERY_BY_CERT_URL = "https://open.douyin.com/goodlife/v1/settle/ledger/query_record_by_cert/";
 
     private static final long TOKEN_CACHE_MS = 7000L * 1000L;
 
@@ -242,6 +248,111 @@ public class DouyinOpenService {
             log.info("抖音撤销核销响应: {}", result);
         } catch (Exception e) {
             log.warn("抖音撤销核销请求异常 certificateId={}, verifyId={}", certificateId, verifyId, e);
+        }
+    }
+
+    /**
+     * 按券 ID 批量查询抖音分账明细（每次最多 50 个 certificate_id），返回 certificate_id -> 商家货款(预计收入，元)。
+     * 注：抖音官方在核销后约 1 小时才生成分账单，1 小时内 records 为空；需开通团购对账权限（life.capacity.billing）。
+     */
+    public Map<String, BigDecimal> queryLedgerGoodsByCertIds(Collection<String> certificateIds) {
+        if (certificateIds == null || certificateIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Set<String> uniqueIds = new LinkedHashSet<String>();
+        for (String id : certificateIds) {
+            if (StringUtils.isNotBlank(id)) {
+                uniqueIds.add(id.trim());
+                if (uniqueIds.size() >= 50) {
+                    break;
+                }
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        StringBuilder idsParam = new StringBuilder();
+        try {
+            for (String id : uniqueIds) {
+                if (idsParam.length() > 0) {
+                    idsParam.append(',');
+                }
+                idsParam.append(URLEncoder.encode(id, "UTF-8"));
+            }
+        } catch (Exception e) {
+            throw new RRException("参数编码失败", ERR_CODE);
+        }
+        String url = LEDGER_QUERY_BY_CERT_URL + "?certificate_ids=" + idsParam.toString();
+        log.info("抖音分账明细查询请求 count={}", uniqueIds.size());
+        String result = httpGetWithToken(url);
+        log.info("抖音分账明细查询响应: {}", result);
+        JSONObject data = parseDataOrThrow(result);
+        return parseLedgerGoodsByCertId(data);
+    }
+
+    /**
+     * 解析分账明细响应中的 fund_amount.goods（商家货款/来客「预计收入」，分转元）。
+     * 跳过 status=3(分账失败) 与 status=4(已废弃)；同券多条记录按状态(分账成功>分账中>初始化)与 verify_time 择优。
+     */
+    public static Map<String, BigDecimal> parseLedgerGoodsByCertId(JSONObject data) {
+        if (data == null) {
+            return Collections.emptyMap();
+        }
+        JSONArray records = data.getJSONArray("records");
+        if (records == null || records.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<String, BigDecimal> goodsMap = new LinkedHashMap<String, BigDecimal>();
+        Map<String, Integer> rankMap = new HashMap<String, Integer>();
+        Map<String, Long> timeMap = new HashMap<String, Long>();
+
+        for (int i = 0; i < records.size(); i++) {
+            JSONObject rec = records.getJSONObject(i);
+            if (rec == null) {
+                continue;
+            }
+            String certId = StringUtils.trimToNull(rec.getString("certificate_id"));
+            if (certId == null) {
+                continue;
+            }
+            Integer status = rec.getInteger("status");
+            if (status != null && (status.intValue() == 3 || status.intValue() == 4)) {
+                continue;
+            }
+            JSONObject fundAmount = rec.getJSONObject("fund_amount");
+            BigDecimal goods = parseCentToYuan(fundAmount, "goods");
+            if (goods == null) {
+                continue;
+            }
+            int rank = ledgerStatusRank(status);
+            long verifyTime = rec.getLong("verify_time") != null ? rec.getLong("verify_time").longValue() : 0L;
+
+            Integer existingRank = rankMap.get(certId);
+            Long existingTime = timeMap.get(certId);
+            if (existingRank == null
+                    || rank > existingRank.intValue()
+                    || (rank == existingRank.intValue() && verifyTime >= (existingTime != null ? existingTime.longValue() : 0L))) {
+                goodsMap.put(certId, goods);
+                rankMap.put(certId, rank);
+                timeMap.put(certId, verifyTime);
+            }
+        }
+        return goodsMap;
+    }
+
+    private static int ledgerStatusRank(Integer status) {
+        if (status == null) {
+            return 0;
+        }
+        switch (status.intValue()) {
+            case 2:
+                return 3; // 分账成功
+            case 1:
+                return 2; // 分账中
+            case 0:
+                return 1; // 初始化（预计收入）
+            default:
+                return 0;
         }
     }
 
@@ -449,6 +560,8 @@ public class DouyinOpenService {
         } else {
             conn = (HttpURLConnection) url.openConnection();
         }
+        conn.setConnectTimeout(15000);
+        conn.setReadTimeout(15000);
         return conn;
     }
 

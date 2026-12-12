@@ -40,4 +40,11 @@ public interface PrivateSettlementDao {
     BigDecimal sumSalesIncomeByRate(@Param("orderNo") String orderNo, @Param("coachId") Long coachId,
                                     @Param("rate") BigDecimal rate);
     Integer paidAccessDays(@Param("orderId") Long orderId);
+    /** 按节结算历史累计已消耗本金（新明细直接取 settled_basis，历史明细按 course_amount ÷ course_rate 折算）。 */
+    BigDecimal sumSettledBasis(@Param("orderId") Long orderId);
+    /** 统计特殊节次套餐在当前周期窗口内已完成的先序课时数（排除当前预约）。 */
+    int countSpecialCycleLessons(@Param("orderId") Long orderId, @Param("startDate") String startDate,
+                                 @Param("endDate") String endDate, @Param("excludeAptId") Long excludeAptId);
+    /** 首次完课记录特殊节次套餐结算起始时间。 */
+    void markSettlementStarted(@Param("orderId") Long orderId, @Param("startAt") Date startAt);
 }

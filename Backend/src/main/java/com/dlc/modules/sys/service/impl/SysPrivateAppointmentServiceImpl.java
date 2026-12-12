@@ -1,6 +1,5 @@
 package com.dlc.modules.sys.service.impl;
 
-import com.dlc.modules.api.service.CoachApiService;
 import com.dlc.modules.api.service.PrivateAppointmentService;
 import com.dlc.modules.api.vo.PtAvailableSlotVo;
 import com.dlc.modules.api.dao.CoachApiDao;
@@ -34,9 +33,6 @@ public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentSe
 
     @Autowired
     private CoachApiDao coachApiDao;
-
-    @Autowired
-    private CoachApiService coachApiService;
 
     @Override
     public List<Map<String, Object>> queryList(Map<String, Object> params) {
@@ -107,7 +103,7 @@ public class SysPrivateAppointmentServiceImpl implements SysPrivateAppointmentSe
 
     @Override
     public List<PtAvailableSlotVo> availableSlots(Long productId, Long coachId, Long storeId, String date) {
-        return coachApiService.availableSlots(productId, coachId, storeId, date);
+        return privateAppointmentService.coachBookAvailableSlots(productId, coachId, storeId, date);
     }
 
     @Override

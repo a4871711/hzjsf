@@ -1597,6 +1597,15 @@ export default {
 			data: $http.adornData({ ...data }, false, 'json')
 		});
 	},
+	// 私教购买记录-修改结算金额
+	privateOrder_settlementAmount(data) {
+		return $http({
+			url: $http.adornUrl('/sys/privateOrder/settlementAmount'),
+			method: 'post',
+			contentType: 'json',
+			data: $http.adornData({ ...data }, false, 'json')
+		});
+	},
 	// 私教购买记录-控制客户端订单可见性
 	privateOrder_clientVisibility(data) {
 		return $http({
@@ -2257,6 +2266,12 @@ export default {
 	privateSettlement_monthlyOrders(data) {
 		return $http({ url: $http.adornUrl('/sys/privateSettlement/monthlyOrders'), method: 'get', params: $http.adornParams({ ...data }) });
 	},
+	privateSettlement_specialLessonDetails(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/specialLessonDetails'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
+	privateSettlement_specialLessonOrders(data) {
+		return $http({ url: $http.adornUrl('/sys/privateSettlement/specialLessonOrders'), method: 'get', params: $http.adornParams({ ...data }) });
+	},
 	privateSettlement_incomeAdjustments(data) {
 		return $http({ url: $http.adornUrl('/sys/privateSettlement/incomeAdjustments'), method: 'get', params: $http.adornParams({ ...data }) });
 	},
@@ -2337,6 +2352,67 @@ export default {
 			url: $http.adornUrl('/sys/privateReport/abnormalList'),
 			method: 'get',
 			params: $http.adornParams({ ...data })
+		});
+	},
+	// 门店其他收入与退费-列表
+	otherIncome_list(data) {
+		return $http({
+			url: $http.adornUrl('/sys/otherIncome/list'),
+			method: 'get',
+			params: $http.adornParams({ ...data })
+		});
+	},
+	// 门店其他收入与退费-新增
+	otherIncome_save(data) {
+		return $http({
+			url: $http.adornUrl('/sys/otherIncome/save'),
+			method: 'post',
+			contentType: 'json',
+			data: JSON.stringify(data)
+		});
+	},
+	// 门店其他收入与退费-修改
+	otherIncome_update(data) {
+		return $http({
+			url: $http.adornUrl('/sys/otherIncome/update'),
+			method: 'post',
+			contentType: 'json',
+			data: JSON.stringify(data)
+		});
+	},
+	// 门店其他收入与退费-删除
+	otherIncome_delete(data) {
+		return $http({
+			url: $http.adornUrl('/sys/otherIncome/delete'),
+			method: 'post',
+			contentType: 'json',
+			data: JSON.stringify(data)
+		});
+	},
+	// 门店其他收入与退费-全局操作记录（含修改与删除）
+	otherIncome_auditLogs(data) {
+		return $http({
+			url: $http.adornUrl('/sys/otherIncome/auditLogs'),
+			method: 'get',
+			params: $http.adornParams({ ...data })
+		});
+	},
+	// 门店其他收入与退费-上传凭证图片
+	otherIncome_uploadVoucher(formData) {
+		return $http({
+			url: $http.adornUrl('/sys/otherIncome/uploadVoucher'),
+			method: 'post',
+			data: formData
+		});
+	},
+	// 门店其他收入与退费-鉴权读取凭证图片
+	otherIncome_voucherBlob(key) {
+		return $http({
+			url: $http.adornUrl('/sys/otherIncome/voucher'),
+			method: 'get',
+			params: { key: key },
+			responseType: 'blob',
+			noLoading: true
 		});
 	},
 }

@@ -275,4 +275,43 @@
         FROM coupon
         WHERE couponStatus = 0 AND reserved_order_no IS NULL
     </select>
+
+    <!-- 查询待同步抖音分账预计收入的核销券（核销已满 minAgeMinutes 且未超 maxAgeDays） -->
+    <select id="selectPendingDouyinSettleSync" resultType="java.util.Map">
+        SELECT couponId, verify_cert_id AS verifyCertId
+        FROM coupon
+        WHERE couponType = 1
+          AND settle_sync_status = 0
+          AND verify_cert_id IS NOT NULL
+          AND verify_cert_id != ''
+          AND createdDate <![CDATA[<=]]> DATE_SUB(NOW(), INTERVAL #{minAgeMinutes} MINUTE)
+          AND createdDate <![CDATA[>=]]> DATE_SUB(NOW(), INTERVAL #{maxAgeDays} DAY)
+          <if test="afterCouponId != null">
+              AND couponId <![CDATA[>]]> #{afterCouponId}
+          </if>
+        ORDER BY couponId ASC
+        LIMIT #{limit}
+    </select>
+
+    <!-- 回填抖音分账预计收入（商家货款 fund_amount.goods），amount_source=4 标识预计收入 -->
+    <update id="updateDouyinSettleAmount">
+        UPDATE coupon
+        SET verify_amount = #{verifyAmount},
+            amount_source = 4,
+            settle_sync_status = 1
+        WHERE couponId = #{couponId}
+          AND couponType = 1
+          AND settle_sync_status = 0
+    </update>
+
+    <!-- 超过最大同步窗口仍无分账单的抖音核销记录标记超期结束，避免反复轮询 -->
+    <update id="markExpiredDouyinSettleSync">
+        UPDATE coupon
+        SET settle_sync_status = 2
+        WHERE couponType = 1
+          AND settle_sync_status = 0
+          AND verify_cert_id IS NOT NULL
+          AND verify_cert_id != ''
+          AND createdDate <![CDATA[<]]> DATE_SUB(NOW(), INTERVAL #{maxAgeDays} DAY)
+    </update>
 </mapper>

@@ -37,4 +37,8 @@ public interface StoreOtherIncomeDao {
     int insertLog(StoreOtherIncomeLogEntity log);
 
     List<StoreOtherIncomeLogEntity> queryLogsByIncomeId(@Param("incomeId") Long incomeId);
+
+    List<Map<String, Object>> queryAuditLogs(Map<String, Object> params);
+
+    long countAuditLogs(Map<String, Object> params);
 }

@@ -45,6 +45,7 @@ public class LessonCommissionSettlementTest {
         inject("benefitDao",proxy(PtMemberPrivateBenefitDao.class,(method,args)->new PtMemberPrivateBenefitEntity()));
         inject("dao",proxy(PrivateSettlementDao.class,(method,args)->{
             if ("gradeRate".equals(method)) return grade;
+            if ("sumSettledBasis".equals(method)) return BigDecimal.ZERO;
             if ("insertDetail".equals(method)) { details.add((Map<String,Object>)args[0]); return null; }
             throw new AssertionError(method);
         }));

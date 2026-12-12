@@ -12,6 +12,10 @@ public interface PrivateAppointmentRescheduleDao {
                                 @Param("date") String date, @Param("startTime") String startTime,
                                 @Param("endTime") String endTime);
 
+    int countOccupiedOtherStoreExcluding(@Param("appointmentId") Long appointmentId, @Param("coachId") Long coachId,
+                                         @Param("date") String date, @Param("startTime") String startTime,
+                                         @Param("endTime") String endTime, @Param("storeId") Long storeId);
+
     int countMemberOverlapExcluding(@Param("appointmentId") Long appointmentId, @Param("memberId") Long memberId,
                                     @Param("date") String date, @Param("startTime") String startTime,
                                     @Param("endTime") String endTime);

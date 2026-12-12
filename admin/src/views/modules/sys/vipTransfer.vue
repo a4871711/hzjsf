@@ -22,7 +22,10 @@
           </tr>
           <tr>
             <td class="lab">权益卡</td><td>{{ current.cardName }}</td>
-            <td class="lab">当前状态</td><td><span v-html="statusTag(current.status)"></span></td>
+            <td class="lab">会员归属门店</td><td>{{ current.storeName || '—' }}</td>
+          </tr>
+          <tr>
+            <td class="lab">当前状态</td><td colspan="3"><span v-html="statusTag(current.status)"></span></td>
           </tr>
           <tr>
             <td class="lab">转让人</td><td>{{ personText(current.fromNickname, current.fromPhone) }}</td>
@@ -55,7 +58,10 @@
           </tr>
           <tr>
             <td class="lab">权益卡</td><td>{{ current.cardName }}</td>
-            <td class="lab">当前状态</td><td><span v-html="statusTag(current.status)"></span></td>
+            <td class="lab">会员归属门店</td><td>{{ current.storeName || '—' }}</td>
+          </tr>
+          <tr>
+            <td class="lab">当前状态</td><td colspan="3"><span v-html="statusTag(current.status)"></span></td>
           </tr>
           <tr>
             <td class="lab">转让人</td><td>{{ personText(current.fromNickname, current.fromPhone) }}</td>
@@ -116,6 +122,7 @@ export default {
       tableCols: [
         { label: "转让单号", prop: "transferId", width: 90 },
         { label: "权益卡", prop: "cardName" },
+        { label: "会员归属门店", prop: "storeName", formatter: e => e.storeName || '—' },
         { label: "转让人", prop: "fromNickname", formatter: e => this.personText(e.fromNickname, e.fromPhone) },
         { label: "受让人", prop: "toNickname", formatter: e => this.personText(e.toNickname, e.toPhone) },
         { label: "转让费用", prop: "serviceFee", formatter: e => this.feeText(e.serviceFee) },

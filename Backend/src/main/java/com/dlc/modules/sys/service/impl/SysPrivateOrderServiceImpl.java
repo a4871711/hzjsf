@@ -24,6 +24,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -163,7 +168,9 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         Long productId = requiredLong(params.get("productId"), "私教商品");
         Long storeId = requiredLong(params.get("storeId"), "购买门店");
         Long coachId = optionalLong(params.get("coachId"), "销售人");
-        BigDecimal paidAmount = requiredAmount(params.get("paidAmount"));
+        BigDecimal paidAmount = requiredAmount(params.get("paidAmount"), "实付金额");
+        BigDecimal settlementAmount = optionalAmount(params.get("settlementAmount"), "结算金额", paidAmount);
+        Date purchasedAt = parsePurchasedAt(params.get("purchasedAt") != null ? params.get("purchasedAt") : params.get("paidAt"));
         int payMethod = requiredManualPayMethod(params.get("payMethod"));
         String remark = buildManualRemark(params.get("remark"));
 
@@ -195,7 +202,7 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         }
 
         PtPrivateOrderEntity order = buildManualOrder(member, product, memberId, storeId,
-                coachId, paidAmount, payMethod, remark, operatorId);
+                coachId, paidAmount, settlementAmount, purchasedAt, payMethod, remark, operatorId);
         order.setOrderNo(genOrderNo());
         try {
             sysPrivateOrderDao.saveManualOrder(order);
@@ -214,6 +221,8 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         if (paidAmount.compareTo(BigDecimal.ZERO) > 0) {
             incomePayDetailService.saveIncomePayDetail(order.getOrderNo(),
                     "MANUAL_PT_" + order.getId(), paidAmount, payMethod);
+        }
+        if (paidAmount.compareTo(BigDecimal.ZERO) > 0 || settlementAmount.compareTo(BigDecimal.ZERO) > 0) {
             settleWholeOrderCommission(order, paidAmount);
         }
         log.info("后台手工新增私教购买记录 orderId={},orderNo={},operatorId={}",
@@ -302,7 +311,8 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
 
     private PtPrivateOrderEntity buildManualOrder(Map<String, Object> member, PtProduct product,
                                                    Long memberId, Long storeId, Long coachId,
-                                                   BigDecimal paidAmount, int payMethod, String remark, Long operatorId) {
+                                                   BigDecimal paidAmount, BigDecimal settlementAmount, Date purchasedAt,
+                                                   int payMethod, String remark, Long operatorId) {
         PtPrivateOrderEntity order = new PtPrivateOrderEntity();
         order.setMemberId(memberId);
         order.setMemberName(text(member.get("name")));
@@ -321,6 +331,9 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         order.setOriginalAmount(paidAmount);
         order.setPayableAmount(paidAmount);
         order.setPaidAmount(paidAmount);
+        order.setSettlementAmount(settlementAmount);
+        order.setPaidAt(purchasedAt);
+        order.setSettledAt(purchasedAt);
         order.setRefundAmount(BigDecimal.ZERO);
         order.setDiscountAmount(BigDecimal.ZERO);
         order.setMarketingType(0);
@@ -350,6 +363,28 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
             throw new RRException("订单不存在或不在当前门店权限范围内");
         }
         sysPrivateOrderDao.updateRemark(orderId, value.isEmpty() ? null : value, operatorId, storeIds);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void updateSettlementAmount(Long orderId, BigDecimal settlementAmount, Long operatorId, String storeIds) {
+        if (orderId == null || orderId <= 0 || operatorId == null) {
+            throw new RRException("缺少参数:orderId");
+        }
+        BigDecimal normalized = requiredAmount(settlementAmount, "结算金额");
+        PtPrivateOrderEntity order = sysPrivateOrderDao.queryOrderForDelete(orderId, storeIds);
+        if (order == null) {
+            throw new RRException("订单不存在或不在当前门店权限范围内");
+        }
+        if (Integer.valueOf(1).equals(order.getOrderSource())) {
+            throw new RRException("赠送订单不支持修改结算金额");
+        }
+        if (sysPrivateOrderDao.updateSettlementAmount(orderId, normalized, operatorId, storeIds) != 1) {
+            throw new RRException("订单状态已变化，请刷新后重试");
+        }
+        privateSettlementService.syncOpenCycleAmounts(orderId);
+        log.info("修改私教订单结算金额 orderId={},orderNo={},settlementAmount={},operatorId={}",
+                orderId, order.getOrderNo(), normalized, operatorId);
     }
 
     @Override
@@ -478,19 +513,47 @@ public class SysPrivateOrderServiceImpl implements SysPrivateOrderService {
         return code;
     }
 
-    private BigDecimal requiredAmount(Object value) {
+    private BigDecimal requiredAmount(Object value, String label) {
         if (value == null || value.toString().trim().isEmpty()) {
-            throw new RRException("请输入实付金额");
+            throw new RRException("请输入" + label);
         }
         try {
-            BigDecimal amount = new BigDecimal(value.toString().trim());
-            if (amount.scale() > 2 || amount.compareTo(BigDecimal.ZERO) < 0
+            BigDecimal amount = value instanceof BigDecimal ? (BigDecimal) value
+                    : new BigDecimal(value.toString().trim());
+            if (amount.stripTrailingZeros().scale() > 2 || amount.compareTo(BigDecimal.ZERO) < 0
                     || amount.compareTo(MAX_MANUAL_AMOUNT) > 0) {
-                throw new RRException("实付金额须为0至99999999.99，且最多两位小数");
+                throw new RRException(label + "须为0至99999999.99，且最多两位小数");
             }
-            return amount.setScale(2, RoundingMode.UNNECESSARY);
+            return amount.setScale(2, RoundingMode.HALF_UP);
         } catch (NumberFormatException e) {
-            throw new RRException("实付金额格式不正确");
+            throw new RRException(label + "格式不正确");
+        }
+    }
+
+    private BigDecimal optionalAmount(Object value, String label, BigDecimal fallback) {
+        if (value == null || value.toString().trim().isEmpty()) {
+            return fallback;
+        }
+        return requiredAmount(value, label);
+    }
+
+    private Date parsePurchasedAt(Object value) {
+        if (value == null || value.toString().trim().isEmpty()) {
+            return new Date();
+        }
+        String raw = value.toString().trim();
+        try {
+            LocalDateTime ldt;
+            if (raw.length() == 10) {
+                ldt = LocalDate.parse(raw, DateTimeFormatter.ofPattern("yyyy-MM-dd")).atStartOfDay();
+            } else if (raw.length() == 16) {
+                ldt = LocalDateTime.parse(raw, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+            } else {
+                ldt = LocalDateTime.parse(raw, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            }
+            return Date.from(ldt.atZone(ZoneId.systemDefault()).toInstant());
+        } catch (DateTimeParseException ex) {
+            throw new RRException("购买时间格式不正确，请使用 yyyy-MM-dd HH:mm:ss");
         }
     }
 

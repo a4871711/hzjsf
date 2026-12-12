@@ -489,7 +489,7 @@
             0 AS isRefund,
             CONVERT(COALESCE(u.nickname, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
             CONVERT(COALESCE(u.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
-            CONVERT(CASE c.amount_source WHEN 1 THEN '平台实付' WHEN 2 THEN '团购参考价' WHEN 3 THEN '券面值兜底' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            CONVERT(CASE c.amount_source WHEN 1 THEN '平台实付' WHEN 2 THEN '团购参考价' WHEN 3 THEN '券面值兜底' WHEN 4 THEN '预计收入' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
             DATE_FORMAT(c.createdDate, '%Y-%m-%d %H:%i:%s') AS tradeTime,
             CONVERT(COALESCE(NULLIF(TRIM(c.verify_code), ''), CAST(c.couponId AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
             c.createdDate AS sortTime
@@ -522,7 +522,7 @@
             0 AS isRefund,
             CONVERT(COALESCE(u.nickname, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS memberName,
             CONVERT(COALESCE(u.phone, '') USING utf8mb4) COLLATE utf8mb4_unicode_ci AS phone,
-            CONVERT(CASE c.amount_source WHEN 1 THEN '平台实付' WHEN 2 THEN '团购参考价' WHEN 3 THEN '券面值兜底' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
+            CONVERT(CASE c.amount_source WHEN 1 THEN '平台实付' WHEN 2 THEN '团购参考价' WHEN 3 THEN '券面值兜底' WHEN 4 THEN '预计收入' ELSE '' END USING utf8mb4) COLLATE utf8mb4_unicode_ci AS extra,
             DATE_FORMAT(c.createdDate, '%Y-%m-%d %H:%i:%s') AS tradeTime,
             CONVERT(COALESCE(NULLIF(TRIM(c.verify_code), ''), CAST(c.couponId AS CHAR)) USING utf8mb4) COLLATE utf8mb4_unicode_ci AS orderNo,
             c.createdDate AS sortTime

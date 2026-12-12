@@ -44,9 +44,15 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
 
     @Override
     public Map<String, Object> summary(Map<String, Object> params, String storeIds) {
-        Map<String,Object> result=sysPrivateSettlementDao.summary(prepare(params,storeIds));
-        result.put("storeIncomeRows", sysPrivateSettlementDao.storeIncomeSummary(prepare(params, storeIds)));
-        result.put("monthlyGradePolicyConfigured","ACTUAL_SHARE".equals(monthlyGradeBasis)
+        Map<String, Object> query = prepare(params, storeIds);
+        Map<String, Object> result = sysPrivateSettlementDao.summary(query);
+        Map<String, Object> settled = sysPrivateSettlementDao.settledSummary(query);
+        if (settled != null) {
+            result.put("totalLessons", settled.get("totalLessons"));
+            result.put("settledAmount", settled.get("settledAmount"));
+        }
+        result.put("storeIncomeRows", sysPrivateSettlementDao.storeIncomeSummary(query));
+        result.put("monthlyGradePolicyConfigured", "ACTUAL_SHARE".equals(monthlyGradeBasis)
                 || "STANDARD_LESSONS".equals(monthlyGradeBasis));
         return result;
     }
@@ -59,13 +65,18 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
         switch (type) {
             case "lessonOrders":
             case "monthlyOrders":
-                query.put("mode", "lessonOrders".equals(type) ? 1 : 2);
+            case "specialLessonOrders":
+                query.put("mode", "lessonOrders".equals(type) ? 1 : ("monthlyOrders".equals(type) ? 2 : 3));
                 total = sysPrivateSettlementDao.countOrders(query);
                 rows = total == 0 ? Collections.emptyList() : sysPrivateSettlementDao.queryOrders(query);
                 break;
             case "lessonDetails":
                 total = sysPrivateSettlementDao.countLessonDetails(query);
                 rows = total == 0 ? Collections.emptyList() : sysPrivateSettlementDao.lessonDetails(query);
+                break;
+            case "specialLessonDetails":
+                total = sysPrivateSettlementDao.countSpecialLessonDetails(query);
+                rows = total == 0 ? Collections.emptyList() : sysPrivateSettlementDao.specialLessonDetails(query);
                 break;
             case "monthlyDetails":
                 total = sysPrivateSettlementDao.countMonthlyDetails(query);
@@ -76,8 +87,8 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
                 rows = total == 0 ? Collections.emptyList() : sysPrivateSettlementDao.incomeAdjustments(query);
                 break;
             case "salesDetails":
-                total=sysPrivateSettlementDao.countSalesDetails(query);
-                rows=total==0?Collections.emptyList():sysPrivateSettlementDao.salesDetails(query);
+                total = sysPrivateSettlementDao.countSalesDetails(query);
+                rows = total == 0 ? Collections.emptyList() : sysPrivateSettlementDao.salesDetails(query);
                 break;
             default:
                 throw new RRException("结算报表类型不正确");
@@ -318,10 +329,32 @@ public class SysPrivateSettlementServiceImpl implements SysPrivateSettlementServ
                 } catch (NumberFormatException e) { throw new RRException("筛选参数不正确：" + key); }
             }
         }
-        for (String key : Arrays.asList("productName", "orderNo")) {
+        for (String key : Arrays.asList("productName", "orderNo", "memberPhone", "salesCoachName")) {
             String value = params.get(key) == null ? null : StringUtils.trimToNull(params.get(key).toString());
             if (value != null && value.length() > 100) { throw new RRException("筛选内容不能超过100个字"); }
             result.put(key, value);
+        }
+        String settlementStatus = params.get("settlementStatus") == null ? null : StringUtils.trimToNull(params.get("settlementStatus").toString());
+        if (settlementStatus != null) {
+            if (!"结算中".equals(settlementStatus) && !"结算结束".equals(settlementStatus)) {
+                throw new RRException("结算状态筛选参数不正确");
+            }
+            result.put("settlementStatus", settlementStatus);
+        }
+        String classBeginRaw = params.get("classBeginDate") == null ? null : StringUtils.trimToNull(params.get("classBeginDate").toString());
+        String classEndRaw = params.get("classEndDate") == null ? null : StringUtils.trimToNull(params.get("classEndDate").toString());
+        if (classBeginRaw != null || classEndRaw != null) {
+            try {
+                LocalDate cb = classBeginRaw == null ? null : LocalDate.parse(classBeginRaw);
+                LocalDate ce = classEndRaw == null ? null : LocalDate.parse(classEndRaw);
+                if (cb != null && ce != null && ce.isBefore(cb)) {
+                    throw new RRException("上课结束日期不能早于开始日期");
+                }
+                if (cb != null) { result.put("classBeginDate", cb.toString()); }
+                if (ce != null) { result.put("classEndDate", ce.toString()); }
+            } catch (DateTimeParseException e) {
+                throw new RRException("请选择正确的上课日期");
+            }
         }
         return result;
     }

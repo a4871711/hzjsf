@@ -1,16 +1,24 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.dlc.modules.sys.dao.SysPrivateSettlementDao">
-  <!-- 全部结算视图按购买日期选订单，再看订单整个履约期，避免月份切换导致总单与明细不一致。 -->
-  <sql id="OrderScope">
-    o.deleted=0 AND o.order_source=0 AND o.paid_amount &gt; 0
-    AND o.created_at &gt;= #{beginDate} AND o.created_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+  <!-- 结算汇总与各结算明细按「结算时间」筛选，总订单视图按「购买日期」筛选，订单基础过滤复用 OrderBaseFilter。 -->
+  <sql id="OrderBaseFilter">
+    o.deleted=0 AND o.order_source=0 AND (o.paid_amount &gt; 0 OR COALESCE(o.settlement_amount,0) &gt; 0)
     <if test="scopeStoreIds != null">
       AND o.store_id IN <foreach collection="scopeStoreIds" item="sid" open="(" separator="," close=")">#{sid}</foreach>
     </if>
     <if test="storeId != null">AND o.store_id=#{storeId}</if>
     <if test="productName != null">AND o.product_name LIKE CONCAT('%',#{productName},'%')</if>
     <if test="orderNo != null">AND o.order_no LIKE CONCAT('%',#{orderNo},'%')</if>
+    <if test="memberPhone != null">AND o.member_mobile LIKE CONCAT('%',#{memberPhone},'%')</if>
+  </sql>
+  <sql id="OrderScope">
+    <include refid="OrderBaseFilter"/>
+    AND COALESCE(o.paid_at,o.created_at) &gt;= #{beginDate}
+    AND COALESCE(o.paid_at,o.created_at) &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+    <if test="salesCoachName != null">
+      AND COALESCE(NULLIF(TRIM(sc.coach_name),''),'系统') LIKE CONCAT('%',#{salesCoachName},'%')
+    </if>
   </sql>
   <sql id="CoachOrderScope">
     <if test="coachId != null">
@@ -20,30 +28,58 @@
     </if>
   </sql>
   <sql id="OrderMode">
-    CASE WHEN o.settlement_version=0 THEN CASE WHEN o.product_type_id=3 THEN 2 ELSE 1 END
+    CASE WHEN o.settlement_version=0
+      THEN CASE WHEN o.product_type_id=3 THEN 2 WHEN o.product_type_id IN (1,7) THEN 3 ELSE 1 END
       ELSE o.settlement_mode END
   </sql>
+  <sql id="OrderClosedExpr">
+    CASE WHEN o.settlement_closed_at IS NOT NULL OR o.refund_amount &gt; 0
+      OR ((<include refid="OrderMode"/>) IN (1,3) AND b.status IN(2,3,4))
+      OR ((<include refid="OrderMode"/>)=2 AND EXISTS(
+        SELECT 1 FROM pt_private_settlement_cycle fc WHERE fc.order_id=o.id)
+        AND NOT EXISTS(SELECT 1 FROM pt_private_settlement_cycle oc WHERE oc.order_id=o.id AND oc.status=0))
+      THEN 1 ELSE 0 END
+  </sql>
+  <sql id="OrderStatusFilter">
+    <if test="settlementStatus == '结算结束'">
+      AND (<include refid="OrderClosedExpr"/>)=1
+    </if>
+    <if test="settlementStatus == '结算中'">
+      AND (<include refid="OrderClosedExpr"/>)=0
+    </if>
+  </sql>
+  <sql id="OrderSettledBasisExpr">
+    IFNULL((SELECT SUM(
+      CASE
+        WHEN sd.settled_basis IS NOT NULL THEN sd.settled_basis
+        WHEN sd.course_rate IS NOT NULL AND sd.course_rate &gt; 0 AND sd.course_amount IS NOT NULL
+          THEN ROUND(sd.course_amount / (sd.course_rate / 100), 2)
+        WHEN sd.grade_rate IS NOT NULL AND sd.grade_rate &gt; 0 AND sd.grade_amount IS NOT NULL
+          THEN ROUND(sd.grade_amount / (sd.grade_rate / 100), 2)
+        ELSE 0
+      END
+    ) FROM pt_private_settlement_detail sd WHERE sd.order_id=o.id AND sd.settlement_type=1),0)
+  </sql>
   <sql id="CommonColumns">
-    o.id AS orderId,o.order_no AS orderNo,o.member_name AS memberName,
-    DATE_FORMAT(o.created_at,'%Y-%m-%d %H:%i:%s') AS purchaseAt,
+    o.id AS orderId,o.order_no AS orderNo,o.member_name AS memberName,o.member_mobile AS memberMobile,
+    DATE_FORMAT(o.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt,
+    DATE_FORMAT(COALESCE(o.paid_at,o.created_at),'%Y-%m-%d %H:%i:%s') AS purchaseAt,
     CASE WHEN IFNULL(o.benefit_vip_card_id,0)=0 THEN '普通会员' ELSE '权益会员' END AS memberType,
     o.service_type AS serviceType,o.product_name AS productName,
     sa.storeName AS purchaseStoreName,o.settlement_version AS settlementVersion
   </sql>
   <sql id="RawOrders">
     SELECT <include refid="CommonColumns"/>,<include refid="OrderMode"/> AS mode,
-      o.paid_amount AS paidAmount,o.refund_amount AS refundAmount,o.lesson_count AS purchasedLessons,
+      COALESCE(NULLIF(TRIM(sc.coach_name),''),'系统') AS salesCoachName,
+      o.paid_amount AS paidAmount,COALESCE(o.settlement_amount,o.paid_amount) AS settlementAmount,
+      o.refund_amount AS refundAmount,o.lesson_count AS purchasedLessons,
       o.validity_days AS totalDays,o.lesson_limit_type AS lessonLimitType,b.coach_id AS assignedCoachId,
       o.settlement_cycle_config AS cycleConfig,o.settlement_started_at AS settlementStartedAt,
       CASE WHEN o.lesson_limit_type=2 THEN NULL ELSE IFNULL(b.total_lessons,o.lesson_count) END AS totalLessons,
       CASE WHEN o.lesson_limit_type=2 THEN NULL ELSE IFNULL(b.remaining_lessons,0) END AS remainingLessons,
       IFNULL(b.frozen_lessons,0) AS frozenLessons,
-      CASE WHEN o.settlement_closed_at IS NOT NULL OR o.refund_amount &gt; 0
-        OR ((<include refid="OrderMode"/>)=1 AND b.status IN(2,3,4))
-        OR ((<include refid="OrderMode"/>)=2 AND EXISTS(
-          SELECT 1 FROM pt_private_settlement_cycle fc WHERE fc.order_id=o.id)
-          AND NOT EXISTS(SELECT 1 FROM pt_private_settlement_cycle oc WHERE oc.order_id=o.id AND oc.status=0))
-        THEN 1 ELSE 0 END AS closed,
+      (<include refid="OrderClosedExpr"/>) AS closed,
+      (<include refid="OrderSettledBasisExpr"/>) AS orderSettledBasis,
       CASE WHEN b.status=5 THEN GREATEST(IFNULL(DATEDIFF(b.expire_at,b.pause_started_at)+1,o.validity_days),0)
         ELSE GREATEST(IFNULL(DATEDIFF(b.expire_at,CURDATE())+1,o.validity_days),0) END AS remainingDays,
       IFNULL((SELECT SUM(a.lesson_count) FROM pt_private_appointment a
@@ -59,32 +95,32 @@
       lessonRule.commission_rate AS estimateLessonRate,lessonRule.lesson_fee AS estimateLessonFee,
       (SELECT COUNT(*) FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id) AS cycleCount,
       (SELECT COUNT(*) FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id AND cy.status=1) AS settledCycles,
-      <!-- 周期可能在首付款时创建；后续分期到账后按最新累计实收减已关期基数预估，避免沿用旧基数少算。 -->
-      (SELECT GREATEST(o.paid_amount-IFNULL(SUM(CASE WHEN cy.status&lt;&gt;0 THEN cy.period_amount ELSE 0 END),0),0)
+      <!-- 包月待结本金按订单结算金额减已关周期金额预估。 -->
+      (SELECT GREATEST(COALESCE(o.settlement_amount,o.paid_amount)-IFNULL(SUM(CASE WHEN cy.status&lt;&gt;0 THEN cy.period_amount ELSE 0 END),0),0)
         FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id) AS pendingSalesAmount,
       CASE WHEN b.coach_id IS NULL OR b.coach_id=0 THEN NULL
       ELSE (SELECT fr.commission_rate FROM pt_coach_fee_rule fr
         WHERE fr.coach_id=b.coach_id AND fr.rule_type=3 AND fr.status=1
-          AND o.product_type_id > 0 AND (fr.product_type_id=0 OR fr.product_type_id=o.product_type_id)
+          AND o.product_type_id &gt; 0 AND (fr.product_type_id=0 OR fr.product_type_id=o.product_type_id)
           AND (fr.store_id=0 OR fr.store_id=o.store_id)
           AND (fr.effective_time IS NULL OR fr.effective_time &lt;= NOW())
         ORDER BY (CASE WHEN fr.product_type_id=0 THEN 0 ELSE 2 END
           + CASE WHEN fr.store_id=0 THEN 0 ELSE 1 END) DESC,fr.id ASC LIMIT 1) END AS estimateMonthlyRate
     FROM pt_private_order o
+    LEFT JOIN pt_coach sc ON sc.id=o.coach_id
     LEFT JOIN pt_member_private_benefit b ON b.order_id=o.id
     LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
     LEFT JOIN pt_coach_fee_rule lessonRule ON lessonRule.id=(
       SELECT fr.id FROM pt_coach_fee_rule fr
       WHERE fr.coach_id=b.coach_id AND fr.rule_type=1 AND fr.status=1
-        AND o.product_type_id > 0 AND fr.product_type_id IN (0,o.product_type_id) AND fr.store_id IN (0,o.store_id)
+        AND o.product_type_id &gt; 0 AND fr.product_type_id IN (0,o.product_type_id) AND fr.store_id IN (0,o.store_id)
         AND (fr.effective_time IS NULL OR fr.effective_time &lt;= NOW())
       ORDER BY (CASE WHEN fr.product_type_id=0 THEN 0 ELSE 2 END
         + CASE WHEN fr.store_id=0 THEN 0 ELSE 1 END) DESC,fr.id ASC LIMIT 1)
-    WHERE <include refid="OrderScope"/><include refid="CoachOrderScope"/>
+    WHERE <include refid="OrderScope"/><include refid="CoachOrderScope"/><include refid="OrderStatusFilter"/>
     <if test="mode != null">AND (<include refid="OrderMode"/>)=#{mode}</if>
   </sql>
-  <!-- 包月按达标后的课程+等级比例估算：以购买门店匹配当前绑定教练，排除已关周期。
-       未绑定教练或等级缺失时不能凭课程比例给出不完整的金额；最终按实际授课和未达标政策结算。 -->
+  <!-- 包月按达标后的课程+等级比例估算；按节按闭环未结算本金估算；特殊节次套餐按阶梯周期实际发生日期结算。 -->
   <sql id="Orders">
     SELECT q.*,
       CASE WHEN q.closed=1 THEN '结算结束' ELSE '结算中' END AS settlementStatus,
@@ -93,28 +129,110 @@
         <if test="coachId != null">
           WHEN q.assignedCoachId IS NULL OR q.assignedCoachId != #{coachId} THEN NULL
         </if>
+        WHEN q.mode=3 THEN CASE WHEN (q.remainingLessons+q.frozenLessons) &lt;= 0 THEN 0 ELSE NULL END
         WHEN q.mode=2 AND q.assignedCoachId IS NOT NULL AND q.assignedCoachId&gt;0
           AND q.estimateMonthlyRate BETWEEN 0 AND 100 AND q.estimateGradeRate BETWEEN 0 AND 100
-          THEN ROUND((CASE WHEN q.cycleCount &gt; 0 THEN q.pendingSalesAmount ELSE q.paidAmount END)
+          THEN ROUND((CASE WHEN q.cycleCount &gt; 0 THEN q.pendingSalesAmount ELSE q.settlementAmount END)
             *(q.estimateMonthlyRate+q.estimateGradeRate)/100,2)
+        WHEN q.mode=1 AND (q.remainingLessons+q.frozenLessons) &lt;= 0 THEN 0
         WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
           AND q.estimateLessonRate &gt; 0 AND q.estimateLessonRate &lt;= 100
-          THEN ROUND(ROUND(q.paidAmount/q.purchasedLessons,8)
-            *(q.estimateLessonRate+q.estimateGradeRate)/100,2)*(q.remainingLessons+q.frozenLessons)
+          THEN ROUND(GREATEST(q.settlementAmount-q.orderSettledBasis,0)
+            *(q.estimateLessonRate+q.estimateGradeRate)/100,2)
         WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
           AND IFNULL(q.estimateLessonRate,0)=0 AND q.estimateLessonFee &gt; 0
-          THEN ROUND(q.estimateLessonFee+ROUND(q.paidAmount/q.purchasedLessons,8)
-            *q.estimateGradeRate/100,2)*(q.remainingLessons+q.frozenLessons)
+          THEN ROUND(q.estimateLessonFee*(q.remainingLessons+q.frozenLessons)
+            +GREATEST(q.settlementAmount-q.orderSettledBasis,0)*q.estimateGradeRate/100,2)
         ELSE NULL END AS unsettledAmount
     FROM (<include refid="RawOrders"/>) q
   </sql>
   <select id="queryOrders" resultType="java.util.LinkedHashMap">
-    <include refid="Orders"/> ORDER BY q.orderId DESC LIMIT #{offset},#{limit}
+    SELECT q.*,
+      CASE WHEN q.closed=1 THEN '结算结束' ELSE '结算中' END AS settlementStatus,
+      CASE WHEN q.closed=1 THEN 0
+        WHEN q.settlementVersion=0 THEN NULL
+        <if test="coachId != null">
+          WHEN q.assignedCoachId IS NULL OR q.assignedCoachId != #{coachId} THEN NULL
+        </if>
+        WHEN q.mode=3 THEN CASE WHEN (q.remainingLessons+q.frozenLessons) &lt;= 0 THEN 0 ELSE NULL END
+        WHEN q.mode=2 AND q.assignedCoachId IS NOT NULL AND q.assignedCoachId&gt;0
+          AND q.estimateMonthlyRate BETWEEN 0 AND 100 AND q.estimateGradeRate BETWEEN 0 AND 100
+          THEN ROUND((CASE WHEN q.cycleCount &gt; 0 THEN q.pendingSalesAmount ELSE q.settlementAmount END)
+            *(q.estimateMonthlyRate+q.estimateGradeRate)/100,2)
+        WHEN q.mode=1 AND (q.remainingLessons+q.frozenLessons) &lt;= 0 THEN 0
+        WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
+          AND q.estimateLessonRate &gt; 0 AND q.estimateLessonRate &lt;= 100
+          THEN ROUND(GREATEST(q.settlementAmount-q.orderSettledBasis,0)
+            *(q.estimateLessonRate+q.estimateGradeRate)/100,2)
+        WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
+          AND IFNULL(q.estimateLessonRate,0)=0 AND q.estimateLessonFee &gt; 0
+          THEN ROUND(q.estimateLessonFee*(q.remainingLessons+q.frozenLessons)
+            +GREATEST(q.settlementAmount-q.orderSettledBasis,0)*q.estimateGradeRate/100,2)
+        ELSE NULL END AS unsettledAmount
+    FROM (
+      SELECT <include refid="CommonColumns"/>,<include refid="OrderMode"/> AS mode,
+        COALESCE(NULLIF(TRIM(sc.coach_name),''),'系统') AS salesCoachName,
+        o.paid_amount AS paidAmount,COALESCE(o.settlement_amount,o.paid_amount) AS settlementAmount,
+        o.refund_amount AS refundAmount,o.lesson_count AS purchasedLessons,
+        o.validity_days AS totalDays,o.lesson_limit_type AS lessonLimitType,b.coach_id AS assignedCoachId,
+        o.settlement_cycle_config AS cycleConfig,o.settlement_started_at AS settlementStartedAt,
+        CASE WHEN o.lesson_limit_type=2 THEN NULL ELSE IFNULL(b.total_lessons,o.lesson_count) END AS totalLessons,
+        CASE WHEN o.lesson_limit_type=2 THEN NULL ELSE IFNULL(b.remaining_lessons,0) END AS remainingLessons,
+        IFNULL(b.frozen_lessons,0) AS frozenLessons,
+        (<include refid="OrderClosedExpr"/>) AS closed,
+        (<include refid="OrderSettledBasisExpr"/>) AS orderSettledBasis,
+        CASE WHEN b.status=5 THEN GREATEST(IFNULL(DATEDIFF(b.expire_at,b.pause_started_at)+1,o.validity_days),0)
+          ELSE GREATEST(IFNULL(DATEDIFF(b.expire_at,CURDATE())+1,o.validity_days),0) END AS remainingDays,
+        IFNULL((SELECT SUM(a.lesson_count) FROM pt_private_appointment a
+          WHERE a.order_id=o.id AND a.deleted=0 AND a.appointment_status=3
+          <if test="coachId != null">AND a.coach_id=#{coachId}</if>),0) AS usedLessons,
+        IFNULL((SELECT SUM(CASE WHEN t.tradeType=2 THEN -t.money ELSE t.money END) FROM coach_trade_detail t
+          WHERE t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'
+          <if test="coachId != null">AND t.coachId=#{coachId}</if>),0) AS settledAmount,
+        (SELECT gl.lesson_commission_rate FROM pt_coach gc
+          INNER JOIN pt_coach_level gl ON gl.level_name=gc.coach_level AND gl.deleted=0 AND gl.status=1
+          WHERE gc.id=<choose><when test="coachId != null">#{coachId}</when><otherwise>b.coach_id</otherwise></choose>
+            AND gc.deleted=0 ORDER BY gl.id LIMIT 1) AS estimateGradeRate,
+        lessonRule.commission_rate AS estimateLessonRate,lessonRule.lesson_fee AS estimateLessonFee,
+        (SELECT COUNT(*) FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id) AS cycleCount,
+        (SELECT COUNT(*) FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id AND cy.status=1) AS settledCycles,
+        (SELECT GREATEST(COALESCE(o.settlement_amount,o.paid_amount)-IFNULL(SUM(CASE WHEN cy.status&lt;&gt;0 THEN cy.period_amount ELSE 0 END),0),0)
+          FROM pt_private_settlement_cycle cy WHERE cy.order_id=o.id) AS pendingSalesAmount,
+        CASE WHEN b.coach_id IS NULL OR b.coach_id=0 THEN NULL
+        ELSE (SELECT fr.commission_rate FROM pt_coach_fee_rule fr
+          WHERE fr.coach_id=b.coach_id AND fr.rule_type=3 AND fr.status=1
+            AND o.product_type_id &gt; 0 AND (fr.product_type_id=0 OR fr.product_type_id=o.product_type_id)
+            AND (fr.store_id=0 OR fr.store_id=o.store_id)
+            AND (fr.effective_time IS NULL OR fr.effective_time &lt;= NOW())
+          ORDER BY (CASE WHEN fr.product_type_id=0 THEN 0 ELSE 2 END
+            + CASE WHEN fr.store_id=0 THEN 0 ELSE 1 END) DESC,fr.id ASC LIMIT 1) END AS estimateMonthlyRate
+      FROM (
+        SELECT o.*
+        FROM pt_private_order o
+        LEFT JOIN pt_coach sc ON sc.id=o.coach_id
+        LEFT JOIN pt_member_private_benefit b ON b.order_id=o.id
+        WHERE <include refid="OrderScope"/><include refid="CoachOrderScope"/><include refid="OrderStatusFilter"/>
+        <if test="mode != null">AND (<include refid="OrderMode"/>)=#{mode}</if>
+        ORDER BY o.id DESC LIMIT #{offset},#{limit}
+      ) o
+      LEFT JOIN pt_coach sc ON sc.id=o.coach_id
+      LEFT JOIN pt_member_private_benefit b ON b.order_id=o.id
+      LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
+      LEFT JOIN pt_coach_fee_rule lessonRule ON lessonRule.id=(
+        SELECT fr.id FROM pt_coach_fee_rule fr
+        WHERE fr.coach_id=b.coach_id AND fr.rule_type=1 AND fr.status=1
+          AND o.product_type_id &gt; 0 AND fr.product_type_id IN (0,o.product_type_id) AND fr.store_id IN (0,o.store_id)
+          AND (fr.effective_time IS NULL OR fr.effective_time &lt;= NOW())
+        ORDER BY (CASE WHEN fr.product_type_id=0 THEN 0 ELSE 2 END
+          + CASE WHEN fr.store_id=0 THEN 0 ELSE 1 END) DESC,fr.id ASC LIMIT 1)
+    ) q
+    ORDER BY q.orderId DESC
   </select>
   <select id="countOrders" resultType="int">
     SELECT COUNT(*) FROM pt_private_order o
+    LEFT JOIN pt_coach sc ON sc.id=o.coach_id
     LEFT JOIN pt_member_private_benefit b ON b.order_id=o.id
-    WHERE <include refid="OrderScope"/><include refid="CoachOrderScope"/>
+    WHERE <include refid="OrderScope"/><include refid="CoachOrderScope"/><include refid="OrderStatusFilter"/>
     <if test="mode != null">AND (<include refid="OrderMode"/>)=#{mode}</if>
   </select>
   <select id="summary" resultType="java.util.LinkedHashMap">
@@ -126,47 +244,203 @@
       ROUND(IFNULL(SUM(x.refundAmount),0),2) AS refundAmount
     FROM (<include refid="Orders"/>) x
   </select>
+  <!-- 顶部「上课总量」与「授课实际已结算金额」严格按结算时间区间统计，与教练收入汇总保持一致。 -->
+  <select id="settledSummary" resultType="java.util.LinkedHashMap">
+    SELECT
+      IFNULL((
+        SELECT SUM(d.lesson_count)
+        FROM pt_private_settlement_detail d
+        INNER JOIN pt_private_order o ON o.id=d.order_id
+        WHERE <include refid="OrderBaseFilter"/>
+          AND d.settlement_type IN (1,2,3)
+          AND d.settled_at &gt;= #{beginDate}
+          AND d.settled_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+          <if test="coachId != null">AND d.coach_id=#{coachId}</if>
+      ),0)
+      + IFNULL((
+        SELECT COUNT(*)
+        FROM coach_trade_detail t
+        INNER JOIN pt_private_order o ON o.order_no=t.orderNo
+        WHERE <include refid="OrderBaseFilter"/>
+          AND t.status=1 AND t.tradeType=1
+          AND t.transactionNumber REGEXP '^PT_LESSON_[0-9]+$'
+          AND COALESCE(t.transactionTime,t.createTime) &gt;= #{beginDate}
+          AND COALESCE(t.transactionTime,t.createTime) &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+          <if test="coachId != null">AND t.coachId=#{coachId}</if>
+          AND NOT EXISTS(SELECT 1 FROM pt_private_settlement_detail d WHERE d.trade_no=t.transactionNumber)
+      ),0) AS totalLessons,
+      ROUND(IFNULL((
+        SELECT SUM(CASE WHEN t.tradeType=2 THEN -t.money ELSE t.money END)
+        FROM coach_trade_detail t
+        INNER JOIN pt_private_order o ON o.order_no=t.orderNo
+        WHERE <include refid="OrderBaseFilter"/>
+          AND t.status=1
+          AND t.transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'
+          AND COALESCE(t.transactionTime,t.createTime) &gt;= #{beginDate}
+          AND COALESCE(t.transactionTime,t.createTime) &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+          <if test="coachId != null">AND t.coachId=#{coachId}</if>
+      ),0),2) AS settledAmount
+  </select>
 
-  <sql id="LessonDetailFrom">
+  <!-- 按节结算明细：按结算时间筛选（未产生结算明细的历史/待结完成记录回退到流水时间或完课时间），支持上课时间与会员手机号筛选。 -->
+  <sql id="LessonDetailWhere">
     FROM pt_private_appointment a
     INNER JOIN pt_private_order o ON o.id=a.order_id
-    LEFT JOIN pt_member_private_benefit b ON b.order_id=o.id
     LEFT JOIN pt_private_settlement_detail d ON d.appointment_id=a.id AND d.settlement_type=1
-    LEFT JOIN pt_coach c ON c.id=a.coach_id
-    LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
-    LEFT JOIN store_address ls ON ls.storeAddrId=a.store_id
-    LEFT JOIN (SELECT transactionNumber,SUM(CASE WHEN tradeType=2 THEN -money ELSE money END) AS amount,
-      MAX(transactionTime) AS settledAt FROM coach_trade_detail
-      WHERE status=1 AND transactionNumber REGEXP '^PT_LESSON_' GROUP BY transactionNumber) t
-      ON t.transactionNumber=CONCAT('PT_LESSON_',a.id)
-    WHERE <include refid="OrderScope"/> AND (<include refid="OrderMode"/>)=1
+    WHERE <include refid="OrderBaseFilter"/> AND (<include refid="OrderMode"/>)=1
       AND a.deleted=0 AND a.appointment_status=3
+      AND COALESCE(
+            d.settled_at,
+            (SELECT MAX(COALESCE(ct.transactionTime,ct.createTime)) FROM coach_trade_detail ct
+             WHERE ct.status=1 AND ct.transactionNumber=CONCAT('PT_LESSON_',a.id)),
+            a.finish_at
+          ) &gt;= #{beginDate}
+      AND COALESCE(
+            d.settled_at,
+            (SELECT MAX(COALESCE(ct.transactionTime,ct.createTime)) FROM coach_trade_detail ct
+             WHERE ct.status=1 AND ct.transactionNumber=CONCAT('PT_LESSON_',a.id)),
+            a.finish_at
+          ) &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
       <if test="coachId != null">AND a.coach_id=#{coachId}</if>
+      <if test="classBeginDate != null">AND a.appointment_date &gt;= #{classBeginDate}</if>
+      <if test="classEndDate != null">AND a.appointment_date &lt;= #{classEndDate}</if>
   </sql>
   <select id="lessonDetails" resultType="java.util.LinkedHashMap">
-    SELECT <include refid="CommonColumns"/>,a.id AS id,c.coach_name AS coachName,ls.storeName AS lessonStoreName,
-      a.appointment_no AS appointmentNo,DATE_FORMAT(a.created_at,'%Y-%m-%d %H:%i:%s') AS appointmentAt,
-      DATE_FORMAT(TIMESTAMP(a.appointment_date,a.start_time),'%Y-%m-%d %H:%i:%s') AS classAt,
-      o.lesson_count AS totalLessons,b.remaining_lessons AS remainingLessons,a.lesson_count AS usedLessons,
+    SELECT p.orderId,p.orderNo,p.memberName,p.memberMobile,p.createdAt,p.purchaseAt,p.memberType,p.serviceType,p.productName,
+      sa.storeName AS purchaseStoreName,p.settlementVersion,
+      p.paidAmount,p.settlementAmount,
+      COALESCE(d.order_settled_basis_total, p.orderSettledBasis) AS settledBasisTotal,
+      COALESCE(d.order_unsettled_basis, GREATEST(p.settlementAmount - p.orderSettledBasis, 0)) AS unsettledBasis,
+      p.id,c.coach_name AS coachName,ls.storeName AS lessonStoreName,
+      p.appointmentNo,p.appointmentAt,p.classAt,
+      p.totalLessons,b.remaining_lessons AS remainingLessons,p.usedLessons,
       d.course_rate AS courseRate,d.grade_rate AS gradeRate,
       d.course_amount AS courseAmount,
       CASE WHEN d.id IS NOT NULL THEN IFNULL(d.grade_amount,d.actual_amount) ELSE NULL END AS gradeAmount,
-      CASE WHEN d.id IS NULL AND t.amount IS NULL THEN 'pending'
+      CASE WHEN d.id IS NULL AND lt.tradeAmount IS NULL THEN 'pending'
         WHEN d.id IS NULL THEN 'legacy' WHEN d.course_amount IS NULL THEN 'gradeOnly'
         ELSE 'courseAndGrade' END AS commissionBreakdown,
-      COALESCE(d.actual_amount,t.amount) AS actualAmount,
-      DATE_FORMAT(COALESCE(d.settled_at,t.settledAt),'%Y-%m-%d %H:%i:%s') AS settledAt,
+      COALESCE(d.actual_amount,lt.tradeAmount) AS actualAmount,
+      DATE_FORMAT(COALESCE(d.settled_at,lt.tradeSettledAt),'%Y-%m-%d %H:%i:%s') AS settledAt,
       (SELECT DATE_FORMAT(MAX(r.created_at),'%Y-%m-%d %H:%i:%s') FROM pt_private_settlement_repair r
         WHERE r.target_type=1 AND r.target_id=d.id) AS repairedAt,
-      CASE WHEN d.id IS NULL AND t.transactionNumber IS NULL THEN '待结算/缺少配置' ELSE '已结算' END AS settlementStatus
-    <include refid="LessonDetailFrom"/>
-    ORDER BY a.appointment_date DESC,a.start_time DESC,a.id DESC LIMIT #{offset},#{limit}
+      CASE WHEN d.id IS NULL AND IFNULL(lt.tradeCount,0)=0 THEN '待结算/缺少配置' ELSE '已结算' END AS settlementStatus
+    FROM (
+      SELECT a.id,a.order_id AS orderId,a.coach_id AS coachId,a.store_id AS lessonStoreId,
+        a.appointment_no AS appointmentNo,DATE_FORMAT(a.created_at,'%Y-%m-%d %H:%i:%s') AS appointmentAt,
+        DATE_FORMAT(TIMESTAMP(a.appointment_date,a.start_time),'%Y-%m-%d %H:%i:%s') AS classAt,
+        a.appointment_date AS appointmentDate,a.start_time AS startTime,a.lesson_count AS usedLessons,
+        o.order_no AS orderNo,o.member_name AS memberName,o.member_mobile AS memberMobile,
+        DATE_FORMAT(o.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt,
+        DATE_FORMAT(COALESCE(o.paid_at,o.created_at),'%Y-%m-%d %H:%i:%s') AS purchaseAt,
+        CASE WHEN IFNULL(o.benefit_vip_card_id,0)=0 THEN '普通会员' ELSE '权益会员' END AS memberType,
+        o.service_type AS serviceType,o.product_name AS productName,
+        o.store_id AS orderStoreId,o.settlement_version AS settlementVersion,o.lesson_count AS totalLessons,
+        o.paid_amount AS paidAmount,COALESCE(o.settlement_amount,o.paid_amount) AS settlementAmount,
+        (<include refid="OrderSettledBasisExpr"/>) AS orderSettledBasis,
+        COALESCE(d.settled_at,a.finish_at) AS sortSettledAt
+      <include refid="LessonDetailWhere"/>
+      ORDER BY COALESCE(d.settled_at,a.finish_at) DESC,a.id DESC LIMIT #{offset},#{limit}
+    ) p
+    LEFT JOIN pt_member_private_benefit b ON b.order_id=p.orderId
+    LEFT JOIN pt_private_settlement_detail d ON d.appointment_id=p.id AND d.settlement_type=1
+    LEFT JOIN pt_coach c ON c.id=p.coachId
+    LEFT JOIN store_address sa ON sa.storeAddrId=p.orderStoreId
+    LEFT JOIN store_address ls ON ls.storeAddrId=p.lessonStoreId
+    LEFT JOIN (
+      SELECT p2.id AS appointmentId,COUNT(ct.id) AS tradeCount,
+        SUM(CASE WHEN ct.tradeType=2 THEN -ct.money ELSE ct.money END) AS tradeAmount,
+        MAX(COALESCE(ct.transactionTime,ct.createTime)) AS tradeSettledAt
+      FROM (
+        SELECT a.id <include refid="LessonDetailWhere"/>
+        ORDER BY COALESCE(d.settled_at,a.finish_at) DESC,a.id DESC LIMIT #{offset},#{limit}
+      ) p2
+      LEFT JOIN coach_trade_detail ct ON ct.status=1 AND ct.transactionNumber=CONCAT('PT_LESSON_',p2.id)
+      GROUP BY p2.id
+    ) lt ON lt.appointmentId=p.id
+    ORDER BY p.sortSettledAt DESC,p.id DESC
   </select>
   <select id="countLessonDetails" resultType="int">
-    SELECT COUNT(*) <include refid="LessonDetailFrom"/>
+    SELECT COUNT(*) <include refid="LessonDetailWhere"/>
   </select>
+
+  <!-- 特殊节次套餐结算明细（体验服务+特殊节次套餐，mode=3，settlement_type=3），按结算时间筛选。 -->
+  <sql id="SpecialLessonDetailWhere">
+    FROM pt_private_appointment a
+    INNER JOIN pt_private_order o ON o.id=a.order_id
+    LEFT JOIN pt_private_settlement_detail d ON d.appointment_id=a.id AND d.settlement_type=3
+    WHERE <include refid="OrderBaseFilter"/> AND (<include refid="OrderMode"/>)=3
+      AND a.deleted=0 AND a.appointment_status=3
+      AND COALESCE(
+            d.settled_at,
+            (SELECT MAX(COALESCE(ct.transactionTime,ct.createTime)) FROM coach_trade_detail ct
+             WHERE ct.status=1 AND ct.transactionNumber=CONCAT('PT_LESSON_',a.id)),
+            a.finish_at
+          ) &gt;= #{beginDate}
+      AND COALESCE(
+            d.settled_at,
+            (SELECT MAX(COALESCE(ct.transactionTime,ct.createTime)) FROM coach_trade_detail ct
+             WHERE ct.status=1 AND ct.transactionNumber=CONCAT('PT_LESSON_',a.id)),
+            a.finish_at
+          ) &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+      <if test="coachId != null">AND a.coach_id=#{coachId}</if>
+      <if test="classBeginDate != null">AND a.appointment_date &gt;= #{classBeginDate}</if>
+      <if test="classEndDate != null">AND a.appointment_date &lt;= #{classEndDate}</if>
+  </sql>
+  <select id="specialLessonDetails" resultType="java.util.LinkedHashMap">
+    SELECT p.orderId,p.orderNo,p.memberName,p.memberMobile,p.createdAt,p.purchaseAt,p.memberType,p.serviceType,p.productName,
+      sa.storeName AS purchaseStoreName,p.settlementVersion,
+      p.paidAmount,p.settlementAmount,
+      p.id,c.coach_name AS coachName,ls.storeName AS lessonStoreName,
+      p.appointmentNo,p.appointmentAt,p.classAt,
+      p.totalLessons,b.remaining_lessons AS remainingLessons,p.usedLessons,
+      d.cycle_no AS cycleNo,d.cycle_lesson_seq AS cycleLessonSeq,d.remark AS remark,
+      COALESCE(d.actual_amount,lt.tradeAmount) AS actualAmount,
+      DATE_FORMAT(COALESCE(d.settled_at,lt.tradeSettledAt),'%Y-%m-%d %H:%i:%s') AS settledAt,
+      CASE WHEN d.id IS NULL AND IFNULL(lt.tradeCount,0)=0 THEN '待结算/缺少配置' ELSE '已结算' END AS settlementStatus
+    FROM (
+      SELECT a.id,a.order_id AS orderId,a.coach_id AS coachId,a.store_id AS lessonStoreId,
+        a.appointment_no AS appointmentNo,DATE_FORMAT(a.created_at,'%Y-%m-%d %H:%i:%s') AS appointmentAt,
+        DATE_FORMAT(TIMESTAMP(a.appointment_date,a.start_time),'%Y-%m-%d %H:%i:%s') AS classAt,
+        a.lesson_count AS usedLessons,
+        o.order_no AS orderNo,o.member_name AS memberName,o.member_mobile AS memberMobile,
+        DATE_FORMAT(o.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt,
+        DATE_FORMAT(COALESCE(o.paid_at,o.created_at),'%Y-%m-%d %H:%i:%s') AS purchaseAt,
+        CASE WHEN IFNULL(o.benefit_vip_card_id,0)=0 THEN '普通会员' ELSE '权益会员' END AS memberType,
+        o.service_type AS serviceType,o.product_name AS productName,
+        o.store_id AS orderStoreId,o.settlement_version AS settlementVersion,o.lesson_count AS totalLessons,
+        o.paid_amount AS paidAmount,COALESCE(o.settlement_amount,o.paid_amount) AS settlementAmount,
+        COALESCE(d.settled_at,a.finish_at) AS sortSettledAt
+      <include refid="SpecialLessonDetailWhere"/>
+      ORDER BY COALESCE(d.settled_at,a.finish_at) DESC,a.id DESC LIMIT #{offset},#{limit}
+    ) p
+    LEFT JOIN pt_member_private_benefit b ON b.order_id=p.orderId
+    LEFT JOIN pt_private_settlement_detail d ON d.appointment_id=p.id AND d.settlement_type=3
+    LEFT JOIN pt_coach c ON c.id=p.coachId
+    LEFT JOIN store_address sa ON sa.storeAddrId=p.orderStoreId
+    LEFT JOIN store_address ls ON ls.storeAddrId=p.lessonStoreId
+    LEFT JOIN (
+      SELECT p2.id AS appointmentId,COUNT(ct.id) AS tradeCount,
+        SUM(CASE WHEN ct.tradeType=2 THEN -ct.money ELSE ct.money END) AS tradeAmount,
+        MAX(COALESCE(ct.transactionTime,ct.createTime)) AS tradeSettledAt
+      FROM (
+        SELECT a.id <include refid="SpecialLessonDetailWhere"/>
+        ORDER BY COALESCE(d.settled_at,a.finish_at) DESC,a.id DESC LIMIT #{offset},#{limit}
+      ) p2
+      LEFT JOIN coach_trade_detail ct ON ct.status=1 AND ct.transactionNumber=CONCAT('PT_LESSON_',p2.id)
+      GROUP BY p2.id
+    ) lt ON lt.appointmentId=p.id
+    ORDER BY p.sortSettledAt DESC,p.id DESC
+  </select>
+  <select id="countSpecialLessonDetails" resultType="int">
+    SELECT COUNT(*) <include refid="SpecialLessonDetailWhere"/>
+  </select>
+
+  <!-- 包月/包多月结算明细：按结算时间筛选；展示本次实付与本期结算金额。 -->
   <sql id="MonthlyRows">
-    SELECT <include refid="CommonColumns"/>,d.id,d.coach_id AS coachId,c.coach_name AS coachName,
+    SELECT <include refid="CommonColumns"/>,o.paid_amount AS paidAmount,
+      COALESCE(o.settlement_amount,o.paid_amount) AS settlementAmount,
+      d.id,d.coach_id AS coachId,c.coach_name AS coachName,
       ls.storeName AS lessonStoreName,cy.period_amount AS settlementBase,cy.cycle_no AS cycleNo,
       cy.total_cycles AS cycleCount,d.lesson_count AS usedLessons,
       d.course_rate AS courseRate,d.course_amount AS courseAmount,
@@ -184,32 +458,54 @@
     LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
     LEFT JOIN store_address ls ON ls.storeAddrId=d.store_id
     LEFT JOIN sys_user su ON su.user_id=d.updated_by
-    WHERE d.settlement_type=2 AND <include refid="OrderScope"/>
+    WHERE d.settlement_type=2 AND <include refid="OrderBaseFilter"/>
+      AND d.settled_at &gt;= #{beginDate} AND d.settled_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
       <if test="coachId != null">AND d.coach_id=#{coachId}</if>
     UNION ALL
-    SELECT <include refid="CommonColumns"/>,NULL AS id,t.coachId,c.coach_name AS coachName,
+    SELECT <include refid="CommonColumns"/>,o.paid_amount AS paidAmount,
+      COALESCE(o.settlement_amount,o.paid_amount) AS settlementAmount,
+      NULL AS id,t.coachId,c.coach_name AS coachName,
       '历史未分门店' AS lessonStoreName,NULL AS settlementBase,NULL AS cycleNo,NULL AS cycleCount,
       (SELECT IFNULL(SUM(a.lesson_count),0) FROM pt_private_appointment a
         WHERE a.order_id=o.id AND a.coach_id=t.coachId AND a.deleted=0 AND a.appointment_status=3) AS usedLessons,
       NULL AS courseRate,NULL AS courseAmount,NULL AS gradeRate,NULL AS gradeAmount,
-      'legacy' AS commissionBreakdown,NULL AS calculatedAmount,t.amount AS actualAmount,
-      DATE_FORMAT(t.settledAt,'%Y-%m-%d %H:%i:%s') AS settledAt,NULL AS adjustedByName,
+      'legacy' AS commissionBreakdown,NULL AS calculatedAmount,
+      SUM(CASE WHEN t.tradeType=2 THEN -t.money ELSE t.money END) AS actualAmount,
+      DATE_FORMAT(MAX(COALESCE(t.transactionTime,t.createTime)),'%Y-%m-%d %H:%i:%s') AS settledAt,NULL AS adjustedByName,
       NULL AS adjustedAt,'历史到账，未按新规则重算' AS remark,NULL AS cycleStart,NULL AS cycleEnd
     FROM pt_private_order o
-    INNER JOIN (SELECT orderNo,coachId,SUM(CASE WHEN tradeType=2 THEN -money ELSE money END) AS amount,
-      MAX(COALESCE(transactionTime,createTime)) AS settledAt FROM coach_trade_detail
-      WHERE status=1 AND transactionNumber REGEXP '^PT_MONTHLY_' GROUP BY orderNo,coachId) t ON t.orderNo=o.order_no
+    INNER JOIN coach_trade_detail t ON t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_MONTHLY_'
     LEFT JOIN pt_coach c ON c.id=t.coachId
     LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
-    WHERE o.settlement_version=0 AND <include refid="OrderScope"/>
+    WHERE o.settlement_version=0 AND <include refid="OrderBaseFilter"/>
+      AND COALESCE(t.transactionTime,t.createTime) &gt;= #{beginDate}
+      AND COALESCE(t.transactionTime,t.createTime) &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
       <if test="coachId != null">AND t.coachId=#{coachId}</if>
+    GROUP BY o.id,o.order_no,o.member_name,o.member_mobile,o.created_at,o.paid_at,o.benefit_vip_card_id,o.service_type,o.product_name,o.paid_amount,o.settlement_amount,sa.storeName,o.settlement_version,t.coachId,c.coach_name
   </sql>
   <select id="monthlyDetails" resultType="java.util.LinkedHashMap">
     SELECT r.* FROM (<include refid="MonthlyRows"/>) r
     ORDER BY r.settledAt DESC,r.orderId DESC,r.id DESC LIMIT #{offset},#{limit}
   </select>
   <select id="countMonthlyDetails" resultType="int">
-    SELECT COUNT(*) FROM (<include refid="MonthlyRows"/>) r
+    SELECT (
+      SELECT COUNT(*) FROM pt_private_settlement_detail d
+      INNER JOIN pt_private_order o ON o.id=d.order_id
+      INNER JOIN pt_private_settlement_cycle cy ON cy.id=d.cycle_id
+      WHERE d.settlement_type=2 AND <include refid="OrderBaseFilter"/>
+        AND d.settled_at &gt;= #{beginDate} AND d.settled_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+        <if test="coachId != null">AND d.coach_id=#{coachId}</if>
+    ) + (
+      SELECT COUNT(*) FROM (
+        SELECT o.id,t.coachId FROM pt_private_order o
+        INNER JOIN coach_trade_detail t ON t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_MONTHLY_'
+        WHERE o.settlement_version=0 AND <include refid="OrderBaseFilter"/>
+          AND COALESCE(t.transactionTime,t.createTime) &gt;= #{beginDate}
+          AND COALESCE(t.transactionTime,t.createTime) &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+          <if test="coachId != null">AND t.coachId=#{coachId}</if>
+        GROUP BY o.id,t.coachId
+      ) legacy_monthly
+    )
   </select>
   <sql id="CoachScope">
     c.deleted=0
@@ -252,23 +548,28 @@
     <include refid="IncomeFrom"/> ORDER BY ia.id DESC LIMIT #{offset},#{limit}
   </select>
   <select id="countIncomeAdjustments" resultType="int">SELECT COUNT(*) <include refid="IncomeFrom"/></select>
+
+  <!-- 销售提成明细：按结算时间筛选，展示结算金额。 -->
   <sql id="SalesDetailFrom">
     FROM coach_trade_detail t JOIN pt_private_order o ON o.order_no=t.orderNo
     LEFT JOIN pt_coach c ON c.id=t.coachId
     LEFT JOIN store_address sa ON sa.storeAddrId=o.store_id
-    WHERE <include refid="OrderScope"/> AND t.tradeType=1
+    WHERE <include refid="OrderBaseFilter"/> AND t.tradeType=1
       AND t.transactionNumber REGEXP '^PT_SALE_[0-9]' AND t.status IN (0,1)
+      AND COALESCE(t.transactionTime,t.createTime) &gt;= #{beginDate}
+      AND COALESCE(t.transactionTime,t.createTime) &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
       <if test="coachId != null">AND t.coachId=#{coachId}</if>
   </sql>
   <select id="salesDetails" resultType="java.util.LinkedHashMap">
     SELECT <include refid="CommonColumns"/>,t.id,t.coachId,c.coach_name AS coachName,
-      t.origMoney AS receivedAmount,t.percent AS salesRate,
+      t.origMoney AS receivedAmount,COALESCE(o.settlement_amount,o.paid_amount) AS settlementAmount,
+      t.percent AS salesRate,
       CASE WHEN t.status=1 THEN t.money ELSE NULL END AS actualAmount,
       CASE WHEN t.status=1 THEN '已结算' ELSE '待配置/待补结' END AS settlementStatus,
       t.reason,DATE_FORMAT(t.createTime,'%Y-%m-%d %H:%i:%s') AS receivedAt,
       CASE WHEN t.status=1 THEN DATE_FORMAT(COALESCE(t.transactionTime,t.createTime),'%Y-%m-%d %H:%i:%s') ELSE NULL END AS settledAt
     <include refid="SalesDetailFrom"/>
-    ORDER BY t.id DESC LIMIT #{offset},#{limit}
+    ORDER BY COALESCE(t.transactionTime,t.createTime) DESC,t.id DESC LIMIT #{offset},#{limit}
   </select>
   <select id="countSalesDetails" resultType="int">SELECT COUNT(*) <include refid="SalesDetailFrom"/></select>
   <select id="coachOptions" resultType="java.util.LinkedHashMap">
@@ -369,8 +670,9 @@
   <sql id="IncomeStoreId">
     CASE WHEN t.transactionNumber REGEXP '^PT_(OTHER_|SALE_REFUND_)' THEN ia.store_id
       WHEN t.transactionNumber REGEXP '^PT_SALE_' THEN io.store_id
-      ELSE COALESCE(sd.store_id,la.store_id,rd.store_id,md.store_id) END
+      ELSE COALESCE(io.store_id,sd.store_id,la.store_id,rd.store_id,md.store_id) END
   </sql>
+  <!-- 教练收入汇总严格按结算时间（transactionTime/createTime 与其它收入登记时间）筛选，精准汇总指定时间段内的结算金额。 -->
   <select id="storeIncomeSummary" resultType="java.util.LinkedHashMap">
     SELECT x.coachId,c.coach_name AS coachName,x.storeId,sa.storeName AS storeName,
       ROUND(SUM(x.lessonAmount),2) AS lessonAmount,ROUND(SUM(x.saleAmount),2) AS saleAmount,
@@ -383,15 +685,19 @@
         0 AS otherAmount
       FROM coach_trade_detail t <include refid="IncomeStoreJoins"/>
       WHERE t.status=1 AND t.transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE)_' AND ia.id IS NULL
-        AND io.deleted=0 AND io.order_source=0 AND io.paid_amount &gt; 0
-        AND io.created_at &gt;= #{beginDate} AND io.created_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+        AND io.deleted=0 AND io.order_source=0 AND (io.paid_amount &gt; 0 OR COALESCE(io.settlement_amount,0) &gt; 0)
+        AND COALESCE(t.transactionTime,t.createTime) &gt;= #{beginDate}
+        AND COALESCE(t.transactionTime,t.createTime) &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
         <if test="productName != null">AND io.product_name LIKE CONCAT('%',#{productName},'%')</if>
         <if test="orderNo != null">AND io.order_no LIKE CONCAT('%',#{orderNo},'%')</if>
+        <if test="memberPhone != null">AND io.member_mobile LIKE CONCAT('%',#{memberPhone},'%')</if>
+      <if test="productName == null and orderNo == null and memberPhone == null">
       UNION ALL
       SELECT ia.coach_id,ia.store_id,0,-ia.sale_refund,
         ia.subsidy+ia.other_amount-ia.violation-ia.leave_deduction
       FROM pt_coach_income_adjustment ia
       WHERE ia.created_at &gt;= #{beginDate} AND ia.created_at &lt; DATE_ADD(#{endDate},INTERVAL 1 DAY)
+      </if>
     ) x
     LEFT JOIN pt_coach c ON c.id=x.coachId
     LEFT JOIN store_address sa ON sa.storeAddrId=x.storeId

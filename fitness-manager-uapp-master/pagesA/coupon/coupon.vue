@@ -13,7 +13,7 @@
 			<view class="coupon-item" v-for="(item, index) in dataList" :key="index">
 				<view class="coupon-top flx_between">
 					<view class="flx">
-						<image src="/static/coupon.png"></image>
+						<image :src="couponImage"></image>
 						{{item['couponTitle']}}
 					</view>
 					<uv-button type="primary" text="发放优惠券" color="#E95624" @click="goSend(item)"></uv-button>
@@ -37,6 +37,7 @@
 
 <script setup>
 	import { ref } from 'vue';
+	import couponImage from '../../src-assets/coupon.png'
 	import { getCouponList } from '@/http/api.js'
 	
 	// const keyword = ref('')
@@ -50,7 +51,7 @@
 	
 	function goSend(item) {
 		uni.navigateTo({
-			url: `/pagesA/sendCoupon/sendCoupon?title=${item['couponTitle']}&id=${item['sysCouponId']}`
+			url: `/pagesA/sendCoupon/sendCoupon?title=${encodeURIComponent(item['couponTitle'] || '')}&id=${item['sysCouponId']}`
 		})
 	}
 </script>

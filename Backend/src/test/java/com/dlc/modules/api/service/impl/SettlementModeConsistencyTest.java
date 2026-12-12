@@ -12,19 +12,26 @@ import static org.junit.Assert.*;
 
 /** 合成商品验证保存与下单入口一致性，不连接业务数据库。 */
 public class SettlementModeConsistencyTest {
-    @Test public void monthlyDefaultsToCycleAndOrdinaryToLesson() {
+    @Test public void monthlyDefaultsToCycleSpecialToTieredAndOrdinaryToLesson() {
         assertEquals(2, PrivateSettlementRules.resolveProductMode(3L, null));
-        assertEquals(1, PrivateSettlementRules.resolveProductMode(1L, null));
+        assertEquals(3, PrivateSettlementRules.resolveProductMode(1L, null));
+        assertEquals(3, PrivateSettlementRules.resolveProductMode(7L, null));
+        assertEquals(1, PrivateSettlementRules.resolveProductMode(2L, null));
     }
     @Test public void validModesArePreserved() {
         assertEquals(2, PrivateSettlementRules.resolveProductMode(3L, 2));
-        assertEquals(1, PrivateSettlementRules.resolveProductMode(1L, 1));
+        assertEquals(3, PrivateSettlementRules.resolveProductMode(1L, 3));
+        assertEquals(3, PrivateSettlementRules.resolveProductMode(7L, 3));
+        assertEquals(1, PrivateSettlementRules.resolveProductMode(2L, 1));
     }
     @Test(expected = RRException.class) public void monthlyLessonModeIsRejected() {
         PrivateSettlementRules.resolveProductMode(3L, 1);
     }
     @Test(expected = RRException.class) public void ordinaryCycleModeIsRejected() {
-        PrivateSettlementRules.resolveProductMode(1L, 2);
+        PrivateSettlementRules.resolveProductMode(2L, 2);
+    }
+    @Test(expected = RRException.class) public void specialLessonModeMismatchIsRejected() {
+        PrivateSettlementRules.resolveProductMode(1L, 1);
     }
     @Test(expected = RRException.class) public void unknownModeIsRejected() {
         PrivateSettlementRules.resolveProductMode(3L, 9);

@@ -23,9 +23,24 @@ public class Query extends LinkedHashMap<String, Object> {
     public Query(Map<String, Object> params){
         this.putAll(params);
 
-        //分页参数
-        this.page = Integer.parseInt(params.get("page").toString());
-        this.limit = Integer.parseInt(params.get("limit").toString());
+        //分页参数（兼容未传 limit 而传 size 的调用方，避免 NPE）
+        Object pageObj = params.get("page");
+        Object limitObj = params.get("limit");
+        if (limitObj == null || "".equals(limitObj.toString().trim())) {
+            limitObj = params.get("size");
+        }
+        this.page = (pageObj == null || "".equals(pageObj.toString().trim()))
+                ? 1
+                : Integer.parseInt(pageObj.toString().trim());
+        this.limit = (limitObj == null || "".equals(limitObj.toString().trim()))
+                ? 10
+                : Integer.parseInt(limitObj.toString().trim());
+        if (this.page < 1) {
+            this.page = 1;
+        }
+        if (this.limit < 1) {
+            this.limit = 10;
+        }
         this.put("offset", (page - 1) * limit);
         this.put("page", page);
         this.put("limit", limit);

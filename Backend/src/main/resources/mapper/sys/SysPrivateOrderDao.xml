@@ -38,12 +38,12 @@
             <if test="orderStatus != null and orderStatus != ''">
                 AND o.order_status = #{orderStatus}
             </if>
-            <!-- 止日含当天(&lt;次日零点),避免只到 00:00:00 漏当天记录 -->
+            <!-- 止日含当天(&lt;次日零点),避免只到 00:00:00 漏当天记录；按购买时间筛选 -->
             <if test="startTime != null and startTime != ''">
-                AND COALESCE(ib.paid_time, o.created_at) &gt;= #{startTime}
+                AND COALESCE(ib.paid_time, o.paid_at, o.created_at) &gt;= #{startTime}
             </if>
             <if test="endTime != null and endTime != ''">
-                AND COALESCE(ib.paid_time, o.created_at) &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
+                AND COALESCE(ib.paid_time, o.paid_at, o.created_at) &lt; DATE_ADD(#{endTime}, INTERVAL 1 DAY)
             </if>
             <!-- 门店数据权限:storeIds 为逗号分隔串,空则不过滤(超级管理员看全部) -->
             <if test="storeIds != null and storeIds != ''">
@@ -94,6 +94,7 @@
         o.original_amount       AS originalAmount,
         o.payable_amount        AS payableAmount,
         o.paid_amount           AS paidAmount,
+        COALESCE(o.settlement_amount, o.paid_amount) AS settlementAmount,
         o.refund_amount         AS refundAmount,
         o.discount_amount       AS discountAmount,
         o.marketing_type        AS marketingType,
@@ -148,14 +149,14 @@
                CASE WHEN o.pay_method = 4 THEN COALESCE(ib.period_no, 1) ELSE NULL END AS installmentPeriod,
                COALESCE(ib.pay_order_no, o.order_no) AS paymentOrderNo,
                CASE WHEN ib.id IS NULL THEN o.paid_amount ELSE ib.paid_amount END AS recordPaidAmount,
-               DATE_FORMAT(COALESCE(ib.paid_time, o.created_at), '%Y-%m-%d %H:%i:%s') AS recordPurchasedAt,
+               DATE_FORMAT(COALESCE(ib.paid_time, o.paid_at, o.created_at), '%Y-%m-%d %H:%i:%s') AS recordPurchasedAt,
                DATE_FORMAT(COALESCE(ib.paid_time, o.paid_at), '%Y-%m-%d %H:%i:%s') AS recordPaidAt
         <include refid="PaymentJoins"/>
         LEFT JOIN store_address s ON s.storeAddrId = o.store_id
         LEFT JOIN vip_benefit_card vc ON vc.vip_card_id = o.benefit_vip_card_id
         LEFT JOIN pt_member_private_benefit b ON b.order_id = o.id
         <include refid="Filter"/>
-        ORDER BY COALESCE(ib.paid_time, o.created_at) DESC, o.id DESC, ib.id DESC
+        ORDER BY COALESCE(ib.paid_time, o.paid_at, o.created_at) DESC, o.id DESC, ib.id DESC
         <if test="offset != null and limit != null">
             LIMIT #{offset}, #{limit}
         </if>
@@ -358,7 +359,7 @@
              order_no, member_id, member_name, member_mobile,
              product_id, product_name, product_type_id, product_type_name, service_type,
              store_id, coach_id, lesson_count, duration_minutes, validity_days,
-             original_amount, payable_amount, paid_amount, refund_amount, discount_amount,
+             original_amount, payable_amount, paid_amount, settlement_amount, refund_amount, discount_amount,
              marketing_type, coupon_discount_amount, pay_method, pay_status, order_status,
              order_source, remark, paid_at, settled_at, created_by, created_at, updated_by, updated_at, deleted)
         VALUES
@@ -366,9 +367,9 @@
              #{orderNo}, #{memberId}, #{memberName}, #{memberMobile},
              #{productId}, #{productName}, #{productTypeId}, #{productTypeName}, #{serviceType},
              #{storeId}, #{coachId}, #{lessonCount}, #{durationMinutes}, #{validityDays},
-             #{originalAmount}, #{payableAmount}, #{paidAmount}, 0, 0,
+             #{originalAmount}, #{payableAmount}, #{paidAmount}, #{settlementAmount}, 0, 0,
              0, 0, #{payMethod}, 2, 2,
-             0, #{remark}, NOW(), NOW(), #{createdBy}, NOW(), #{updatedBy}, NOW(), 0)
+             0, #{remark}, COALESCE(#{paidAt}, NOW()), COALESCE(#{paidAt}, NOW()), #{createdBy}, NOW(), #{updatedBy}, NOW(), 0)
     </insert>
 
     <!-- 退款登记锁内快照：后台手工订单和用户购买订单都走同一查询；赠送订单由 Service 拒绝。 -->
@@ -561,6 +562,16 @@
     <update id="updateRemark">
         UPDATE pt_private_order
         SET remark = #{remark}, updated_by = #{operatorId}, updated_at = NOW()
+        WHERE id = #{id} AND deleted = 0
+        <if test="storeIds != null and storeIds != ''">
+            AND store_id IN (${storeIds})
+        </if>
+    </update>
+
+    <!-- 修改订单结算金额：限定门店权限范围，允许大于或小于商品售卖金额。 -->
+    <update id="updateSettlementAmount">
+        UPDATE pt_private_order
+        SET settlement_amount = #{settlementAmount}, updated_by = #{operatorId}, updated_at = NOW()
         WHERE id = #{id} AND deleted = 0
         <if test="storeIds != null and storeIds != ''">
             AND store_id IN (${storeIds})

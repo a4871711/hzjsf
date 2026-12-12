@@ -40,6 +40,14 @@ public class SysPrivateSettlementController extends AbstractController {
     @RequiresPermissions("sys:privateReport:list")
     public R monthlyOrders(@RequestParam Map<String, Object> params) { return page("monthlyOrders", params); }
 
+    @GetMapping("/specialLessonDetails")
+    @RequiresPermissions("sys:privateReport:list")
+    public R specialLessonDetails(@RequestParam Map<String, Object> params) { return page("specialLessonDetails", params); }
+
+    @GetMapping("/specialLessonOrders")
+    @RequiresPermissions("sys:privateReport:list")
+    public R specialLessonOrders(@RequestParam Map<String, Object> params) { return page("specialLessonOrders", params); }
+
     @GetMapping("/incomeAdjustments")
     @RequiresPermissions("sys:privateReport:list")
     public R incomeAdjustments(@RequestParam Map<String, Object> params) { return page("incomeAdjustments", params); }
@@ -51,13 +59,13 @@ public class SysPrivateSettlementController extends AbstractController {
     @GetMapping("/repairPreview")
     @RequiresPermissions("sys:privateSettlement:repair")
     public R repairPreview(@RequestParam Map<String,Object> params){
-        return R.ok().put("list",sysPrivateSettlementService.repairPreview(params,scope()));
+        return R.error("已产生结算的记录不支持补差");
     }
 
     @PostMapping("/repair")
     @RequiresPermissions("sys:privateSettlement:repair")
     public R repair(@RequestBody PtSettlementRepairForm form){
-        return R.ok().put("result",sysPrivateSettlementService.repair(form,getUserId(),scope()));
+        return R.error("已产生结算的记录不支持补差");
     }
 
     @GetMapping("/coachOptions")
@@ -69,8 +77,7 @@ public class SysPrivateSettlementController extends AbstractController {
     @PostMapping("/adjustActual")
     @RequiresPermissions("sys:privateSettlement:update")
     public R adjustActual(@RequestBody PtSettlementAdjustmentForm form) {
-        sysPrivateSettlementService.adjustActual(form, getUserId(), scope());
-        return R.ok();
+        return R.error("已产生结算的记录不支持补差或调整");
     }
 
     @PostMapping("/saveIncomeAdjustment")

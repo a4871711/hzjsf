@@ -2,7 +2,7 @@
 	<view class="login">
 		<jueliHeader>登录</jueliHeader>
 		<view style="text-align: center;">
-			<image src="/static/logo.png" class="logo"></image>
+			<image :src="logoImage" class="logo"></image>
 		</view>
 		<view class="login-form">
 			<view class="login-title">矢力健身管理端</view>
@@ -35,21 +35,12 @@
 			
 			<uv-button customStyle="margin-top: 78rpx;" color="#E95624" text="登录" shape="circle" @click="loginFun"/>
 		</view>
-		
-		<view class="agreement">
-			<radio-group @change="onChangeFucn($event, 'agreement')">
-				<radio style="transform:scale(0.7)" :value="true" color="#E95624"/>
-				我已阅读并同意
-				<text style="color: #E95624;" @click="toAgreement(5, '用户使用协议')"> 用户使用协议 及 </text> 
-				<text style="color: #E95624;" @click="toAgreement(6, '隐私协议')"> 隐私协议 </text>，
-				登陆前请阅读
-			</radio-group>
-		</view>
 	</view>
 </template>
 
 <script setup>
 	import { ref } from 'vue';
+	import logoImage from '../../src-assets/logo.png'
 	import { onLoad } from '@dcloudio/uni-app'
 	import { verifyCode, login, getEnvList } from '@/http/api';
 	import formCheck from '@/util/formVerification';
@@ -61,8 +52,7 @@
 	const popup = ref()
 	const codeImage = ref('')
 	const checkData = ref({
-		remember: false,
-		agreement: false
+		remember: false
 	})
 	const password = ref(true)
 	const env = [
@@ -97,15 +87,7 @@
 		checkData.value[key] = e.detail.value
 	}
 	
-	function toAgreement(type, title) {
-		uni.navigateTo({
-			url: `/pagesA/agreement/agreement?type=${type}&title=${title}`
-		})
-	}
-	
 	function loginFun() {
-		if(!checkData.value.agreement) return toolTip.message('请先勾选用户协议')
-		
 		let check = formCheck('login', formData.value)
 		if(!check) return
 		
@@ -212,20 +194,6 @@
 	
 	.login-btn{
 		margin-top: 78rpx;
-	}
-	
-	.agreement{
-		position: fixed;
-		bottom: 40rpx;
-		left: 0;
-		right: 0;
-		display: flex;
-		flex-direction: row;
-		text-align: center;
-		align-items: center;
-		justify-content: center;
-		font-size: 22rpx;
-		color: #9B9B9B;
 	}
 	
 	.popup-bar{

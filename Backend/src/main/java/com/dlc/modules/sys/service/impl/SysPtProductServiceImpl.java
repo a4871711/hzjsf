@@ -429,6 +429,11 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         if (e.getServiceType() == null || (!Integer.valueOf(1).equals(e.getServiceType()) && !Integer.valueOf(2).equals(e.getServiceType()))) {
             throw new RRException("请选择服务类型");
         }
+        if (Integer.valueOf(2).equals(e.getServiceType())) {
+            if (e.getBookingCapacity() == null || e.getBookingCapacity() <= 1) {
+                throw new RRException("服务类型为一对多时，可预约人数必须填写大于1的整数");
+            }
+        }
         if (e.getSalePrice() == null || e.getSalePrice().compareTo(BigDecimal.ZERO) < 0) {
             throw new RRException("售价不合法");
         }
@@ -585,11 +590,11 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         if (e.getNoShowDeduct() == null) { e.setNoShowDeduct(1); }
         if (e.getCoachConfirmRequired() == null) { e.setCoachConfirmRequired(0); }
         if (e.getDurationMinutes() == null || e.getDurationMinutes() <= 0) { e.setDurationMinutes(60); }
-        // 服务类型为一对一时，单时段可预约人数固定为1；一对多时默认至少为1
+        // 服务类型为一对一时，单时段可预约人数固定为1；一对多时必须大于1
         if (Integer.valueOf(1).equals(e.getServiceType())) {
             e.setBookingCapacity(1);
-        } else if (e.getBookingCapacity() == null || e.getBookingCapacity() < 1) {
-            e.setBookingCapacity(1);
+        } else if (e.getBookingCapacity() == null || e.getBookingCapacity() <= 1) {
+            e.setBookingCapacity(2);
         }
     }
 
@@ -643,7 +648,11 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         if (p.getDurationMinutes() == null || p.getDurationMinutes() <= 0) {
             throw new RRException("单次服务时长不合法，不能上架");
         }
-        if (p.getBookingCapacity() == null || p.getBookingCapacity() < 1) {
+        if (Integer.valueOf(2).equals(p.getServiceType())) {
+            if (p.getBookingCapacity() == null || p.getBookingCapacity() <= 1) {
+                throw new RRException("一对多商品单时段可预约人数必须大于1，不能上架");
+            }
+        } else if (p.getBookingCapacity() == null || p.getBookingCapacity() < 1) {
             throw new RRException("单时段可预约人数不合法，不能上架");
         }
         List<Long> storeIds = ptProductStoreRelDao.queryStoreIds(productId);
@@ -900,7 +909,8 @@ public class SysPtProductServiceImpl implements SysPtProductService {
         entity.setSettlementMode(com.dlc.modules.api.service.impl.PrivateSettlementRules.resolveProductMode(
                 entity.getProductTypeId(), entity.getSettlementMode()));
         if (entity.getLessonLimitType() == null) entity.setLessonLimitType(1);
-        if ((!Integer.valueOf(1).equals(entity.getSettlementMode()) && !Integer.valueOf(2).equals(entity.getSettlementMode()))
+        if ((!Integer.valueOf(1).equals(entity.getSettlementMode()) && !Integer.valueOf(2).equals(entity.getSettlementMode())
+                && !Integer.valueOf(3).equals(entity.getSettlementMode()))
                 || (!Integer.valueOf(1).equals(entity.getLessonLimitType()) && !Integer.valueOf(2).equals(entity.getLessonLimitType()))
                 || (Integer.valueOf(2).equals(entity.getLessonLimitType()) && !Integer.valueOf(2).equals(entity.getSettlementMode())))
             throw new RRException("课程结算方式或次数限制不正确");

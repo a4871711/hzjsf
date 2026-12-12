@@ -68,10 +68,17 @@ public class SysCoachFeeRuleServiceImplTest {
         reject(() -> service.save(all), "包月服务"); assertTrue(saved.isEmpty());
     }
 
-    @Test public void ordinaryRuleForMonthlyTypeRequiresActiveLegacyOrders() {
-        reject(() -> service.save(form(3L, 1)), "历史按节");
-        legacyOrders = 1; service.save(form(3L, 1));
-        assertTrue(service.hasLegacyMonthlyLessonOrders());
+    @Test public void lessonRuleOnlyAllowsPackageProductType() {
+        reject(() -> service.save(form(3L, 1)), "节次套餐");
+        legacyOrders = 1;
+        reject(() -> service.save(form(3L, 1)), "节次套餐");
+        reject(() -> service.save(form(1L, 1)), "节次套餐");
+        reject(() -> service.save(form(4L, 1)), "节次套餐");
+        PtCoachFeeRuleEntity all = form(2L, 1); all.setProductTypeIds(Collections.emptyList());
+        reject(() -> service.save(all), "节次套餐");
+        assertTrue(saved.isEmpty());
+        service.save(form(2L, 1));
+        assertEquals(Long.valueOf(2L), saved.get(0).getProductTypeId());
     }
 
     @Test public void salesCanUseMonthlyTypeOrAllTypes() {
@@ -89,7 +96,7 @@ public class SysCoachFeeRuleServiceImplTest {
     }
 
     @Test public void expandsAndDeduplicatesCoachStoreTypeCombinationsWithSortedLocks() {
-        PtCoachFeeRuleEntity form = form(2L, 1);
+        PtCoachFeeRuleEntity form = form(2L, 2);
         form.setCoachIds(Arrays.asList(2L, 1L, 2L));
         form.setStoreIds(Arrays.asList(20L, 10L));
         form.setProductTypeIds(Arrays.asList(2L, 4L, 2L));

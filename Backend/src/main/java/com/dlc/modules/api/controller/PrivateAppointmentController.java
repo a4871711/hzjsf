@@ -132,11 +132,11 @@ public class PrivateAppointmentController extends BaseController {
         return R.reOk(privateAppointmentService.myList(params));
     }
 
-    /** 手机端教练首页；教练ID由登录 token 反查，不允许前端指定。 */
+    /** 手机端教练首页；教练ID由登录 token 反查，不允许前端指定。支持日期范围与会员手机号搜索。 */
     @RequestMapping("/coachWorkbench")
-    public R coachWorkbench(String date, HttpServletRequest request) {
+    public R coachWorkbench(String date, String startDate, String endDate, String memberPhone, HttpServletRequest request) {
         Long userId = getUserId(request);
-        return R.reOk(privateAppointmentService.coachWorkbench(userId, date));
+        return R.reOk(privateAppointmentService.coachWorkbench(userId, date, startDate, endDate, memberPhone));
     }
 
     /** 仅实际授课教练可确认，必须在开课前。 */

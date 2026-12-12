@@ -41,7 +41,7 @@ const handleResponseLoading = () => {
 }
 
 const http = axios.create({
-	timeout: 1000 * 15,
+	timeout: 1000 * 60,
 	// withCredentials: true, // send cookies when cross-domain requests
 	headers: {
 		'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8'
@@ -58,11 +58,15 @@ http.interceptors.request.use(config => {
 	}
 	config.headers['token'] = localStorage.token // 请求头带上token
 	// config.headers['token'] = Vue.cookie.get('token') // 请求头带上token
-	config.headers['Content-Type'] = 'application/x-www-form-urlencoded'
-	if (config.contentType == 'json') {
-		config.headers['Content-Type'] = 'application/json; charset=utf-8';
-	} else if (config.contentType == 'raw') {
-		config.headers['Content-Type'] = 'application/json';
+	if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+		delete config.headers['Content-Type']
+	} else {
+		config.headers['Content-Type'] = 'application/x-www-form-urlencoded'
+		if (config.contentType == 'json') {
+			config.headers['Content-Type'] = 'application/json; charset=utf-8';
+		} else if (config.contentType == 'raw') {
+			config.headers['Content-Type'] = 'application/json';
+		}
 	}
 
 	if (!config.noLoading) {
@@ -85,7 +89,9 @@ http.interceptors.request.use(config => {
  */
 var is401 = false;
 http.interceptors.response.use(response => { 
-	handleResponseLoading();
+	if (!(response && response.config && response.config.noLoading)) {
+		handleResponseLoading();
+	}
 	// 文件下载需要保留响应头和 Blob，不能按普通 R JSON 结构解析。
 	if (response.config.responseType === 'blob') {
 		return response
@@ -140,8 +146,10 @@ http.interceptors.response.use(response => {
 		return res
 	}
 }, error => {
-	handleResponseLoading();
-	const res = error.response.data
+	if (!(error && error.config && error.config.noLoading)) {
+		handleResponseLoading();
+	}
+	const res = error && error.response ? error.response.data : null
 
 	if (res && res.code == 401) {
 		Message({
@@ -153,8 +161,9 @@ http.interceptors.response.use(response => {
 		// clearLoginInfo()
 		// router.push({ name: 'login' })
 	} else {
+		const errMsg = (res && res.msg) || (error && error.code === 'ECONNABORTED' ? '请求超时，请稍后重试' : '服务器异常')
 		Message({
-			message: '服务器异常',
+			message: errMsg,
 			type: 'error',
 			duration: 5 * 1000,
 			customClass: 'zZindex'

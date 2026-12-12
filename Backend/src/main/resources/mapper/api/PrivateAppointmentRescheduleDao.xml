@@ -10,6 +10,14 @@
           AND appointment_status IN (1, 3, 4, 5) AND deleted = 0 AND id != #{appointmentId}
         FOR UPDATE
     </select>
+    <select id="countOccupiedOtherStoreExcluding" resultType="int">
+        SELECT COUNT(*) FROM pt_private_appointment
+        WHERE coach_id = #{coachId} AND appointment_date = #{date}
+          AND start_time &lt; #{endTime} AND end_time &gt; #{startTime}
+          AND store_id &lt;&gt; #{storeId}
+          AND appointment_status IN (1, 3, 4, 5) AND deleted = 0 AND id != #{appointmentId}
+        FOR UPDATE
+    </select>
     <select id="countMemberOverlapExcluding" resultType="int">
         SELECT COUNT(*) FROM pt_private_appointment
         WHERE member_id = #{memberId} AND appointment_date = #{date}

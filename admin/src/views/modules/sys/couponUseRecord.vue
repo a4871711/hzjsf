@@ -67,7 +67,11 @@ export default {
         {
           label: "搜索",
           type: "primary",
-          handle: e => this.getData()
+          handle: e => {
+            this.pagination.offset = 1
+            this.pagination.page = 1
+            this.getData()
+          }
         },
       ],
       tableData: [],
@@ -86,8 +90,8 @@ export default {
 		},
 		{ label: "优惠金额", prop: "couponPrice" },
         { label: "使用门槛", prop: "limitPrice" },
-        { label: "使用门店", prop: "storeName" },
-		{ label: "使用时间", prop: "payTime", formatter: e => { return this.parseTime(e.payTime) } }
+        { label: "使用门店", prop: "storeName", formatter: e => { return e.storeName || '-' } },
+		{ label: "使用时间", prop: "payTime", formatter: e => { return e.payTime ? this.parseTime(e.payTime) : '-' } }
       ],
       pagination: { limit: 10, offset: 1, total: 1 },
 	  tableHandles: [

@@ -446,11 +446,17 @@
         <if test="verifyCode != null">
         	,verify_code
         </if>
+        <if test="verifyCertId != null">
+        	,verify_cert_id
+        </if>
         <if test="verifyDealTitle != null">
         	,verify_deal_title
         </if>
         <if test="amountSource != null">
         	,amount_source
+        </if>
+        <if test="settleSyncStatus != null">
+        	,settle_sync_status
         </if>
        )
       values (
@@ -495,11 +501,17 @@
         <if test="verifyCode != null">
         	,#{verifyCode}
         </if>
+        <if test="verifyCertId != null">
+        	,#{verifyCertId}
+        </if>
         <if test="verifyDealTitle != null">
         	,#{verifyDealTitle}
         </if>
         <if test="amountSource != null">
         	,#{amountSource}
+        </if>
+        <if test="settleSyncStatus != null">
+        	,#{settleSyncStatus}
         </if>
        )
     </insert>
@@ -733,7 +745,8 @@
         c.couponTitle,c.fitCardIds,c.createdDate,c.couponNew,
         ui.nickname,ui.phone,su.username as sysUserName
         <if test="used != null">
-        ,o.finishTime as payTime,sa.storeName
+        ,COALESCE(o.finishTime, po.paid_at, po.created_at) as payTime
+        ,COALESCE(NULLIF(TRIM(sa.storeName), ''), NULLIF(TRIM(c.operateStore), '')) as storeName
         </if>        
          FROM coupon c
         INNER JOIN user_info ui on c.userId=ui.userId
@@ -741,7 +754,18 @@
         LEFT JOIN sys_user su on su.user_id=c.sysUserId
         <if test="used != null">
         LEFT JOIN card_order o on o.couponId = c.couponId and o.status=4
-        LEFT JOIN store_address sa on sa.storeAddrId = o.storeAddressId
+        LEFT JOIN pt_private_order po on po.id = (
+            SELECT MAX(po2.id) FROM pt_private_order po2
+            WHERE po2.deleted = 0 AND po2.order_status IN (1, 2, 4)
+              AND (po2.legacy_coupon_id = c.couponId
+                   OR (c.reserved_order_no IS NOT NULL AND c.reserved_order_no != '' AND po2.order_no = c.reserved_order_no))
+        )
+        LEFT JOIN store_address sa on sa.storeAddrId = COALESCE(
+            NULLIF(o.storeAddressId, 0),
+            NULLIF(po.store_id, 0),
+            NULLIF(c.verify_store_addr_id, 0),
+            CASE WHEN c.storeAddrIds IS NOT NULL AND TRIM(c.storeAddrIds) REGEXP '^[0-9]+$' THEN CAST(TRIM(c.storeAddrIds) AS UNSIGNED) END
+        )
         </if>
         <where>
         	ui.isDel=0
@@ -752,7 +776,14 @@
                 AND c.couponTitle like concat('%',#{couponTitle},'%')
             </if>
             <if test="storeName != null and storeName != ''">
-                AND sa.storeName like concat('%',#{storeName},'%')
+                <choose>
+                    <when test="used != null">
+                        AND COALESCE(NULLIF(TRIM(sa.storeName), ''), NULLIF(TRIM(c.operateStore), '')) like concat('%',#{storeName},'%')
+                    </when>
+                    <otherwise>
+                        AND sa.storeName like concat('%',#{storeName},'%')
+                    </otherwise>
+                </choose>
             </if>
             <if test="operateStoreId != null and operateStoreId != ''">
                 AND c.operateStoreId = #{storeName}
@@ -784,7 +815,12 @@
             <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
                 <choose>
                     <when test="used != null">
-                        AND o.storeAddressId IN (${scopeStoreAddrIds})
+                        AND COALESCE(
+                            NULLIF(o.storeAddressId, 0),
+                            NULLIF(po.store_id, 0),
+                            NULLIF(c.verify_store_addr_id, 0),
+                            CASE WHEN c.storeAddrIds IS NOT NULL AND TRIM(c.storeAddrIds) REGEXP '^[0-9]+$' THEN CAST(TRIM(c.storeAddrIds) AS UNSIGNED) END
+                        ) IN (${scopeStoreAddrIds})
                     </when>
                     <otherwise>
                         AND (
@@ -804,10 +840,10 @@
                 AND d.validityTime <![CDATA[<=]]> #{endTime}
             </if>
             <if test="used != null and startTime != null and !''.equals(startTime)">
-                AND o.finishTime <![CDATA[>=]]> #{startTime}
+                AND COALESCE(o.finishTime, po.paid_at, po.created_at) <![CDATA[>=]]> #{startTime}
             </if>
             <if test="used != null and endTime != null and !''.equals(endTime)">
-                AND o.finishTime <![CDATA[<=]]> #{endTime}
+                AND COALESCE(o.finishTime, po.paid_at, po.created_at) <![CDATA[<=]]> #{endTime}
             </if>
         </where>
         order by c.createdDate desc
@@ -825,7 +861,18 @@
         LEFT JOIN sys_user su on su.user_id=c.sysUserId
         <if test="used != null">
         LEFT JOIN card_order o on o.couponId = c.couponId and o.status=4
-        LEFT JOIN store_address sa on sa.storeAddrId = o.storeAddressId
+        LEFT JOIN pt_private_order po on po.id = (
+            SELECT MAX(po2.id) FROM pt_private_order po2
+            WHERE po2.deleted = 0 AND po2.order_status IN (1, 2, 4)
+              AND (po2.legacy_coupon_id = c.couponId
+                   OR (c.reserved_order_no IS NOT NULL AND c.reserved_order_no != '' AND po2.order_no = c.reserved_order_no))
+        )
+        LEFT JOIN store_address sa on sa.storeAddrId = COALESCE(
+            NULLIF(o.storeAddressId, 0),
+            NULLIF(po.store_id, 0),
+            NULLIF(c.verify_store_addr_id, 0),
+            CASE WHEN c.storeAddrIds IS NOT NULL AND TRIM(c.storeAddrIds) REGEXP '^[0-9]+$' THEN CAST(TRIM(c.storeAddrIds) AS UNSIGNED) END
+        )
         </if>
         <where>
         	ui.isDel=0
@@ -836,7 +883,14 @@
                 AND c.couponTitle like concat('%',#{couponTitle},'%')
             </if>
             <if test="storeName != null and storeName != ''">
-                AND sa.storeName like concat('%',#{storeName},'%')
+                <choose>
+                    <when test="used != null">
+                        AND COALESCE(NULLIF(TRIM(sa.storeName), ''), NULLIF(TRIM(c.operateStore), '')) like concat('%',#{storeName},'%')
+                    </when>
+                    <otherwise>
+                        AND sa.storeName like concat('%',#{storeName},'%')
+                    </otherwise>
+                </choose>
             </if>
             <if test="operateStoreId != null and operateStoreId != ''">
                 AND c.operateStoreId = #{storeName}
@@ -868,7 +922,12 @@
             <if test="scopeStoreAddrIds != null and scopeStoreAddrIds != ''">
                 <choose>
                     <when test="used != null">
-                        AND o.storeAddressId IN (${scopeStoreAddrIds})
+                        AND COALESCE(
+                            NULLIF(o.storeAddressId, 0),
+                            NULLIF(po.store_id, 0),
+                            NULLIF(c.verify_store_addr_id, 0),
+                            CASE WHEN c.storeAddrIds IS NOT NULL AND TRIM(c.storeAddrIds) REGEXP '^[0-9]+$' THEN CAST(TRIM(c.storeAddrIds) AS UNSIGNED) END
+                        ) IN (${scopeStoreAddrIds})
                     </when>
                     <otherwise>
                         AND (
@@ -888,10 +947,10 @@
                 AND d.validityTime <![CDATA[<=]]> #{endTime}
             </if>
             <if test="used != null and startTime != null and !''.equals(startTime)">
-                AND o.finishTime <![CDATA[>=]]> #{startTime}
+                AND COALESCE(o.finishTime, po.paid_at, po.created_at) <![CDATA[>=]]> #{startTime}
             </if>
             <if test="used != null and endTime != null and !''.equals(endTime)">
-                AND o.finishTime <![CDATA[<=]]> #{endTime}
+                AND COALESCE(o.finishTime, po.paid_at, po.created_at) <![CDATA[<=]]> #{endTime}
             </if>
         </where>
 

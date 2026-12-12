@@ -5,7 +5,7 @@
 			<view class="course-name ellipsis">{{ item.productName }}</view>
 			<view class="tag-row">
 				<text class="tag primary">{{ courseKindText(item) }}</text>
-				<text class="tag">{{ serviceTypeText(item.serviceType) }}</text>
+				<text class="tag">{{ serviceTypeText(item.serviceType, item.bookingCapacity) }}</text>
 			</view>
 			<view class="course-meta">
 				<text v-if="Number(item.lessonLimitType) === 2">不限总课次 · </text><text v-else-if="Number(item.lessonCountVisible) !== 0">{{ item.lessonCount || 0 }} 课时 · </text>单次 {{ item.durationMinutes || 0 }} 分钟 · {{ validityText(item.validityDays) }}
@@ -45,8 +45,10 @@ export default {
 			if (item.typeName === '伴练服务' || item.typeName === '伴练') return '伴练';
 			return '私教';
 		},
-		serviceTypeText(value) {
-			return Number(value) === 2 ? '一对多' : '一对一';
+		serviceTypeText(value, capacity) {
+			if (Number(value) !== 2) return '一对一';
+			const cap = Number(capacity);
+			return cap > 1 ? ('一对' + cap) : '一对多';
 		},
 		validityText(value) {
 			return Number(value) === -1 ? '长期有效' : '有效期 ' + Number(value || 0) + ' 天';

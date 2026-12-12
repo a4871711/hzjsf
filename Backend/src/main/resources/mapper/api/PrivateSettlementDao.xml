@@ -25,11 +25,15 @@
   </insert>
   <insert id="insertDetail" useGeneratedKeys="true" keyProperty="id">
     INSERT INTO pt_private_settlement_detail(order_id,benefit_id,cycle_id,appointment_id,coach_id,store_id,
-      lesson_count,settlement_type,grade_rate,theoretical_amount,actual_amount,trade_no,settled_at,
-      course_rate,course_amount,grade_amount)
+      lesson_count,settlement_type,grade_rate,theoretical_amount,actual_amount,trade_no,remark,settled_at,
+      course_rate,course_amount,grade_amount,settled_basis,order_settled_basis_total,order_unsettled_basis,
+      cycle_no,cycle_lesson_seq)
     VALUES(#{orderId},#{benefitId},#{cycleId},#{appointmentId},#{coachId},#{storeId},#{lessonCount},
-      #{settlementType},#{gradeRate},#{theoreticalAmount},#{theoreticalAmount},#{tradeNo},NOW(),
-      #{courseRate,jdbcType=DECIMAL},#{courseAmount,jdbcType=DECIMAL},#{gradeAmount,jdbcType=DECIMAL})
+      #{settlementType},#{gradeRate},#{theoreticalAmount},#{theoreticalAmount},#{tradeNo},
+      #{remark,jdbcType=VARCHAR},NOW(),
+      #{courseRate,jdbcType=DECIMAL},#{courseAmount,jdbcType=DECIMAL},#{gradeAmount,jdbcType=DECIMAL},
+      #{settledBasis,jdbcType=DECIMAL},#{orderSettledBasisTotal,jdbcType=DECIMAL},#{orderUnsettledBasis,jdbcType=DECIMAL},
+      #{cycleNo,jdbcType=INTEGER},#{cycleLessonSeq,jdbcType=INTEGER})
   </insert>
   <select id="gradeRate" resultType="java.math.BigDecimal">
     SELECT l.lesson_commission_rate FROM pt_coach c
@@ -183,4 +187,33 @@
     FROM pt_order_installment_bill b INNER JOIN pt_order_installment_plan p ON p.id=b.plan_id
     WHERE p.order_id=#{orderId}
   </select>
+  <select id="sumSettledBasis" resultType="java.math.BigDecimal">
+    SELECT COALESCE(SUM(
+      CASE
+        WHEN settled_basis IS NOT NULL THEN settled_basis
+        WHEN course_rate IS NOT NULL AND course_rate &gt; 0 AND course_amount IS NOT NULL
+          THEN ROUND(course_amount / (course_rate / 100), 2)
+        WHEN grade_rate IS NOT NULL AND grade_rate &gt; 0 AND grade_amount IS NOT NULL
+          THEN ROUND(grade_amount / (grade_rate / 100), 2)
+        ELSE 0
+      END
+    ), 0)
+    FROM pt_private_settlement_detail
+    WHERE order_id = #{orderId} AND settlement_type = 1
+  </select>
+  <select id="countSpecialCycleLessons" resultType="int">
+    SELECT COALESCE(SUM(lesson_count), 0)
+    FROM pt_private_appointment
+    WHERE order_id = #{orderId}
+      AND appointment_status = 3
+      AND deleted = 0
+      AND id &lt;&gt; #{excludeAptId}
+      <if test="startDate != null">AND appointment_date &gt;= #{startDate}</if>
+      <if test="endDate != null">AND appointment_date &lt; #{endDate}</if>
+  </select>
+  <update id="markSettlementStarted">
+    UPDATE pt_private_order
+    SET settlement_started_at = #{startAt}, updated_at = NOW()
+    WHERE id = #{orderId} AND settlement_started_at IS NULL
+  </update>
 </mapper>

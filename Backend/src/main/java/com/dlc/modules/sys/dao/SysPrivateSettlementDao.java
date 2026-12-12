@@ -11,8 +11,11 @@ public interface SysPrivateSettlementDao {
     List<Map<String, Object>> storeIncomeSummary(Map<String, Object> params);
     Map<String, Object> scopedStore(Map<String, Object> params);
     Map<String, Object> summary(Map<String, Object> params);
+    Map<String, Object> settledSummary(Map<String, Object> params);
     List<Map<String, Object>> lessonDetails(Map<String, Object> params);
     int countLessonDetails(Map<String, Object> params);
+    List<Map<String, Object>> specialLessonDetails(Map<String, Object> params);
+    int countSpecialLessonDetails(Map<String, Object> params);
     List<Map<String, Object>> monthlyDetails(Map<String, Object> params);
     int countMonthlyDetails(Map<String, Object> params);
     List<Map<String, Object>> incomeAdjustments(Map<String, Object> params);

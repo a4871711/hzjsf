@@ -15,6 +15,7 @@ import com.dlc.modules.api.entity.PtProduct;
 import com.dlc.modules.api.entity.UserInfo;
 import com.dlc.modules.api.service.MemberPrivateBenefitService;
 import com.dlc.modules.api.service.PrivateAppointmentService;
+import com.dlc.modules.api.vo.PtAvailableSlotVo;
 import com.dlc.modules.api.vo.PtScheduleWindowVo;
 import com.dlc.modules.sys.service.impl.SysPrivateAppointmentServiceImpl;
 import org.junit.Before;
@@ -41,6 +42,9 @@ public class PrivateBookingServiceTest {
     private PtPrivateAppointmentEntity saved;
     private int frozen;
     private int occupied;
+    private int occupiedOtherStore;
+    private String lastOccupiedStart;
+    private String lastOccupiedEnd;
     private boolean assigned = true;
     private final String date = LocalDate.now().plusDays(2).toString();
 
@@ -85,6 +89,8 @@ public class PrivateBookingServiceTest {
             }
             if ("countCoachBenefitAccess".equals(m.getName())) return assigned ? 1 : 0;
             if ("queryBookingStores".equals(m.getName())) return Collections.singletonList(store(20L));
+            if ("queryProductStoreIds".equals(m.getName())) return Collections.singletonList(20L);
+            if ("queryCoachStoreIds".equals(m.getName())) return Collections.singletonList(20L);
             throw new AssertionError(m.getName());
         }));
         inject(service, "userInfoMapper", stub(UserInfoMapper.class, (p, m, a) -> {
@@ -103,7 +109,12 @@ public class PrivateBookingServiceTest {
                     return Collections.singletonList(window);
                 case "listBenefitPeriodLessonsForUpdate": return Collections.emptyList();
                 case "lockCoachDay": return Collections.emptyList();
-                case "countOccupied": return occupied;
+                case "countOccupied":
+                    lastOccupiedStart = (String) a[2];
+                    lastOccupiedEnd = (String) a[3];
+                    return occupied;
+                case "countOccupiedOtherStore":
+                    return occupiedOtherStore;
                 case "countMemberOverlap": return 0;
                 case "save": saved = (PtPrivateAppointmentEntity) a[0]; saved.setId(900L); return 1;
                 default: throw new AssertionError(m.getName());
@@ -218,6 +229,82 @@ public class PrivateBookingServiceTest {
         occupied = 1;
         try { service.book(100L, 7L, 2L, 20L, date, "10:00", "11:00"); fail(); }
         catch (RRException expected) { assertNull(saved); assertEquals(0, frozen); }
+    }
+
+    @Test public void multiPersonCourseLockedToBookedStoreHidesAndRejectsOtherStores() {
+        productRule.setServiceType(2);
+        productRule.setBookingCapacity(2);
+        occupied = 1;
+        occupiedOtherStore = 1;
+        assertTrue("已在其他门店预约的时段不应在本门店展示", service.slots(100L, 7L, 2L, 20L, date).isEmpty());
+        try {
+            service.book(100L, 7L, 2L, 20L, date, "10:00", "11:00");
+            fail("其他门店已有预约的时段应拒绝本门店约课");
+        } catch (RRException expected) {
+            assertTrue(expected.getMessage().contains("其他门店"));
+        }
+        assertNull(saved);
+        assertEquals(0, frozen);
+
+        // 回到已预约门店（无其他门店占用）仍可约剩余名额
+        occupiedOtherStore = 0;
+        assertFalse(service.slots(100L, 7L, 2L, 20L, date).isEmpty());
+        service.book(100L, 7L, 2L, 20L, date, "10:00", "11:00");
+        assertNotNull(saved);
+        assertEquals(1, frozen);
+    }
+
+    @Test public void adminCanBookPastArbitraryTimeSlotWhileCoachCannot() {
+        String pastDate = LocalDate.now().minusDays(3).toString();
+        productRule.setLatestBookingHours(0);
+        // 教练端禁止预约过去时间段
+        try {
+            service.bookForMember(300L, 7L, 2L, 20L, pastDate, "10:00", "11:00");
+            fail("教练端不得预约过去时间段");
+        } catch (RRException expected) {
+            assertTrue(expected.getMessage().contains("过去"));
+        }
+        assertNull(saved);
+        assertEquals(0, frozen);
+
+        // 后台代约课支持预约过去任意时间段（不要求命中当前排班窗口，也不受权益生效晚于该日期阻断）
+        service.coachBook(2L, 100L, 1L, 20L, pastDate, "06:15", "07:00", 99L);
+        assertNotNull(saved);
+        assertEquals(pastDate, saved.getAppointmentDate());
+        assertEquals("06:15", saved.getStartTime());
+        assertEquals("07:00", saved.getEndTime());
+        assertEquals(Integer.valueOf(4), saved.getSourceType());
+        assertEquals(1, frozen);
+    }
+
+    @Test public void adminAvailableSlotsAllowsUnlistedProductAndChecksStoreAndGap() throws Exception {
+        // 下架商品在 selectProductRule 中仍可读出规则，后台代约查时段不得再依赖在售商品查询。
+        productRule.setBookingGapMinutes(15);
+        SysPrivateAppointmentServiceImpl admin = new SysPrivateAppointmentServiceImpl();
+        inject(admin, "privateAppointmentService", service);
+
+        List<PtAvailableSlotVo> slots = admin.availableSlots(1L, 2L, 20L, date);
+        assertFalse(slots.isEmpty());
+        assertEquals("09:00", slots.get(0).getStartTime());
+        assertEquals("10:00", slots.get(0).getEndTime());
+        // 验证预约间隔(15分钟)已纳入 countOccupied 冲突窗口检查。
+        PtAvailableSlotVo last = slots.get(slots.size() - 1);
+        assertNotEquals(last.getStartTime(), lastOccupiedStart);
+        assertNotEquals(last.getEndTime(), lastOccupiedEnd);
+
+        try {
+            admin.availableSlots(1L, 2L, 99L, date);
+            fail("不在商品适用门店范围内应拒绝");
+        } catch (RRException expected) {
+            assertTrue(expected.getMessage().contains("商品适用门店"));
+        }
+
+        try {
+            admin.availableSlots(1L, 4L, 20L, date);
+            fail("不可预约此商品的教练应拒绝");
+        } catch (RRException expected) {
+            assertTrue(expected.getMessage().contains("不可预约此商品"));
+        }
     }
 
     @Test public void adminSubmissionChecksActualStoreEvenForMultiStoreCoach() throws Exception {

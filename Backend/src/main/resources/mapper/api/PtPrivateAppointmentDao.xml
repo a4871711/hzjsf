@@ -66,6 +66,20 @@
         FOR UPDATE
     </select>
 
+    <!-- 教练多门店排班锁店：同一时段只要已在其它门店存在有效预约，则当前门店不再显示且不可预约 -->
+    <select id="countOccupiedOtherStore" resultType="int">
+        SELECT COUNT(*)
+        FROM pt_private_appointment
+        WHERE coach_id = #{coachId}
+          AND appointment_date = #{appointmentDate}
+          AND start_time &lt; #{endTime}
+          AND end_time &gt; #{startTime}
+          AND store_id &lt;&gt; #{storeId}
+          AND appointment_status IN (1, 3, 4, 5)
+          AND deleted = 0
+        FOR UPDATE
+    </select>
+
     <!-- 同会员同日重叠时段进行中预约(拦重复约,跨教练也不允许分身) -->
     <select id="countMemberOverlap" resultType="int">
         SELECT COUNT(*)
@@ -208,6 +222,36 @@
           AND a.appointment_date = #{date}
           AND a.deleted = 0
         ORDER BY a.start_time ASC, a.id ASC
+    </select>
+
+    <!-- 教练首页按日期范围及会员手机号筛选私教课程。 -->
+    <select id="queryByCoachRange" resultType="com.dlc.modules.api.entity.PtPrivateAppointmentEntity">
+        SELECT COALESCE(tp.version, 0) AS trainingPlanVersion, a.id, a.appointment_no, a.benefit_id, a.member_id, a.product_id, a.coach_id, a.store_id,
+               DATE_FORMAT(a.appointment_date, '%Y-%m-%d') AS appointmentDate,
+               DATE_FORMAT(a.start_time, '%H:%i') AS startTime,
+               DATE_FORMAT(a.end_time, '%H:%i') AS endTime,
+               a.lesson_count, a.appointment_status, a.auto_process, a.cancel_reason, a.cancel_at, a.finish_at, a.created_at,
+               COALESCE(NULLIF(TRIM(cma.alias_name), ''), u.nickname) AS memberName,
+               u.phone AS memberMobile,
+               o.product_name AS productName,
+               o.lesson_count AS packageLessonCount,
+               s.storeName AS storeName
+        FROM pt_private_appointment a
+        LEFT JOIN pt_training_plan tp ON tp.appointment_id = a.id
+        LEFT JOIN user_info u ON u.userId = a.member_id
+        LEFT JOIN pt_coach_member_alias cma
+               ON cma.coach_id = a.coach_id AND cma.member_id = a.member_id
+        LEFT JOIN pt_private_order o ON o.id = a.order_id AND o.deleted = 0
+        LEFT JOIN store_address sa ON sa.storeAddrId = a.store_id
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        WHERE a.coach_id = #{coachId}
+          AND a.appointment_date &gt;= #{startDate}
+          AND a.appointment_date &lt;= #{endDate}
+          AND a.deleted = 0
+        <if test="memberPhone != null and memberPhone != ''">
+          AND u.phone LIKE CONCAT('%', #{memberPhone}, '%')
+        </if>
+        ORDER BY a.appointment_date DESC, a.start_time ASC, a.id ASC
     </select>
 
     <select id="queryPendingByCoach" resultType="com.dlc.modules.api.entity.PtPrivateAppointmentEntity">

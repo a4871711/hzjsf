@@ -14,6 +14,8 @@ public class PrivateReportDetailVo implements Serializable {
 
     /** 购买时间 */
     private String purchaseDate;
+    /** 订单创建时间 */
+    private String createdAt;
     /** 会员类型：普通会员/权益会员 */
     private String memberType;
     /** 订单状态 */
@@ -26,6 +28,8 @@ public class PrivateReportDetailVo implements Serializable {
     private BigDecimal discountAmount;
     /** 实收金额 */
     private BigDecimal paidAmount;
+    /** 结算金额 */
+    private BigDecimal settlementAmount;
     /** 退款登记 */
     private BigDecimal refundAmount;
     /** 净收入 */
@@ -57,6 +61,9 @@ public class PrivateReportDetailVo implements Serializable {
     public String getPurchaseDate() { return purchaseDate; }
     public void setPurchaseDate(String purchaseDate) { this.purchaseDate = purchaseDate; }
 
+    public String getCreatedAt() { return createdAt; }
+    public void setCreatedAt(String createdAt) { this.createdAt = createdAt; }
+
     public String getMemberType() { return memberType; }
     public void setMemberType(String memberType) { this.memberType = memberType; }
 
@@ -74,6 +81,9 @@ public class PrivateReportDetailVo implements Serializable {
 
     public BigDecimal getPaidAmount() { return paidAmount; }
     public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
+
+    public BigDecimal getSettlementAmount() { return settlementAmount; }
+    public void setSettlementAmount(BigDecimal settlementAmount) { this.settlementAmount = settlementAmount; }
 
     public BigDecimal getRefundAmount() { return refundAmount; }
     public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }

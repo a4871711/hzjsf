@@ -26,7 +26,10 @@
         (SELECT nickname FROM user_info WHERE userId = w.member_id) AS memberName,
         (SELECT phone FROM user_info WHERE userId = w.member_id)    AS memberMobile,
         (SELECT coach_name FROM pt_coach WHERE id = w.coach_id)     AS coachName,
-        (SELECT storeName FROM store WHERE storeId = w.store_id)    AS storeName,
+        COALESCE(
+            (SELECT NULLIF(TRIM(storeName), '') FROM store_address WHERE storeAddrId = w.store_id LIMIT 1),
+            (SELECT NULLIF(TRIM(storeName), '') FROM store WHERE storeId = w.store_id LIMIT 1)
+        ) AS storeName,
         (SELECT product_name FROM pt_product WHERE id = w.product_id) AS productName
     </sql>
 

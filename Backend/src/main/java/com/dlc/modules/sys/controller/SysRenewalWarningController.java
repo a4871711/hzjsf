@@ -84,8 +84,8 @@ public class SysRenewalWarningController extends AbstractController {
     @RequestMapping("/recordList")
     @RequiresPermissions("sys:renewalWarning:list")
     public R recordList(@RequestParam Map<String, Object> params) {
-        // 门店数据隔离：非超管按所属门店过滤（超管 storeIds 为空则不过滤）
-        params.put("storeIds", ShiroUtils.getUserEntity().getStoreIds());
+        // 门店数据隔离：非超管按所属门店(storeAddrIds)过滤（超管为空则不过滤）
+        params.put("storeIds", ShiroUtils.getUserEntity().getStoreAddrIds());
         Query query = new Query(params);
         PageUtils page = sysRenewalWarningService.queryRecordPage(query);
         return R.ok().put("page", page);
@@ -100,7 +100,7 @@ public class SysRenewalWarningController extends AbstractController {
         if (recordId == null) {
             return R.error("缺少参数：recordId");
         }
-        sysRenewalWarningService.follow(recordId, followRemark, ShiroUtils.getUserEntity().getStoreIds());
+        sysRenewalWarningService.follow(recordId, followRemark, ShiroUtils.getUserEntity().getStoreAddrIds());
         return R.ok();
     }
 
@@ -113,7 +113,7 @@ public class SysRenewalWarningController extends AbstractController {
         if (recordId == null) {
             return R.error("缺少参数：recordId");
         }
-        sysRenewalWarningService.markStatus(recordId, followStatus, ShiroUtils.getUserEntity().getStoreIds());
+        sysRenewalWarningService.markStatus(recordId, followStatus, ShiroUtils.getUserEntity().getStoreAddrIds());
         return R.ok();
     }
 

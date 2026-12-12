@@ -43,7 +43,7 @@
 
           <!-- ① 基础信息 -->
           <div class="group-title">基础信息</div>
-          <el-row :gutter="16">
+          <el-row :gutter="16" class="basic-info-row">
             <el-col :span="12">
               <el-form-item label="商品名称" prop="productName">
                 <el-input v-model="form.productName" placeholder="2-30 个字符" />
@@ -67,7 +67,20 @@
                   <el-radio :label="1">一对一</el-radio>
                   <el-radio :label="2">一对多</el-radio>
                 </el-radio-group>
-                <span class="tip" v-if="form.serviceType === 1">一对一：单时段可预约人数锁定为 1</span>
+                <div class="tip service-type-tip" v-if="form.serviceType === 1">一对一：单时段可预约人数锁定为 1</div>
+                <div class="multi-capacity-box" v-else>
+                  <span>一对</span>
+                  <el-input-number
+                    v-model="form.bookingCapacity"
+                    :min="2"
+                    :max="99"
+                    :step="1"
+                    :precision="0"
+                    controls-position="right"
+                    size="small"
+                    class="multi-capacity-input" />
+                  <span class="tip service-type-tip">填大于 1 的整数（如 2、3、4）</span>
+                </div>
               </el-form-item>
             </el-col>
             <el-col :span="12">
@@ -175,8 +188,12 @@
           <el-row :gutter="16">
             <el-col :span="24">
               <el-form-item label="结算方式">
-                <el-radio-group v-model="form.settlementMode" @change="onSettlementModeChange"><el-radio :label="1" :disabled="Number(form.productTypeId) === 3">按节结算</el-radio><el-radio :label="2" :disabled="Number(form.productTypeId) !== 3">包月/包多月按周期结算</el-radio></el-radio-group>
-                <div class="tip">新按节结算：单节实付金额 ×（课程分成比例＋实际授课教练等级比例），课程规则按上课门店匹配；按周期：按该周期实际上课量计算。</div>
+                <el-radio-group v-model="form.settlementMode" @change="onSettlementModeChange">
+                  <el-radio :label="1" :disabled="expectedSettlementMode(form.productTypeId) !== 1">按节结算</el-radio>
+                  <el-radio :label="2" :disabled="expectedSettlementMode(form.productTypeId) !== 2">包月/包多月按周期结算</el-radio>
+                  <el-radio :label="3" :disabled="expectedSettlementMode(form.productTypeId) !== 3">特殊节次套餐按阶梯周期结算</el-radio>
+                </el-radio-group>
+                <div class="tip">按节结算：按未结算总金额÷剩余课时×（课程分成比例＋实际授课教练等级比例）动态闭环；按周期：按该周期实际上课量计算；特殊节次套餐（含体验服务与特殊节次套餐）：按教练配置的阶梯周期单节固定金额结算。</div>
               </el-form-item>
             </el-col>
             <el-col :span="24" v-if="Number(form.settlementMode) === 2">
@@ -267,7 +284,9 @@
             </el-col>
             <el-col :span="12">
               <el-form-item label="单时段可约人数" prop="bookingCapacity">
-                <el-input v-model="form.bookingCapacity" :disabled="form.serviceType === 1" placeholder="一对一固定为 1" />
+                <el-input :value="form.serviceType === 1 ? 1 : form.bookingCapacity" disabled placeholder="随服务类型联动">
+                  <template slot="append">人</template>
+                </el-input>
               </el-form-item>
             </el-col>
             <el-col :span="24">
@@ -534,13 +553,13 @@ export default {
         { label: '封面', type: 'image', prop: 'coverUrl', width: 80 },
         { label: '商品名称', type: 'html', width: 180, html: (row) => this.nameHtml(row) },
         { label: '类型', type: 'tag', width: 90, prop: 'typeName', theme: () => 'primary', formatter: e => e.typeName || '-' },
-        { label: '服务类型', type: 'tag', width: 90, prop: 'serviceType', theme: (row) => row.serviceType === 1 ? 'info' : 'warning', formatter: e => e.serviceType === 1 ? '一对一' : '一对多' },
+        { label: '服务类型', type: 'tag', width: 100, prop: 'serviceType', theme: (row) => row.serviceType === 1 ? 'info' : 'warning', formatter: e => e.serviceType === 1 ? '一对一' : ('一对' + (Number(e.bookingCapacity) > 1 ? Number(e.bookingCapacity) : '多')) },
         // 列表暂保持精简展示；后端聚合名称用于导出，完整配置仍在编辑详情中查看。
         { label: '适用门店', width: 90, formatter: () => '详情查看' },
         { label: '可选的销售人', width: 90, formatter: () => '详情查看' },
         { label: '价格', type: 'html', width: 130, html: (row) => this.priceHtml(row) },
         { label: '课时', prop: 'lessonCount', width: 90, formatter: row => Number(row.lessonLimitType) === 2 ? '不限总课次' : row.lessonCount },
-        { label: '结算方式', prop: 'settlementMode', width: 105, formatter: row => Number(row.settlementMode) === 2 ? '按周期' : '按节' },
+        { label: '结算方式', prop: 'settlementMode', width: 120, formatter: row => Number(row.settlementMode) === 2 ? '按周期' : (Number(row.settlementMode) === 3 ? '特殊节次阶梯' : '按节') },
         { label: '单次时长', prop: 'durationMinutes', width: 90, formatter: e => (e.durationMinutes || 0) + '分钟' },
         { label: '有效期', prop: 'validityDays', width: 90, formatter: e => e.validityDays === -1 ? '长期' : ((e.validityDays || 0) + '天') },
         { label: '上架状态', type: 'switch', prop: 'listingStatus', width: 100, values: [1, 0], change: (row) => this.changeListing(row), isDisabled: () => !this.checkBtn('sys:ptproduct:update') },
@@ -640,12 +659,18 @@ export default {
     this.getCategoryOptions()
   },
   methods: {
+    expectedSettlementMode (productTypeId) {
+      var id = Number(productTypeId)
+      if (id === 3) return 2
+      if (id === 1 || id === 7) return 3
+      return 1
+    },
     onProductTypeChange () {
-      this.form.settlementMode = Number(this.form.productTypeId) === 3 ? 2 : 1
+      this.form.settlementMode = this.expectedSettlementMode(this.form.productTypeId)
       this.onSettlementModeChange()
     },
     onSettlementModeChange () {
-      if (Number(this.form.settlementMode) === 1) this.form.lessonLimitType = 1
+      if (Number(this.form.settlementMode) !== 2) this.form.lessonLimitType = 1
       if (Number(this.form.settlementMode) === 2) this.form.validityLong = 0
     },
     addSettlementCycle () {
@@ -653,8 +678,8 @@ export default {
     },
     validateSettlement () {
       const f = this.form
-      if (Number(f.settlementMode) !== (Number(f.productTypeId) === 3 ? 2 : 1)) {
-        this.$message.warning('商品类型与结算方式不一致：包月课程须按周期结算，其他课程须按节结算')
+      if (Number(f.settlementMode) !== this.expectedSettlementMode(f.productTypeId)) {
+        this.$message.warning('商品类型与结算方式不一致：包月服务须按周期结算，体验服务和特殊节次套餐须按特殊节次阶梯周期结算，其他课程须按节结算')
         return false
       }
       if (Number(f.settlementMode) !== 2) return true
@@ -889,8 +914,12 @@ export default {
     },
     // ===== 服务类型 / 有效期联动 =====
     onServiceTypeChange (val) {
-      // 一对一：单时段人数锁 1
-      if (val === 1) this.form.bookingCapacity = 1
+      // 一对一：单时段人数锁 1；一对多：默认 2，且必须为大于 1 的整数
+      if (val === 1) {
+        this.form.bookingCapacity = 1
+      } else if (!Number.isInteger(Number(this.form.bookingCapacity)) || Number(this.form.bookingCapacity) <= 1) {
+        this.form.bookingCapacity = 2
+      }
     },
     onValidityLongChange (val) {
       // 长期：validityDays 提交时置 -1；切回按天数给个默认
@@ -962,7 +991,7 @@ export default {
       Object.keys(form).forEach(function (key) {
         if (p[key] !== undefined && p[key] !== null) form[key] = p[key]
       })
-      form.settlementMode = Number(p.settlementMode) || (Number(p.productTypeId) === 3 ? 2 : 1)
+      form.settlementMode = Number(p.settlementMode) || this.expectedSettlementMode(p.productTypeId)
       form.lessonLimitType = Number(p.lessonLimitType) || 1
       if (p.settlementCycleConfig) {
         try {
@@ -1047,8 +1076,8 @@ export default {
       data.validityDays = f.validityLong === 1 ? -1 : (f.validityDays === '' ? '' : Number(f.validityDays))
       // visible_groups 是 MySQL JSON 字段，空选项也必须提交合法 JSON 数组 []，不能传空串。
       data.visibleGroups = JSON.stringify(f.visibleGroupsArr || [])
-      // 一对一强制单时段 1
-      if (Number(f.serviceType) === 1) data.bookingCapacity = 1
+      // 一对一强制单时段 1；一对多传整数人数
+      data.bookingCapacity = Number(f.serviceType) === 1 ? 1 : Number(f.bookingCapacity)
       data.lessonLimitPeriodDays = f.lessonLimitPeriodDays === '' ? '' : Number(f.lessonLimitPeriodDays)
       data.dailyLessonLimit = f.dailyLessonLimit === '' ? '' : Number(f.dailyLessonLimit)
       data.maxLessonsPerDay = f.maxLessonsPerDay === '' ? '' : Number(f.maxLessonsPerDay)
@@ -1088,8 +1117,15 @@ export default {
             return
           }
         }
-        // 前端补充校验：分期/附赠开启时的必填与范围
+        // 前端补充校验：一对多人数及分期/附赠开启时的必填与范围
         var f = this.form
+        if (Number(f.serviceType) === 2) {
+          var capacity = Number(f.bookingCapacity)
+          if (!Number.isInteger(capacity) || capacity <= 1 || capacity > 99) {
+            this.$message.error('选择一对多时，人数必须填写大于 1 的整数（如 2、3、4）')
+            return
+          }
+        }
         var benefitCardIds = {}
         for (var benefitIndex = 0; benefitIndex < f.benefitPrices.length; benefitIndex++) {
           var benefitItem = f.benefitPrices[benefitIndex]
@@ -1345,6 +1381,24 @@ export default {
   margin-left: 10px;
   font-size: 12px;
   color: #909399;
+}
+.basic-info-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+.service-type-tip {
+  margin-left: 0;
+  line-height: 20px;
+}
+.multi-capacity-box {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.multi-capacity-input {
+  width: 110px;
 }
 .benefit-price-list {
   width: 100%;

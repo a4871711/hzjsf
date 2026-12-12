@@ -42,12 +42,6 @@
 					}
 				},
 				{
-					"path": "agreement/agreement",
-					"style": {
-						"navigationBarTitleText": "协议"
-					}
-				},
-				{
 					"path": "orderDetail/orderDetail",
 					"style": {
 						"navigationBarTitleText": "交易明细",

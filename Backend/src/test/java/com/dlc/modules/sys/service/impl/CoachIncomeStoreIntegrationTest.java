@@ -69,10 +69,10 @@ public class CoachIncomeStoreIntegrationTest {
     @After public void close() { if(session!=null){session.rollback();session.close();} }
 
     @Test public void storeGroupsMatchSignedLedgerWithoutDuplicatingMultiStoreCoach() {
-        List<Map<String,Object>> rows=report.storeIncomeSummary(query); assertEquals(3,rows.size());
-        Map<String,Object> purchase=row(rows,79L);money("17",purchase.get("lessonAmount"));
-        money("20",purchase.get("saleAmount"));money("70",purchase.get("otherAmount"));money("107",purchase.get("totalAmount"));
-        money("110",row(rows,87L).get("totalAmount"));money("7",row(rows,null).get("totalAmount"));
+        List<Map<String,Object>> rows=report.storeIncomeSummary(query); assertEquals(2,rows.size());
+        Map<String,Object> purchase=row(rows,79L);money("127",purchase.get("lessonAmount"));
+        money("20",purchase.get("saleAmount"));money("70",purchase.get("otherAmount"));money("217",purchase.get("totalAmount"));
+        money("7",row(rows,null).get("totalAmount"));
     }
     @Test public void phoneListShowsTheSameStoreForOriginalRepairRefundAndEdit() {
         List<Map<String,Object>> rows=income(0,20);assertEquals(10,rows.size());
@@ -81,8 +81,7 @@ public class CoachIncomeStoreIntegrationTest {
             total=total.add((BigDecimal)item.get("amount"));
             String no=(String)item.get("transactionNumber");
             if(no.equals("PT_OTHER_SUBSIDY_10")){assertNull(item.get("storeId"));continue;}
-            long expected=no.startsWith("PT_LESSON_")?87:79;
-            assertEquals(expected,((Number)item.get("storeId")).longValue());assertNotNull(item.get("storeName"));
+            assertEquals(79L,((Number)item.get("storeId")).longValue());assertNotNull(item.get("storeName"));
         }
         money("224",total);
         assertEquals(2,income(0,2).size());assertEquals(2,income(2,2).size());
@@ -90,7 +89,7 @@ public class CoachIncomeStoreIntegrationTest {
     }
     @Test public void scopeAndStoreFilterUseIncomeStoreNotCurrentCoachMembership() {
         query.put("scopeStoreIds",Collections.singletonList(87L));
-        List<Map<String,Object>> rows=report.storeIncomeSummary(query);assertEquals(1,rows.size());money("110",rows.get(0).get("totalAmount"));
+        List<Map<String,Object>> rows=report.storeIncomeSummary(query);assertTrue(rows.isEmpty());
         assertEquals(0,report.countIncomeAdjustments(query));
         query.put("storeId",79L);assertTrue(report.storeIncomeSummary(query).isEmpty());
         assertNull(report.scopedStore(query));
@@ -99,7 +98,7 @@ public class CoachIncomeStoreIntegrationTest {
     @Test public void legacyIncomeRemainsUnassignedAndCanBeCorrectedWithoutNewTrade() {
         query.put("id",10L);Map<String,Object> original=report.lockIncome(10L);assertNull(original.get("storeId"));
         original.put("storeId",87L);original.put("expectedVersion",0);assertEquals(1,report.updateIncome(original));
-        List<Map<String,Object>> rows=report.storeIncomeSummary(query);assertEquals(2,rows.size());money("117",row(rows,87L).get("totalAmount"));
+        List<Map<String,Object>> rows=report.storeIncomeSummary(query);assertEquals(2,rows.size());money("7",row(rows,87L).get("totalAmount"));
         Map<String,Object> item=income(0,20).get(0);assertEquals(87L,((Number)item.get("storeId")).longValue());
     }
     private List<Map<String,Object>> income(int offset,int limit) {

@@ -1,45 +1,58 @@
 <template>
   <div class="settlement-page">
     <el-form :inline="true" size="small">
-      <el-form-item label="购买日期">
-        <el-date-picker v-model="dateRange" type="daterange" value-format="yyyy-MM-dd" start-placeholder="开始日期" end-placeholder="结束日期" style="width:250px" />
+      <el-form-item :label="dateFilterLabel">
+        <el-date-picker v-model="dateRange" type="daterange" value-format="yyyy-MM-dd" start-placeholder="开始日期" end-placeholder="结束日期" style="width:240px" />
+      </el-form-item>
+      <el-form-item v-if="isLessonDetailTab" label="上课时间">
+        <el-date-picker v-model="classDateRange" type="daterange" value-format="yyyy-MM-dd" clearable start-placeholder="开始日期" end-placeholder="结束日期" style="width:240px" />
       </el-form-item>
       <el-form-item label="购买门店">
-        <el-select v-model="filters.storeId" clearable filterable placeholder="全部门店" style="width:150px">
+        <el-select v-model="filters.storeId" clearable filterable placeholder="全部门店" style="width:140px">
           <el-option v-for="item in stores" :key="item.value" :label="item.label" :value="item.value" />
         </el-select>
       </el-form-item>
       <el-form-item label="教练">
-        <el-select v-model="filters.coachId" remote filterable clearable reserve-keyword :remote-method="searchCoaches" :loading="coachLoading" placeholder="姓名、绑定手机号或ID" style="width:210px">
+        <el-select v-model="filters.coachId" remote filterable clearable reserve-keyword :remote-method="searchCoaches" :loading="coachLoading" placeholder="姓名、绑定手机号或ID" style="width:190px">
           <el-option v-for="item in coaches" :key="item.id" :label="coachLabel(item)" :value="item.id" />
         </el-select>
       </el-form-item>
-      <el-form-item><el-input v-model.trim="filters.productName" placeholder="商品名称" style="width:150px" /></el-form-item>
-      <el-form-item><el-input v-model.trim="filters.orderNo" placeholder="订单编号" style="width:180px" /></el-form-item>
-      <el-form-item><el-button type="primary" @click="query">查询</el-button><el-button @click="reset">重置</el-button><el-button icon="el-icon-download" :loading="exporting" @click="exportReport">导出Excel</el-button></el-form-item>
+      <el-form-item><el-input v-model.trim="filters.memberPhone" clearable placeholder="会员手机号码" style="width:145px" /></el-form-item>
+      <el-form-item><el-input v-model.trim="filters.productName" clearable placeholder="商品名称" style="width:140px" /></el-form-item>
+      <el-form-item><el-input v-model.trim="filters.orderNo" clearable placeholder="订单编号" style="width:165px" /></el-form-item>
+      <el-form-item v-if="isOrderTab" label="结算状态">
+        <el-select v-model="filters.settlementStatus" clearable placeholder="全部状态" style="width:120px">
+          <el-option label="结算中" value="结算中" />
+          <el-option label="结算结束" value="结算结束" />
+        </el-select>
+      </el-form-item>
+      <el-form-item v-if="isOrderTab" label="销售人">
+        <el-input v-model.trim="filters.salesCoachName" clearable placeholder="销售人姓名或系统" style="width:145px" />
+      </el-form-item>
+      <el-form-item>
+        <el-button type="primary" @click="query">查询</el-button>
+        <el-button @click="reset">重置</el-button>
+        <el-button icon="el-icon-download" :loading="exporting" @click="exportReport">导出Excel</el-button>
+      </el-form-item>
     </el-form>
 
-    <el-alert type="info" :closable="false" show-icon class="notice" title="结算报表按购买日期筛选订单，展示所选订单截至当前的累计上课与结算；结算明细也沿用购买日期。其它收入按登记日期筛选。" />
+    <el-alert type="info" :closable="false" show-icon class="notice" title="教练收入汇总与各结算明细按「结算时间」筛选（精准统计该时间段内实际产生的授课结算、销售结算与其它收入）；总订单页签按「购买日期」筛选订单并展示累计履约进度。" />
     <el-alert v-if="summary.legacyOrderCount" type="warning" :closable="false" show-icon class="notice" :title="'所选范围有 ' + summary.legacyOrderCount + ' 个历史订单尚未迁入新结算账，金额不代表已补算；请先核对历史账务。'" />
     <el-alert v-if="summaryReady && summary.monthlyGradePolicyConfigured === false && (activeTab === 'monthlyDetails' || activeTab === 'monthlyOrders')" type="warning" :closable="false" show-icon class="notice" title="包月未达标时的等级奖励口径尚未设置，相关周期保留待结；达标周期按课程分成加等级提成结算。" />
     <h3>教练收入汇总</h3>
-    <el-table :data="summaryReady ? (summary.storeIncomeRows || []) : []" v-loading="loading" border size="small" max-height="360" style="margin-bottom:18px">
+    <el-table :data="summaryReady ? (summary.storeIncomeRows || []) : []" v-loading="summaryLoading" border size="small" max-height="360" style="margin-bottom:18px">
       <el-table-column prop="coachName" label="结算教练" min-width="120" />
       <el-table-column label="结算门店" min-width="140"><template slot-scope="scope">{{ scope.row.storeName || '未指定门店' }}</template></el-table-column>
       <el-table-column v-for="field in storeIncomeFields" :key="field.key" :label="field.label" min-width="130"><template slot-scope="scope">¥{{ money(scope.row[field.key]) }}</template></el-table-column>
     </el-table>
-    <p class="dialog-note">收入汇总按结算门店筛选：授课按实际上课/结算门店，销售按购买门店，其它收入按登记门店（销售退费计入销售结算）。历史无法确认归属的记录显示“未指定门店”。订单类明细仍按购买门店筛选。</p>
+    <p class="dialog-note">收入汇总按结算时间和结算门店统计：授课与销售均按订单购买结算门店归属，其它收入按登记门店（销售退费计入销售结算）。历史无法确认归属的记录显示“未指定门店”。</p>
     <el-row :gutter="16" class="summary-row">
-      <el-col :span="8"><div class="summary-card"><strong>{{ summaryReady ? (summary.totalLessons || 0) : '—' }}</strong><span>上课总量（节）</span></div></el-col>
-      <el-col :span="8"><div class="summary-card"><strong>{{ summaryReady ? '¥' + money(summary.settledAmount) : '—' }}</strong><span>授课实际已结算金额</span></div></el-col>
+      <el-col :span="8"><div class="summary-card"><strong>{{ summaryReady ? (summary.totalLessons || 0) : '—' }}</strong><span>上课总量（节，按结算时间）</span></div></el-col>
+      <el-col :span="8"><div class="summary-card"><strong>{{ summaryReady ? '¥' + money(summary.settledAmount) : '—' }}</strong><span>授课实际已结算金额（按结算时间）</span></div></el-col>
       <el-col :span="8"><div class="summary-card"><strong>{{ summaryReady ? '约 ¥' + money(summary.unsettledAmount) : '—' }}</strong><span>预计未结算金额<span v-if="summary.unsettledUnknownCount">（另有 {{ summary.unsettledUnknownCount }} 单暂无法估算）</span></span></div></el-col>
     </el-row>
-    <p class="dialog-note">按节结算金额＝课程分成金额＋等级提成金额，两项比例相加（如40%＋1%＝41%）。按节未结算金额按当前绑定教练在购买门店的课程规则、等级和剩余课时估算，实际结算按上课门店匹配规则。包月订单按达标后“课程比例＋等级比例”预估，基数为最新实收减已关周期基数；未开课按整单实付估算。未绑定教练或缺少等级时显示暂无法估算。未达标周期仅按固定课时费结算，不计等级奖励。原始到账流水保留，历史补差追加审计与差额流水；已补差记录展示修正后金额并计入收入和余额。未计提或缺少配置的记录请在“历史补差 / 待结核对”中处理。预估仅供参考，缺少配置的订单不计入预估合计。</p>
+    <p class="dialog-note">按节结算闭环：单节本金＝未结算总金额÷剩余课时，课程分成＝单节本金×课程比例，等级提成＝单节本金×教练等级比例，课时增减或结算金额修改后自动重新均摊。包月本期结算金额＝订单结算金额（多周期拆分总和＝订单结算金额）。销售提成到账＝订单结算金额×实际配置比例。特殊节次套餐（含体验服务）按阶梯周期单节固定金额结算，有效期变更并入最后一个结算周期。</p>
 
-    <div v-if="checkBtn('sys:privateSettlement:repair')" class="income-toolbar">
-      <span>补差按有效课程规则与可用历史快照预览；包月缺少原等级快照时按当前等级核对。原到账流水保留，补差同步收入与余额。</span>
-      <el-button size="small" :loading="repairLoading" @click="previewRepairs">历史补差 / 待结核对</el-button>
-    </div>
     <el-tabs v-model="activeTab" @tab-click="changeTab">
       <el-tab-pane v-for="tab in tabs" :key="tab.value" :name="tab.value" :label="tab.label" />
     </el-tabs>
@@ -49,38 +62,6 @@
     </div>
     <el-alert v-if="loadError" type="error" :closable="false" show-icon :title="loadError" />
     <r-table v-else :key="activeTab" :isSelection="false" :isHandle="false" :isPagination="true" :tableData="rows" :tableCols="columns" :tablePage="pagination" :loading="loading" @refresh="loadPage" />
-
-    <el-dialog title="历史补差与待结核对" :visible.sync="repairVisible" width="1180px" :close-on-click-modal="false">
-      <p class="dialog-note">按当前购买日期、门店及教练筛选预览，最多各200条课程和销售待结记录。配置不全的记录不会按0元补发；配置或金额变化后必须重新预览。逐笔补差保留完整审计并防止重复执行。</p>
-      <el-table :data="repairRows" size="small" border v-loading="repairLoading">
-        <el-table-column prop="orderNo" label="订单编号" min-width="180" />
-        <el-table-column prop="productName" label="课程" min-width="130" />
-        <el-table-column prop="coachName" label="教练" width="100" />
-        <el-table-column prop="storeName" label="规则门店" width="110" />
-        <el-table-column label="类型" width="90"><template slot-scope="s">{{ Number(s.row.targetType) === 2 ? '销售补结' : Number(s.row.settlementType) === 2 ? '包月补差' : '按节补差' }}</template></el-table-column>
-        <el-table-column label="原到账" width="100"><template slot-scope="s">{{ repairMoney(s.row.actualAmount) }}</template></el-table-column>
-        <el-table-column label="课程/销售分成" width="115"><template slot-scope="s">{{ repairMoney(s.row.courseAmount) }}</template></el-table-column>
-        <el-table-column label="等级提成" width="100"><template slot-scope="s">{{ Number(s.row.targetType) === 2 ? '—' : repairMoney(s.row.gradeAmount) }}</template></el-table-column>
-        <el-table-column label="补后到账" width="100"><template slot-scope="s">{{ repairMoney(s.row.targetActualAmount) }}</template></el-table-column>
-        <el-table-column label="本次差额" width="100"><template slot-scope="s">{{ repairMoney(s.row.differenceAmount) }}</template></el-table-column>
-        <el-table-column label="核对结果" min-width="210"><template slot-scope="s">{{ s.row.status === 'ready' ? '可执行（按预览规则）' : s.row.reason }}</template></el-table-column>
-        <el-table-column prop="basisPolicy" label="计算依据" min-width="210" show-overflow-tooltip />
-        <el-table-column label="操作" fixed="right" width="100"><template slot-scope="s"><el-button type="text" :disabled="s.row.status !== 'ready' || repairBusy" @click="applyRepair(s.row)">执行补差</el-button></template></el-table-column>
-      </el-table>
-      <span slot="footer"><el-button :disabled="repairBusy" @click="repairVisible = false">关闭</el-button></span>
-    </el-dialog>
-
-    <el-dialog title="调整实际应结算金额" :visible.sync="adjustVisible" width="520px" :close-on-click-modal="false">
-      <el-form v-if="adjustForm" label-width="140px" size="small">
-        <el-form-item label="结算教练">{{ adjustForm.coachName || '-' }}</el-form-item>
-        <el-form-item label="订单编号">{{ adjustForm.orderNo }}</el-form-item>
-        <el-form-item label="系统计算金额">¥{{ money(adjustForm.calculatedAmount) }}</el-form-item>
-        <el-form-item label="实际应结算金额" required><el-input v-model.trim="adjustForm.actualAmount" :disabled="adjustLoading" /></el-form-item>
-        <el-form-item label="调整原因" required><el-input v-model.trim="adjustForm.remark" type="textarea" :rows="3" maxlength="200" :disabled="adjustLoading" /></el-form-item>
-        <div class="dialog-note">金额可为 0，不能超过系统计算金额；调整会同步教练账本，并记录操作账号。</div>
-      </el-form>
-      <span slot="footer"><el-button :disabled="adjustLoading" @click="adjustVisible = false">取消</el-button><el-button type="primary" :loading="adjustLoading" @click="saveActual">保存调整</el-button></span>
-    </el-dialog>
 
     <el-dialog :title="incomeForm.id ? '修改其它收入' : '新增其它收入'" :visible.sync="incomeVisible" width="570px" :close-on-click-modal="false">
       <el-form label-width="140px" size="small">
@@ -112,35 +93,46 @@ export default {
   data () {
     return {
       dateRange: [],
+      classDateRange: [],
       exporting: false,
       exportCancelled: false,
-      filters: { storeId: '', coachId: '', productName: '', orderNo: '' },
+      filters: {
+        storeId: '',
+        coachId: '',
+        memberPhone: '',
+        productName: '',
+        orderNo: '',
+        settlementStatus: '',
+        salesCoachName: ''
+      },
       stores: [],
       coaches: [],
       coachLoading: false,
       coachSeq: 0,
       requestSeq: 0,
+      summarySeq: 0,
       activeTab: 'lessonDetails',
       tabs: [
         { value: 'lessonDetails', label: '按节结算明细' },
         { value: 'lessonOrders', label: '按节总订单' },
         { value: 'monthlyDetails', label: '包月/包多月结算明细' },
         { value: 'monthlyOrders', label: '包月/包多月总订单' },
+        { value: 'specialLessonDetails', label: '特殊节次套餐结算明细' },
+        { value: 'specialLessonOrders', label: '特殊节次套餐总订单' },
         { value: 'salesDetails', label: '销售提成明细' },
         { value: 'incomeAdjustments', label: '其它收入记录' }
       ],
-      storeIncomeFields: [{ key: 'lessonAmount', label: '授课结算金额' }, { key: 'saleAmount', label: '销售结算金额' }, { key: 'otherAmount', label: '其它收入' }, { key: 'totalAmount', label: '结算总金额' }],
+      storeIncomeFields: [
+        { key: 'lessonAmount', label: '授课结算金额' },
+        { key: 'saleAmount', label: '销售结算金额' },
+        { key: 'otherAmount', label: '其它收入' },
+        { key: 'totalAmount', label: '结算总金额' }
+      ],
       summary: {},
       rows: [],
       loading: false,
-      pagination: { offset: 1, limit: 10, pageNum: 1, pageSize: 10, total: 0 },
-      adjustVisible: false,
-      adjustLoading: false,
-      adjustForm: null,
-      repairVisible: false,
-      repairRows: [],
-      repairLoading: false,
-      repairBusy: false,
+      summaryLoading: false,
+      pagination: { offset: 1, limit: 10, page: 1, pageNum: 1, pageSize: 10, total: 0 },
       summaryReady: false,
       loadError: '',
       incomeVisible: false,
@@ -156,6 +148,15 @@ export default {
     }
   },
   computed: {
+    isOrderTab () {
+      return this.activeTab === 'lessonOrders' || this.activeTab === 'monthlyOrders' || this.activeTab === 'specialLessonOrders'
+    },
+    isLessonDetailTab () {
+      return this.activeTab === 'lessonDetails' || this.activeTab === 'specialLessonDetails'
+    },
+    dateFilterLabel () {
+      return this.isOrderTab ? '购买日期' : '结算时间'
+    },
     incomeNet () {
       const f = this.incomeForm
       return Number(f.subsidy || 0) + Number(f.otherAmount || 0) - Number(f.saleRefund || 0) - Number(f.violation || 0) - Number(f.leaveDeduction || 0)
@@ -163,9 +164,11 @@ export default {
     columns () {
       const base = [
         { label: '订单编号', prop: 'orderNo', width: 190 },
+        { label: '订单创建时间', prop: 'createdAt', width: 155 },
         { label: '购买时间', prop: 'purchaseAt', width: 155 },
         { label: '会员', prop: 'memberName', width: 110 },
-        { label: '会员类型', prop: 'memberType', width: 120 },
+        { label: '会员手机号码', prop: 'memberMobile', width: 125, formatter: row => row.memberMobile || '-' },
+        { label: '会员类型', prop: 'memberType', width: 100 },
         { label: '服务类型', prop: 'serviceType', width: 90, formatter: row => ({ 1: '一对一', 2: '一对多' })[row.serviceType] || row.serviceType || '-' },
         { label: '购买商品', prop: 'productName', width: 160 },
         { label: '购买结算门店', prop: 'purchaseStoreName', width: 150 },
@@ -175,7 +178,12 @@ export default {
       const amount = (label, prop) => ({ label, prop, width: 125, formatter: row => row[prop] == null || row[prop] === '' ? (prop === 'actualAmount' ? '待结算' : '待确定') : '¥' + this.money(row[prop]) })
       const ended = { label: '结算状态', prop: 'settlementStatus', width: 115, formatter: row => this.statusText(row) }
       if (this.activeTab === 'lessonDetails') {
-        return base.concat(coach, [
+        return base.concat([
+          amount('订单金额', 'paidAmount'),
+          amount('结算金额', 'settlementAmount'),
+          amount('未结算总金额', 'unsettledBasis'),
+          amount('已结算总金额', 'settledBasisTotal')
+        ], coach, [
           { label: '预约编号', prop: 'appointmentNo', width: 180 },
           { label: '预约时间', prop: 'appointmentAt', width: 155 },
           { label: '上课时间', prop: 'classAt', width: 155 },
@@ -186,43 +194,86 @@ export default {
           { label: '等级提成金额', prop: 'gradeAmount', width: 175, formatter: row => this.commissionText(row, 'grade') },
           amount('本次结算金额', 'actualAmount'),
           { label: '结算状态', prop: 'settlementStatus', width: 140 },
-          { label: '结算时间', prop: 'settledAt', width: 155 },
-          { label: '补差时间', prop: 'repairedAt', width: 155 }
+          { label: '结算时间', prop: 'settledAt', width: 155 }
         ])
       }
       if (this.activeTab === 'lessonOrders') {
         return base.concat([
-          amount('实付金额', 'paidAmount'), amount('退费金额', 'refundAmount'),
-          { label: '总课时', prop: 'totalLessons', width: 90 }, { label: '剩余课时', prop: 'remainingLessons', width: 90 },
-          amount('已结算总金额', 'settledAmount'), amount('预计未结算金额', 'unsettledAmount'), ended
+          { label: '销售人', prop: 'salesCoachName', width: 110, formatter: row => row.salesCoachName || '系统' },
+          amount('实付金额', 'paidAmount'),
+          amount('结算金额', 'settlementAmount'),
+          amount('退费金额', 'refundAmount'),
+          { label: '总课时', prop: 'totalLessons', width: 90 },
+          { label: '剩余课时', prop: 'remainingLessons', width: 90 },
+          amount('已结算总金额', 'settledAmount'),
+          amount('预计未结算金额', 'unsettledAmount'),
+          ended
         ])
       }
       if (this.activeTab === 'monthlyDetails') {
-        return base.concat(coach, [
-          amount('本期结算基数', 'settlementBase'),
+        return base.concat([
+          amount('本次实付', 'paidAmount')
+        ], coach, [
+          amount('本期结算金额', 'settlementBase'),
           { label: '结算周期', prop: 'cycleNo', width: 100, formatter: row => Number(row.cycleCount) > 0 ? row.cycleNo + '/' + row.cycleCount : '历史待核对' },
           { label: '消耗课时', prop: 'usedLessons', width: 90 },
           { label: '课程分成金额', prop: 'courseAmount', width: 175, formatter: row => this.commissionText(row, 'course') },
           { label: '等级提成金额', prop: 'gradeAmount', width: 175, formatter: row => this.commissionText(row, 'grade') },
-          amount('系统计算金额', 'calculatedAmount'), amount('实际应结算金额', 'actualAmount'),
-          { label: '结算时间', prop: 'settledAt', width: 155 },
-          { label: '调整账号', prop: 'adjustedByName', width: 120 }, { label: '调整时间', prop: 'adjustedAt', width: 155 },
-          { label: '调整原因', prop: 'remark', width: 170 },
-          { label: '操作', type: 'button', fixed: 'right', width: 110, btnList: [{ label: '调整金额', type: 'primary', size: 'mini', isShow: row => !!row.id && this.checkBtn('sys:privateSettlement:update'), handle: row => this.openActual(row) }] }
+          amount('系统计算金额', 'calculatedAmount'),
+          amount('实际应结算金额', 'actualAmount'),
+          { label: '结算时间', prop: 'settledAt', width: 155 }
         ])
       }
       if (this.activeTab === 'monthlyOrders') {
         return base.concat([
-          amount('实付金额', 'paidAmount'), amount('退费金额', 'refundAmount'),
-          { label: '总天数', prop: 'totalDays', width: 90 }, { label: '剩余天数', prop: 'remainingDays', width: 90 },
+          { label: '销售人', prop: 'salesCoachName', width: 110, formatter: row => row.salesCoachName || '系统' },
+          amount('实付金额', 'paidAmount'),
+          amount('结算金额', 'settlementAmount'),
+          amount('退费金额', 'refundAmount'),
+          { label: '总天数', prop: 'totalDays', width: 90 },
+          { label: '剩余天数', prop: 'remainingDays', width: 90 },
           { label: '已结/总周期', prop: 'settledCycles', width: 110, formatter: row => Number(row.cycleCount) > 0 ? row.settledCycles + '/' + row.cycleCount : Number(row.settlementVersion) === 0 ? '历史待核对' : '待开课' },
-          amount('实际已结算金额', 'settledAmount'), amount('预计未结算金额', 'unsettledAmount'), ended
+          amount('实际已结算金额', 'settledAmount'),
+          amount('预计未结算金额', 'unsettledAmount'),
+          ended
+        ])
+      }
+      if (this.activeTab === 'specialLessonDetails') {
+        return base.concat([
+          amount('订单金额', 'paidAmount'),
+          amount('结算金额', 'settlementAmount')
+        ], coach, [
+          { label: '预约编号', prop: 'appointmentNo', width: 180 },
+          { label: '预约时间', prop: 'appointmentAt', width: 155 },
+          { label: '上课时间', prop: 'classAt', width: 155 },
+          { label: '所属结算周期', prop: 'cycleNo', width: 115, formatter: row => row.cycleNo ? ('第' + row.cycleNo + '周期') : '-' },
+          { label: '周期内课序', prop: 'cycleLessonSeq', width: 105, formatter: row => row.cycleLessonSeq ? ('第' + row.cycleLessonSeq + '节') : '-' },
+          { label: '订单总课时', prop: 'totalLessons', width: 100 },
+          { label: '剩余课时', prop: 'remainingLessons', width: 90 },
+          { label: '本次消耗课时', prop: 'usedLessons', width: 110 },
+          amount('本次结算金额', 'actualAmount'),
+          { label: '结算状态', prop: 'settlementStatus', width: 140 },
+          { label: '结算时间', prop: 'settledAt', width: 155 },
+          { label: '说明', prop: 'remark', width: 260, formatter: row => row.remark || '-' }
+        ])
+      }
+      if (this.activeTab === 'specialLessonOrders') {
+        return base.concat([
+          { label: '销售人', prop: 'salesCoachName', width: 110, formatter: row => row.salesCoachName || '系统' },
+          amount('实付金额', 'paidAmount'),
+          amount('结算金额', 'settlementAmount'),
+          amount('退费金额', 'refundAmount'),
+          { label: '总课时', prop: 'totalLessons', width: 90 },
+          { label: '剩余课时', prop: 'remainingLessons', width: 90 },
+          amount('已结算总金额', 'settledAmount'),
+          ended
         ])
       }
       if (this.activeTab === 'salesDetails') {
         return base.concat([
           { label: '销售教练', prop: 'coachName', width: 110 },
           amount('本次实收金额', 'receivedAmount'),
+          amount('结算金额', 'settlementAmount'),
           { label: '实际配置比例', prop: 'salesRate', width: 120, formatter: row => row.salesRate == null ? '待配置' : Number(row.salesRate) + '%' },
           amount('销售提成到账', 'actualAmount'),
           { label: '结算状态', prop: 'settlementStatus', width: 150 },
@@ -248,13 +299,14 @@ export default {
   beforeDestroy () {
     this.exportCancelled = true
     this.requestSeq++
+    this.summarySeq++
     this.coachSeq++
   },
   methods: {
     async exportReport () {
       if (this.exporting) return
       const params = this.params()
-      if (!params.beginDate || !params.endDate) return this.$message.warning('请选择购买日期')
+      if (!params.beginDate || !params.endDate) return this.$message.warning('请选择' + this.dateFilterLabel)
       const tab = this.activeTab
       const columns = this.columns.slice()
       const title = this.tabs.find(item => item.value === tab).label
@@ -276,35 +328,6 @@ export default {
       const amount = Number(value || 0)
       return Number.isFinite(amount) ? amount.toFixed(2) : '0.00'
     },
-    repairMoney (value) {
-      return value == null || value === '' ? '待核对' : '¥' + this.money(value)
-    },
-    async previewRepairs () {
-      this.repairVisible = true
-      this.repairLoading = true
-      try {
-        const res = await this.apis.privateSettlement_repairPreview(this.params())
-        this.repairRows = res.list || []
-      } catch (e) {
-        this.repairRows = []
-        this.$message.error((e && (e.msg || e.message)) || '补差方案加载失败')
-      } finally { this.repairLoading = false }
-    },
-    async applyRepair (row) {
-      if (this.repairBusy || row.status !== 'ready') return
-      this.repairBusy = true
-      try {
-        await this.$confirm('本次差额 ' + this.repairMoney(row.differenceAmount) + '，执行后同步教练收入与余额，并保留原流水及补差审计。确认按当前预览方案执行？', '执行补差', { type: 'warning' })
-      } catch (e) { this.repairBusy = false; return }
-      try {
-        await this.apis.privateSettlement_repair({ targetType: row.targetType, id: row.id, planHash: row.planHash })
-        this.$message.success('补差已完成；重复请求不会重复到账')
-        this.loadPage()
-        await this.previewRepairs()
-      } catch (e) {
-        this.$message.error((e && (e.msg || e.message)) || '补差未完成，请刷新核对')
-      } finally { this.repairBusy = false }
-    },
     commissionText (row, type) {
       const value = row[type + 'Amount']
       if (row.commissionBreakdown === 'gradeOnly' && type === 'course') return '历史未计提（待核对）'
@@ -319,43 +342,92 @@ export default {
       return row.settlementStatus === '结算中' ? row.settlementStatus : '结算中'
     },
     params () {
-      return Object.assign({}, this.filters, { beginDate: (this.dateRange || [])[0] || '', endDate: (this.dateRange || [])[1] || '', page: this.pagination.offset, limit: this.pagination.limit })
+      const classRange = this.classDateRange || []
+      const payload = Object.assign({}, this.filters, {
+        beginDate: (this.dateRange || [])[0] || '',
+        endDate: (this.dateRange || [])[1] || '',
+        page: this.pagination.offset,
+        limit: this.pagination.limit
+      })
+      if (this.isLessonDetailTab && classRange[0] && classRange[1]) {
+        payload.classBeginDate = classRange[0]
+        payload.classEndDate = classRange[1]
+      }
+      if (!this.isOrderTab) {
+        delete payload.settlementStatus
+        delete payload.salesCoachName
+      }
+      return payload
     },
     reset () {
       this.initDate()
-      this.filters = { storeId: '', coachId: '', productName: '', orderNo: '' }
+      this.classDateRange = []
+      this.filters = {
+        storeId: '',
+        coachId: '',
+        memberPhone: '',
+        productName: '',
+        orderNo: '',
+        settlementStatus: '',
+        salesCoachName: ''
+      }
       this.query()
     },
     query () {
       this.pagination.offset = 1
+      this.pagination.page = 1
       this.pagination.pageNum = 1
+      this.loadSummary()
       this.loadPage()
     },
     changeTab () {
       this.rows = []
-      this.query()
+      this.pagination.offset = 1
+      this.pagination.page = 1
+      this.pagination.pageNum = 1
+      this.loadPage()
+    },
+    async loadSummary () {
+      const seq = ++this.summarySeq
+      const params = this.params()
+      this.summaryLoading = true
+      this.summaryReady = false
+      try {
+        const res = await this.apis.privateSettlement_summary(params)
+        if (seq !== this.summarySeq) return
+        if (!res || !res.summary) throw new Error('汇总数据返回异常')
+        this.summary = res.summary
+        this.summaryReady = true
+      } catch (e) {
+        if (seq === this.summarySeq) {
+          this.summary = {}
+          this.summaryReady = false
+        }
+      } finally {
+        if (seq === this.summarySeq) this.summaryLoading = false
+      }
     },
     async loadPage (page) {
       if (page && page.page) this.pagination.offset = page.page
+      if (page && page.limit) this.pagination.limit = page.limit
+      this.pagination.page = this.pagination.offset
       this.pagination.pageNum = this.pagination.offset
       this.pagination.pageSize = this.pagination.limit
       const seq = ++this.requestSeq
       const params = this.params()
       const tab = this.activeTab
       this.loading = true
-      this.summaryReady = false
       this.loadError = ''
       try {
-        const results = await Promise.all([this.apis.privateSettlement_summary(params), this.apis['privateSettlement_' + tab](params)])
+        const res = await this.apis['privateSettlement_' + tab](params)
         if (seq !== this.requestSeq) return
-        if (!results[0].summary || !results[1].page) throw new Error('结算数据返回异常，请重新登录后查询')
-        this.summary = results[0].summary
-        this.summaryReady = true
-        this.rows = (results[1].page && results[1].page.list) || []
-        this.pagination.total = (results[1].page && results[1].page.totalCount) || 0
+        if (!res || !res.page) throw new Error('结算数据返回异常，请重新登录后查询')
+        this.rows = (res.page && res.page.list) || []
+        this.pagination.total = (res.page && res.page.totalCount) || 0
       } catch (e) {
         if (seq === this.requestSeq) {
-          this.rows = []; this.summary = {}; this.pagination.total = 0
+          this.rows = []
+          this.pagination.total = 0
           this.loadError = '结算数据加载失败，请重新登录或重试查询；当前金额尚未取得。'
         }
       } finally {
@@ -376,29 +448,6 @@ export default {
         if (seq === this.coachSeq) this.coaches = []
       } finally {
         if (seq === this.coachSeq) this.coachLoading = false
-      }
-    },
-    openActual (row) {
-      this.adjustForm = Object.assign({}, row, { expectedActualAmount: row.actualAmount, actualAmount: this.money(row.actualAmount), remark: '' })
-      this.adjustVisible = true
-    },
-    async saveActual () {
-      if (this.adjustLoading || !this.adjustForm) return
-      const form = this.adjustForm
-      if (!/^\d+(\.\d{1,2})?$/.test(String(form.actualAmount)) || Number(form.actualAmount) > Number(form.calculatedAmount)) {
-        return this.$message.warning('实际金额须为非负数，最多两位小数，且不能超过系统计算金额')
-      }
-      if (!form.remark) return this.$message.warning('请填写调整原因')
-      this.adjustLoading = true
-      try {
-        await this.apis.privateSettlement_adjustActual({ id: form.id, actualAmount: form.actualAmount, expectedActualAmount: form.expectedActualAmount, remark: form.remark })
-        this.$message.success('实际结算金额已调整')
-        this.adjustVisible = false
-        this.loadPage()
-      } catch (e) {
-        this.$message.error((e && (e.msg || e.message)) || '调整未完成，请刷新核对后重试')
-      } finally {
-        this.adjustLoading = false
       }
     },
     openIncome () {
@@ -432,6 +481,7 @@ export default {
         await this.apis.privateSettlement_saveIncomeAdjustment(payload)
         this.$message.success(payload.id ? '收入记录已修改，差额已同步' : '收入登记已保存')
         this.incomeVisible = false
+        this.loadSummary()
         this.loadPage()
       } catch (e) {
         this.$message.error((e && (e.msg || e.message)) || '登记结果未确认，可在当前表单重试')

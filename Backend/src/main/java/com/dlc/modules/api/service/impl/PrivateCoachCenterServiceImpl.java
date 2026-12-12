@@ -349,7 +349,14 @@ public class PrivateCoachCenterServiceImpl implements PrivateCoachCenterService 
             return null;
         }
         String value = type.trim().toLowerCase();
-        if (!"lesson".equals(value) && !"sale".equals(value) && !"other".equals(value)) {
+        if ("all".equals(value)) {
+            return null;
+        }
+        if (!"lesson".equals(value)
+                && !"lesson_single".equals(value)
+                && !"lesson_monthly".equals(value)
+                && !"sale".equals(value)
+                && !"other".equals(value)) {
             throw new RRException("收入类型参数非法");
         }
         return value;

@@ -164,7 +164,7 @@
 	</view>
 
 	<view class="coupon flx_center" @click="goCoupon" v-if="user['type'] != 2 && checkEnv('sys:store:list,sys:sysCoupon:send')">
-		<image src="/static/coupon.png" style="width: 40rpx;height: 30rpx;margin-right: 20rpx;"></image>
+		<image :src="couponImage" style="width: 40rpx;height: 30rpx;margin-right: 20rpx;"></image>
 		<text style="margin-right: auto;">发放优惠券</text>
 		<uv-icon name="arrow-right" color="#333" size="14"></uv-icon>
 	</view>
@@ -180,7 +180,7 @@
 						<view class="flx_between store-item" @click="selectStore(item)">
 							<text :class="{ 'active-store-text': isStoreSelected(item) }">{{ item['storeName'] }}</text>
 							<image
-								src="/static/select.png"
+								:src="selectImage"
 								style="width: 32rpx;height: 24rpx;"
 								v-if="isStoreSelected(item)"
 							/>
@@ -195,6 +195,8 @@
 
 <script setup>
 	import { computed, ref } from 'vue'
+	import couponImage from '../../src-assets/coupon.png'
+	import selectImage from '../../src-assets/select.png'
 	import dayjs from 'dayjs'
 	import { onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 	import {

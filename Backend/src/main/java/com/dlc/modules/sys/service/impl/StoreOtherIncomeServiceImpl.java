@@ -61,10 +61,18 @@ public class StoreOtherIncomeServiceImpl implements StoreOtherIncomeService {
     @Override
     public Map<String, Object> queryPage(SysUserEntity user, Integer recordType, Long storeAddrId,
                                          String sdate, String edate, String keyword, Integer page, Integer limit) {
+        return queryPage(user, recordType, storeAddrId, sdate, edate, keyword, page, limit, false);
+    }
+
+    @Override
+    public Map<String, Object> queryPage(SysUserEntity user, Integer recordType, Long storeAddrId,
+                                         String sdate, String edate, String keyword, Integer page, Integer limit, boolean allTime) {
         int normalizedType = normalizeRecordType(recordType);
         StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(user, storeAddrId);
         List<Long> storeIds = scope.isUnrestricted() ? null : new ArrayList<Long>(scope.getStoreAddrIds());
-        String[] range = normalizeDateRange(sdate, edate);
+        String[] range = (allTime && StringUtils.isBlank(sdate) && StringUtils.isBlank(edate))
+                ? new String[] { null, null }
+                : normalizeDateRange(sdate, edate);
 
         int currentPage = (page == null || page < 1) ? DEFAULT_PAGE : page;
         int pageSize = (limit == null || limit < 1) ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
@@ -291,6 +299,65 @@ public class StoreOtherIncomeServiceImpl implements StoreOtherIncomeService {
         return result;
     }
 
+    @Override
+    public Map<String, Object> queryAuditLogs(SysUserEntity user, Integer recordType, String actionType, Long storeAddrId,
+                                              String sdate, String edate, String keyword, Integer page, Integer limit) {
+        StoreScopeHelper.StoreScope scope = StoreScopeHelper.resolveStoreAddrScope(user, storeAddrId);
+        List<Long> storeIds = scope.isUnrestricted() ? null : new ArrayList<Long>(scope.getStoreAddrIds());
+
+        Integer normalizedType = null;
+        if (recordType != null) {
+            normalizedType = normalizeRecordType(recordType);
+        }
+        String normalizedAction = null;
+        if (StringUtils.isNotBlank(actionType)) {
+            String upper = actionType.trim().toUpperCase();
+            if (!"UPDATE".equals(upper) && !"DELETE".equals(upper)) {
+                throw new RRException("操作类型不合法");
+            }
+            normalizedAction = upper;
+        }
+        String[] range = (StringUtils.isBlank(sdate) && StringUtils.isBlank(edate))
+                ? new String[] { null, null }
+                : normalizeDateRange(sdate, edate);
+
+        int currentPage = (page == null || page < 1) ? DEFAULT_PAGE : page;
+        int pageSize = (limit == null || limit < 1) ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
+        long offsetLong = ((long) currentPage - 1) * pageSize;
+
+        Map<String, Object> query = new HashMap<String, Object>();
+        query.put("recordType", normalizedType);
+        query.put("actionType", normalizedAction);
+        query.put("storeAddrIds", storeIds);
+        query.put("sdate", range[0]);
+        query.put("edate", range[1]);
+        if (StringUtils.isNotBlank(keyword)) {
+            query.put("keyword", keyword.trim());
+        }
+
+        long totalCount = storeOtherIncomeDao.countAuditLogs(query);
+        List<Map<String, Object>> list;
+        if (totalCount == 0L || offsetLong >= totalCount) {
+            list = Collections.emptyList();
+        } else {
+            query.put("offset", (int) offsetLong);
+            query.put("limit", pageSize);
+            list = storeOtherIncomeDao.queryAuditLogs(query);
+            if (list == null) {
+                list = Collections.emptyList();
+            }
+        }
+
+        int totalPage = totalCount == 0L ? 0 : (int) ((totalCount + pageSize - 1L) / pageSize);
+        Map<String, Object> result = new LinkedHashMap<String, Object>();
+        result.put("totalCount", totalCount);
+        result.put("list", list);
+        result.put("page", currentPage);
+        result.put("limit", pageSize);
+        result.put("totalPage", totalPage);
+        return result;
+    }
+
     private boolean isHistoryAdmin(SysUserEntity user) {
         if (StoreScopeHelper.isSuperAdmin(user)) {
             return true;
@@ -333,7 +400,12 @@ public class StoreOtherIncomeServiceImpl implements StoreOtherIncomeService {
 
         BigDecimal amount = parseAmount(body.get("amount"), isRefund ? "退费金额" : "收款金额");
         String payMethod = cleanRequiredText(body.get("payMethod"), isRefund ? "请填写退费方式" : "请填写收款方式", 64);
-        String itemName = cleanRequiredText(body.get("itemName"), isRefund ? "请填写退费项目" : "请填写收入项目", 128);
+        String itemName;
+        if (isRefund && (body.get("itemName") == null || StringUtils.isBlank(body.get("itemName").toString()))) {
+            itemName = "退费";
+        } else {
+            itemName = cleanRequiredText(body.get("itemName"), isRefund ? "请填写退费项目" : "请填写收入类目", 128);
+        }
         String incomeTime = normalizeIncomeTime(body.get("incomeTime"), canEditHistory);
         String remark = cleanOptionalText(body.get("remark"), 500);
         String voucherUrls = normalizeVoucherUrls(body.get("voucherUrls"));

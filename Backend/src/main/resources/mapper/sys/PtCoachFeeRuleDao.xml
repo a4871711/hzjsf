@@ -125,6 +125,7 @@
                f.commission_rate as commissionRate,
                f.standard_lesson_count as standardLessonCount,
                f.below_standard_lesson_fee as belowStandardLessonFee,
+               f.special_cycle_config as specialCycleConfig,
                f.effective_time as effectiveTime,
                f.status as status,
                f.created_by as createdBy,
@@ -159,7 +160,7 @@
             </if>
         </where>
          group by f.rule_name, f.rule_type, f.lesson_fee, f.commission_rate,
-                  f.standard_lesson_count, f.below_standard_lesson_fee,
+                  f.standard_lesson_count, f.below_standard_lesson_fee, f.special_cycle_config,
                   f.effective_time, f.status, f.created_by, f.created_at,
                   (f.product_type_id = 0)
          order by max(f.id) desc
@@ -189,7 +190,7 @@
                     </if>
                 </where>
                  group by f.rule_name, f.rule_type, f.lesson_fee, f.commission_rate,
-                          f.standard_lesson_count, f.below_standard_lesson_fee,
+                          f.standard_lesson_count, f.below_standard_lesson_fee, f.special_cycle_config,
                           f.effective_time, f.status, f.created_by, f.created_at,
                           (f.product_type_id = 0)
                ) grouped_rule
@@ -198,12 +199,12 @@
     <insert id="save" parameterType="com.dlc.modules.sys.entity.PtCoachFeeRuleEntity" useGeneratedKeys="true" keyProperty="id">
         insert into pt_coach_fee_rule
         (`coach_id`, `product_type_id`, `store_id`, `rule_name`, `rule_type`, `lesson_fee`,
-         `commission_rate`, `standard_lesson_count`, `below_standard_lesson_fee`,
+         `commission_rate`, `standard_lesson_count`, `below_standard_lesson_fee`, `special_cycle_config`,
          `effective_time`, `status`,
          `created_by`, `created_at`, `updated_by`, `updated_at`)
         values
         (#{coachId}, #{productTypeId}, #{storeId}, #{ruleName}, #{ruleType}, #{lessonFee},
-         #{commissionRate}, #{standardLessonCount}, #{belowStandardLessonFee},
+         #{commissionRate}, #{standardLessonCount}, #{belowStandardLessonFee}, #{specialCycleConfig},
          #{effectiveTime}, #{status},
          #{createdBy}, #{createdAt}, #{updatedBy}, #{updatedAt})
     </insert>
@@ -223,6 +224,12 @@
             <if test="ruleType != null and ruleType != 3">
                 `standard_lesson_count` = NULL,
                 `below_standard_lesson_fee` = NULL,
+            </if>
+            <if test="ruleType != null and ruleType == 4">
+                `special_cycle_config` = #{specialCycleConfig},
+            </if>
+            <if test="ruleType != null and ruleType != 4">
+                `special_cycle_config` = NULL,
             </if>
             <if test="effectiveTime != null">`effective_time` = #{effectiveTime},</if>
             <if test="status != null">`status` = #{status},</if>

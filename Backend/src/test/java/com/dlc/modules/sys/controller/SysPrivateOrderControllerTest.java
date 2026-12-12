@@ -48,6 +48,7 @@ public class SysPrivateOrderControllerTest {
         row.put("discountAmount", "100.00");
         row.put("payableAmount", "2900.00");
         row.put("paidAmount", "2900.00");
+        row.put("settlementAmount", "2800.00");
         row.put("recordPaidAmount", "1000.00");
         row.put("refundAmount", "0.00");
         row.put("benefitId", 1L);
@@ -71,8 +72,8 @@ public class SysPrivateOrderControllerTest {
 
         assertArrayEquals(new String[] {
                 "PT202608180001", "张三", "13800000000", "私教体验课", "私教商品", "一对一",
-                "城市风景店", "普通", "微信", "3000.00", "100.00", "2900.00", "1000.00", "0.00",
-                "9/10", "2027-08-18 23:59:59", "已结清", "2026-09-18 10:00:00",
+                "城市风景店", "普通", "微信", "3000.00", "100.00", "2900.00", "1000.00", "2800.00", "0.00",
+                "9/10", "2027-08-18 23:59:59", "已结清", "2026-08-18 10:00:00", "2026-09-18 10:00:00",
                 "2026-09-18 10:01:00", "2026-08-18 10:02:00", "", "微信支付", "李教练",
                 "分期第二期", "第2期", "PTPAY202609180001"
         }, values[0]);

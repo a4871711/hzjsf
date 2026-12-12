@@ -58,10 +58,29 @@
 				</view>
 				<view class="detail-main">
 					<view class="detail-title">{{ typeLabel(item) }}</view>
-					<view class="detail-time">{{ item.transactionTime || '-' }}</view>
-					<view class="detail-reason">结算门店：{{ item.storeName || '未指定门店' }}</view>
-					<view class="detail-order" v-if="item.orderNo">订单号：{{ item.orderNo }}</view>
-					<view class="detail-reason" v-if="item.reason">{{ item.reason }}</view>
+					<template v-if="isMonthlyLesson(item)">
+						<view class="detail-time">开课时间：{{ item.courseStartTime || '-' }}</view>
+						<view class="detail-time">结算时间：{{ item.transactionTime || '-' }}</view>
+						<view class="detail-reason">结算门店：{{ item.storeName || '未指定门店' }}</view>
+						<view class="detail-reason">会员手机号码：{{ item.memberMobile || '-' }}</view>
+						<view class="detail-order" v-if="item.orderNo">订单号：{{ item.orderNo }}</view>
+						<view class="detail-reason">{{ displayReason(item) }}</view>
+					</template>
+					<template v-else-if="isSingleLesson(item)">
+						<view class="detail-time">结算时间：{{ item.transactionTime || '-' }}</view>
+						<view class="detail-time">上课时间：{{ item.classTime || '-' }}</view>
+						<view class="detail-reason">结算门店：{{ item.storeName || '未指定门店' }}</view>
+						<view class="detail-reason">会员手机号码：{{ item.memberMobile || '-' }}</view>
+						<view class="detail-order" v-if="item.orderNo">订单号：{{ item.orderNo }}</view>
+						<view class="detail-reason">{{ displayReason(item) }}</view>
+					</template>
+					<template v-else>
+						<view class="detail-time">结算时间：{{ item.transactionTime || '-' }}</view>
+						<view class="detail-reason">结算门店：{{ item.storeName || '未指定门店' }}</view>
+						<view class="detail-reason" v-if="item.memberMobile">会员手机号码：{{ item.memberMobile }}</view>
+						<view class="detail-order" v-if="item.orderNo">订单号：{{ item.orderNo }}</view>
+						<view class="detail-reason" v-if="displayReason(item)">{{ displayReason(item) }}</view>
+					</template>
 				</view>
 				<view class="detail-side">
 					<text class="amount" :class="{ refund: Number(item.amount) < 0 }">{{ Number(item.amount) >= 0 ? '+' : '' }}¥{{ money(item.amount) }}</text>
@@ -150,15 +169,15 @@
 				page: 1,
 				limit: 15,
 				hasMore: false,
-				type: '',
+				type: 'lesson_single',
 				summary: {},
 				list: [],
 				withdrawVisible: false,
 				withdrawSubmitting: false,
 				withdrawForm: { amount: '', accountName: '', bankName: '', bankCardNo: '' },
 				tabs: [
-				{ value: '', label: '全部' },
-				{ value: 'lesson', label: '授课提成' },
+				{ value: 'lesson_single', label: '节次授课提成' },
+				{ value: 'lesson_monthly', label: '包月授课提成' },
 				{ value: 'sale', label: '销售提成/退费' },
 				{ value: 'other', label: '其它收入' },
 				{ value: 'withdrawal', label: '提现记录' }
@@ -309,12 +328,34 @@
 			withdrawalStatusLabel(status) {
 				return ({ 0: '待审核', 1: '已驳回', 2: '已通过' })[Number(status)] || '未知';
 			},
+			isSingleLesson(item) {
+				if (!item) return false;
+				if (item.lessonKind === 'single') return true;
+				return /^PT_LESSON_/.test(String(item.transactionNumber || ''));
+			},
+			isMonthlyLesson(item) {
+				if (!item) return false;
+				if (item.lessonKind === 'monthly') return true;
+				return /^PT_MONTHLY_/.test(String(item.transactionNumber || ''));
+			},
+			displayReason(item) {
+				if (!item) return '';
+				if (this.isSingleLesson(item)) {
+					return '按节课程分成+等级提成';
+				}
+				if (this.isMonthlyLesson(item)) {
+					return '课程分成+等级提成';
+				}
+				const raw = String(item.reason || '').trim();
+				return raw.replace(/（等级基数策略：[^）]*）/g, '').trim();
+			},
 			typeLabel(item) {
 				const number = String(item.transactionNumber || '');
-				if (item.incomeType === 'lesson') {
-					const direction = Number(item.tradeType) === 2 ? '扣减' : '增加';
-					if (number.indexOf('PT_MONTHLY_ADJUST_') === 0) return '授课提成调整（' + direction + '）';
-					if (/^PT_(LESSON|MONTHLY)_REPAIR_/.test(number)) return '授课提成补差（' + direction + '）';
+				if (this.isSingleLesson(item)) {
+					return Number(item.tradeType) === 2 ? '节次授课提成退款' : '节次授课提成';
+				}
+				if (this.isMonthlyLesson(item)) {
+					return Number(item.tradeType) === 2 ? '包月授课提成退款' : '包月授课提成';
 				}
 				if (item.incomeType === 'other') {
 					if (number.indexOf('PT_OTHER_SUBSIDY_') === 0) return '补贴';

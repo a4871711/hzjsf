@@ -9,7 +9,7 @@
 				</view>
 				<view class="tag-row">
 					<text class="tag primary">私教课程</text>
-					<text class="tag">{{ serviceTypeText(product.serviceType) }}</text>
+					<text class="tag">{{ serviceTypeText(product.serviceType, product.bookingCapacity) }}</text>
 				</view>
 				<view class="product-meta">
 					<text v-if="Number(product.lessonLimitType) === 2">不限总课次 · </text><text v-else-if="Number(product.lessonCountVisible) !== 0">{{ product.lessonCount || 0 }} 课时 · </text>单次 {{ product.durationMinutes || 0 }} 分钟 · 有效期 {{ validityText(product.validityDays) }}
@@ -473,8 +473,10 @@
 			delay(ms) {
 				return new Promise((resolve) => setTimeout(resolve, ms));
 			},
-			serviceTypeText(value) {
-				return Number(value) === 2 ? '一对多' : '一对一';
+			serviceTypeText(value, capacity) {
+				if (Number(value) !== 2) return '一对一';
+				const cap = Number(capacity);
+				return cap > 1 ? ('一对' + cap) : '一对多';
 			},
 			validityText(value) {
 				return Number(value) === -1 ? '长期' : (Number(value || 0) + ' 天');

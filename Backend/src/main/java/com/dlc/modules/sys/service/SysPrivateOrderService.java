@@ -47,6 +47,9 @@ public interface SysPrivateOrderService {
     /** 保存或清空订单备注，保留销售归属、权益和账务数据。 */
     void updateRemark(Long orderId, String remark, Long operatorId, String storeIds);
 
+    /** 修改订单结算金额（可大于或小于商品售卖金额），同步重算未结包月周期分摊金额。 */
+    void updateSettlementAmount(Long orderId, BigDecimal settlementAmount, Long operatorId, String storeIds);
+
     /** 隐藏或恢复会员端订单展示，后台数据与权益保持不变。 */
     void setClientHidden(Long orderId, Integer clientHidden, Long operatorId, String storeIds);
 

@@ -119,7 +119,17 @@
 			},
 			customPickerStart() {
 				const slot = this.selectedBaseSlot;
-				return slot ? (slot.scheduleStartTime || slot.startTime) : '00:00';
+				const scheduleStart = slot ? (slot.scheduleStartTime || slot.startTime) : '00:00';
+				if (this.date === this.today) {
+					const now = new Date();
+					const nowMin = now.getHours() * 60 + now.getMinutes() + 1;
+					const schedMin = this.timeToMinutes(scheduleStart);
+					if (nowMin > schedMin && nowMin < 24 * 60) {
+						const p = (n) => n < 10 ? '0' + n : '' + n;
+						return p(Math.floor(nowMin / 60)) + ':' + p(nowMin % 60);
+					}
+				}
+				return scheduleStart;
 			},
 			customPickerEnd() {
 				const slot = this.selectedBaseSlot;
@@ -293,8 +303,17 @@
 				this.slotIndex = index;
 				this.customStartTime = slot.startTime;
 			},
+			isPastSlot(dateStr, timeStr) {
+				if (!dateStr || !timeStr) return false;
+				const target = new Date(String(dateStr).replace(/-/g, '/') + ' ' + timeStr + ':00');
+				return !isNaN(target.getTime()) && target.getTime() <= Date.now();
+			},
 			onCustomTimeChange(e) {
 				const startTime = e && e.detail ? e.detail.value : '';
+				if (this.isPastSlot(this.date, startTime)) {
+					this.config.Toast('不可预约已过去的时间段');
+					return;
+				}
 				if (!this.addMinutes(startTime, this.slotDurationMinutes)) {
 					this.config.Toast('课程结束时间不能跨天');
 					return;
@@ -304,6 +323,10 @@
 			confirmBook() {
 				if (this.submitting || !this.selectedSlot || !this.selectedCoach || !this.selectedStore) return;
 				const slot = this.selectedSlot;
+				if (this.isPastSlot(slot.date || this.date, slot.startTime)) {
+					this.config.Toast('不可预约已过去的时间段');
+					return;
+				}
 				uni.showModal({
 					title: '确认预约',
 					content: this.date + ' ' + slot.startTime + '-' + slot.endTime + '\n' + this.selectedCoach.coachName + ' · ' + this.selectedStore.storeName + (this.coachBooking ? '\n到店后请会员扫描门店上课码签课。' : ''),

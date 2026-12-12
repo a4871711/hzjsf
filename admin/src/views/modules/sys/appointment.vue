@@ -212,7 +212,7 @@
     <el-drawer title="教练代约课" :visible.sync="bookVisible" size="480px" :append-to-body="true">
       <div class="book-wrap">
         <el-alert type="info" :closable="false" show-icon
-          title="教练和会员可按姓名、手机号或 ID 搜索；提交后由后端校验商品匹配、权益课时与时段容量。"
+          title="教练和会员可按姓名、手机号或 ID 搜索；后台代约支持预约已过去的任意时间段（教练端不可预约过去时间）。"
           style="margin-bottom:16px" />
         <el-form :model="bookForm" label-width="100px" size="medium">
           <el-form-item label="教练" required>
@@ -289,6 +289,7 @@
               v-model="bookForm.startTime"
               format="HH:mm"
               value-format="HH:mm"
+              @change="onBookStartTimeChange"
               placeholder="开始时间"
               style="width:160px">
             </el-time-picker>
@@ -843,10 +844,28 @@ export default {
         if (seq === this.bookingStoreSeq) this.bookingStoreLoading = false;
       }
     },
+    onBookStartTimeChange(val) {
+      if (!val) return;
+      var parts = String(val).split(':');
+      if (parts.length !== 2) return;
+      var startMin = Number(parts[0]) * 60 + Number(parts[1]);
+      var prod = (this.productOptions || []).find(item => item.id === this.bookForm.productId);
+      var duration = (prod && Number(prod.durationMinutes) > 0) ? Number(prod.durationMinutes) : 60;
+      var endMin = Math.min(23 * 60 + 59, startMin + duration);
+      if (!this.bookForm.endTime || this.bookForm.endTime <= val) {
+        var hh = String(Math.floor(endMin / 60)).padStart(2, '0');
+        var mm = String(endMin % 60).padStart(2, '0');
+        this.bookForm.endTime = hh + ':' + mm;
+      }
+    },
     submitBook() {
       var f = this.bookForm;
       if (!f.coachId || !f.memberId || !f.productId || !f.storeId || !f.appointmentDate || !f.startTime || !f.endTime) {
         this.$message.warning('请完整填写教练/会员/商品/上课门店/日期/时段');
+        return;
+      }
+      if (f.startTime >= f.endTime) {
+        this.$message.warning('结束时间必须晚于开始时间');
         return;
       }
       this.bookLoading = true;

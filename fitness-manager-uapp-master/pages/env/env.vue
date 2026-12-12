@@ -1,7 +1,7 @@
 <template>
 	<view>
 		<view>
-			<image src="/static/logo.png" class="logo"></image>
+			<image :src="logoImage" class="logo"></image>
 		</view>
 		<view style="margin-left: 100rpx;text-align: left;">
 			<view class="">矢力健身管理端，</view>
@@ -13,7 +13,8 @@
 </template>
 
 <script setup>
-	
+	import logoImage from '../../src-assets/logo.png'
+
 	function logout() {
 		uni.showModal({
 			title: '确定',

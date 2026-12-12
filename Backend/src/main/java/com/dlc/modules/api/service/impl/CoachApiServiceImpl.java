@@ -182,9 +182,16 @@ public class CoachApiServiceImpl implements CoachApiService {
                 LocalDateTime slotEnd = cursor.plusMinutes(duration);
                 if (!slotStart.isBefore(cutoff)) {
                     // 【统一余量口径,第14步接入】与预约下单护栏共用 countOccupied 同一条 COUNT SQL,
-                    // 已占用=状态 IN (1已预约,3已完成,4爽约),排除已取消;仅返回余量>0 的时段(5.1.B)
-                    int used = ptPrivateAppointmentDao.countOccupied(coachId, date,
-                            slotStart.format(TIME_FMT), slotEnd.format(TIME_FMT));
+                    // 已占用=状态 IN (1已预约,3已完成,4爽约,5待确认),排除已取消;且教练在其它门店该时段已有预约时本门店不展示
+                    int startMin = slotStart.getHour() * 60 + slotStart.getMinute();
+                    int endMin = slotEnd.getHour() * 60 + slotEnd.getMinute();
+                    String conflictStart = LocalTime.of(Math.max(0, startMin - gap) / 60, Math.max(0, startMin - gap) % 60).format(TIME_FMT);
+                    String conflictEnd = LocalTime.of(Math.min(23 * 60 + 59, endMin + gap) / 60, Math.min(23 * 60 + 59, endMin + gap) % 60).format(TIME_FMT);
+                    if (ptPrivateAppointmentDao.countOccupiedOtherStore(coachId, date, conflictStart, conflictEnd, storeId) > 0) {
+                        cursor = slotEnd.plusMinutes(gap);
+                        continue;
+                    }
+                    int used = ptPrivateAppointmentDao.countOccupied(coachId, date, conflictStart, conflictEnd);
                     int remaining = capacity - used;
                     if (remaining > 0) {
                         PtAvailableSlotVo vo = new PtAvailableSlotVo();

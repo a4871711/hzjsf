@@ -77,6 +77,12 @@
            AND md.lesson_count=(SELECT COUNT(*) <include refid="MonthlySnapshotAppointments"/>)
          ORDER BY md.id DESC LIMIT 1)
     </sql>
+    <sql id="SpecialSnapshotCost">
+        (SELECT sd.actual_amount
+         FROM pt_private_settlement_detail sd
+         WHERE sd.appointment_id = a.id AND sd.settlement_type = 3
+         ORDER BY sd.id DESC LIMIT 1)
+    </sql>
     <sql id="LessonRuleValid">
         ((fr.commission_rate&gt;0 AND fr.commission_rate&lt;=100)
           OR (IFNULL(fr.commission_rate,0)=0 AND fr.lesson_fee&gt;0))
@@ -91,6 +97,8 @@
         (CASE WHEN o.order_source=1 THEN 0
           WHEN o.settlement_version=1 AND o.settlement_mode=2
             THEN CASE WHEN <include refid="MonthlySnapshotCost"/> IS NULL THEN 1 ELSE 0 END
+          WHEN o.settlement_version=1 AND o.settlement_mode=3
+            THEN CASE WHEN <include refid="SpecialSnapshotCost"/> IS NULL THEN 1 ELSE 0 END
           WHEN IFNULL((SELECT CASE WHEN <include refid="LessonRuleValid"/>
                 AND (o.settlement_version&lt;&gt;1 OR o.settlement_mode&lt;&gt;1
                   OR <include refid="LessonGradeRate"/> BETWEEN 0 AND 100) THEN 1 ELSE 0 END
@@ -99,15 +107,16 @@
     <sql id="RowCost">
         ( CASE WHEN o.order_source=1 THEN 0
           WHEN o.settlement_version=1 AND o.settlement_mode=2 THEN IFNULL(<include refid="MonthlySnapshotCost"/>,0)
+          WHEN o.settlement_version=1 AND o.settlement_mode=3 THEN IFNULL(<include refid="SpecialSnapshotCost"/>,0)
           ELSE IFNULL((
             SELECT CASE
                      WHEN NOT IFNULL(<include refid="LessonRuleValid"/>,0) THEN 0
                      WHEN o.settlement_version=1 AND o.settlement_mode=1 THEN
                        CASE WHEN <include refid="LessonGradeRate"/> BETWEEN 0 AND 100 THEN
                          CASE WHEN IFNULL(fr.commission_rate,0) &gt; 0 THEN
-                           ROUND(ROUND(o.paid_amount/o.lesson_count,8)
+                           ROUND(ROUND(COALESCE(o.settlement_amount, o.paid_amount)/o.lesson_count,8)
                              *(fr.commission_rate+<include refid="LessonGradeRate"/>)/100,2)
-                         ELSE ROUND(IFNULL(fr.lesson_fee,0)+ROUND(o.paid_amount/o.lesson_count,8)
+                         ELSE ROUND(IFNULL(fr.lesson_fee,0)+ROUND(COALESCE(o.settlement_amount, o.paid_amount)/o.lesson_count,8)
                              *<include refid="LessonGradeRate"/>/100,2) END
                        ELSE 0 END
                      WHEN IFNULL(fr.commission_rate, 0) &gt; 0
@@ -141,6 +150,12 @@
         <if test="productName != null and productName != ''">
             AND o.product_name LIKE concat('%', #{productName}, '%')
         </if>
+        <if test="orderNo != null and orderNo != ''">
+            AND o.order_no LIKE concat('%', #{orderNo}, '%')
+        </if>
+        <if test="memberPhone != null and memberPhone != ''">
+            AND o.member_mobile LIKE concat('%', #{memberPhone}, '%')
+        </if>
     </sql>
 
     <!-- 销售公共筛选: 正常购买且已产生实收的订单,按购买时间和购买门店统计。 -->
@@ -149,8 +164,8 @@
         AND o.order_source = 0
         AND o.order_status IN (1, 2, 4)
         AND o.pay_status IN (1, 2, 3)
-        AND o.created_at &gt;= #{beginDate}
-        AND o.created_at &lt; DATE_ADD(#{endDate}, INTERVAL 1 DAY)
+        AND COALESCE(o.paid_at, o.created_at) &gt;= #{beginDate}
+        AND COALESCE(o.paid_at, o.created_at) &lt; DATE_ADD(#{endDate}, INTERVAL 1 DAY)
         <if test="storeIds != null and storeIds != ''">
             AND o.store_id IN (${storeIds})
         </if>
@@ -165,6 +180,12 @@
         </if>
         <if test="productName != null and productName != ''">
             AND o.product_name LIKE concat('%', #{productName}, '%')
+        </if>
+        <if test="orderNo != null and orderNo != ''">
+            AND o.order_no LIKE concat('%', #{orderNo}, '%')
+        </if>
+        <if test="memberPhone != null and memberPhone != ''">
+            AND o.member_mobile LIKE concat('%', #{memberPhone}, '%')
         </if>
     </sql>
 
@@ -334,9 +355,10 @@
     <!-- ========== 5) 销售订单明细(一行=一笔购买订单) ========== -->
     <select id="detailReport" resultType="com.dlc.modules.sys.vo.PrivateReportDetailVo">
         SELECT
-            DATE_FORMAT(o.created_at, '%Y-%m-%d %H:%i:%s')             AS purchaseDate,
+            DATE_FORMAT(COALESCE(o.paid_at, o.created_at), '%Y-%m-%d %H:%i:%s') AS purchaseDate,
+            DATE_FORMAT(o.created_at, '%Y-%m-%d %H:%i:%s')             AS createdAt,
             sa.storeName                                               AS storeName,
-            c.coach_name                                               AS coachName,
+            COALESCE(NULLIF(TRIM(c.coach_name), ''), '系统')           AS coachName,
             o.product_name                                             AS productName,
             TRIM(CONCAT_WS(' ', NULLIF(o.member_name, ''),
                                 NULLIF(o.member_mobile, '')))           AS memberInfo,
@@ -349,6 +371,7 @@
             ROUND(IFNULL(o.original_amount, 0), 2)                      AS originalAmount,
             ROUND(IFNULL(o.discount_amount, 0), 2)                      AS discountAmount,
             ROUND(IFNULL(o.paid_amount, 0), 2)                          AS paidAmount,
+            ROUND(IFNULL(COALESCE(o.settlement_amount, o.paid_amount), 0), 2) AS settlementAmount,
             ROUND(IFNULL(o.refund_amount, 0), 2)                        AS refundAmount,
             ROUND(IFNULL(o.paid_amount - o.refund_amount, 0), 2)        AS netAmount
         FROM pt_private_order o
@@ -357,7 +380,7 @@
         <where>
             <include refid="SalesFilter"/>
         </where>
-        ORDER BY o.created_at DESC, o.id DESC
+        ORDER BY COALESCE(o.paid_at, o.created_at) DESC, o.id DESC
         <if test="offset != null and limit != null">
             LIMIT #{offset}, #{limit}
         </if>
@@ -396,6 +419,12 @@
         <if test="productName != null and productName != ''">
             AND o.product_name LIKE concat('%', #{productName}, '%')
         </if>
+        <if test="orderNo != null and orderNo != ''">
+            AND o.order_no LIKE concat('%', #{orderNo}, '%')
+        </if>
+        <if test="memberPhone != null and memberPhone != ''">
+            AND o.member_mobile LIKE concat('%', #{memberPhone}, '%')
+        </if>
         AND ( s.storeAddrId IS NULL
               OR c.id IS NULL
               OR (o.order_source&lt;&gt;1 AND <include refid="RowCostUnknown"/>=1)
@@ -431,6 +460,8 @@
                 WHEN o.lesson_count &lt;= 0    THEN '订单总课时非法(无法折算收入)'
                 WHEN o.settlement_version=1 AND o.settlement_mode=2
                                                 THEN '包月成本待核对(尚无完整分项结算快照)'
+                WHEN o.settlement_version=1 AND o.settlement_mode=3
+                                                THEN '特殊节次套餐成本待核对(尚无结算快照)'
                 WHEN o.settlement_version=1 AND o.settlement_mode=1
                      AND (<include refid="LessonGradeRate"/> IS NULL
                        OR <include refid="LessonGradeRate"/> NOT BETWEEN 0 AND 100)

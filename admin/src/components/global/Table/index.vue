@@ -272,8 +272,8 @@
 				@size-change="handleSizeChange"
 				:page-sizes="[10, 20, 50, 100]"
 				layout="total,sizes ,prev, pager, next,jumper"
-				:page-size="tablePage.pageSize"
-				:current-page="tablePage.pageNum"
+				:page-size="tablePage.pageSize || tablePage.limit || 10"
+				:current-page="tablePage.pageNum || tablePage.page || tablePage.offset || 1"
 				:total="tablePage.total"
 			></el-pagination>
 		</section>
@@ -423,16 +423,27 @@ export default {
 		handleCurrentChange(val) {
 			this.tablePage.page = val
 			this.tablePage.offset = val
+			if (this.tablePage.pageNum !== undefined) {
+				this.tablePage.pageNum = val
+			}
 			this.$emit('refresh', {
-				page: this.tablePage.page,
-				limit: this.tablePage.limit
+				page: val,
+				limit: this.tablePage.limit || this.tablePage.pageSize || 10
 			})
 		},
 		handleSizeChange(val) {
 			this.tablePage.limit = val
+			if (this.tablePage.pageSize !== undefined) {
+				this.tablePage.pageSize = val
+			}
+			this.tablePage.page = 1
+			this.tablePage.offset = 1
+			if (this.tablePage.pageNum !== undefined) {
+				this.tablePage.pageNum = 1
+			}
 			this.$emit('refresh', {
-				page: this.tablePage.page,
-				limit: this.tablePage.limit
+				page: 1,
+				limit: val
 			})
 		},
 		CurrentChange(val) {

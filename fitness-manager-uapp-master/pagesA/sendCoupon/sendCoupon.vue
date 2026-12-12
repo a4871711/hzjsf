@@ -6,11 +6,11 @@
 				<input type="text" placeholder="优惠券名称" v-model="coupon['couponTitle']" :disabled="true"/>
 			</formItem>
 			<formItem label="搜索用户" layout="left" :colon="false">
-				<input type="text" placeholder="搜索用户" v-model="searchData['phone']" @input="onInputFunc"/>
+				<input type="text" placeholder="请输入手机号搜索用户" v-model="searchData['phone']" confirm-type="search" @input="onInputFunc" @confirm="triggerSearch"/>
 			</formItem>
 			<formItem label="发放用户" layout="top" :colon="false" :border="false">
 				<view class="select-user wrap">
-					<view class="user flx" v-for="(item, index) in selectUser" :key="index">
+					<view class="user flx" v-for="(item, index) in selectUser" :key="item.userId || index">
 						<text style="margin-right: 20rpx;">{{item['phone']}}</text>
 						<uv-icon name="close-circle-fill" size="18" @click="delFunc(item.userId, index)"></uv-icon>
 					</view>
@@ -20,34 +20,38 @@
 		<view class="search-box">
 			<view class="title">搜索结果</view>
 			<jueliList ref="jueliListRef" v-model:dataList="userList" :queryFunc="getUserList" :searchData="searchData" 
-			:scrollY="true" :init="false" :refreshe="false" :customStyle="{background: '#fff'}" :addField="true"
-			height="300px">
-				<view class="search-item flx_between" v-for="(item, index) in userList" :key="index" 
+			:scrollY="true" :init="false" :customStyle="{background: '#fff'}" fieName="check"
+			height="300px" @change="syncCheckedState">
+				<view class="search-item flx_between" v-for="(item, index) in userList" :key="item.userId || index" 
 				:class="{'active-search': item.check}" @click="selectFunc(item)">
-					<text>{{item['phone']}}</text>
+					<text>{{item['phone']}}{{item['nickname'] ? '（' + item['nickname'] + '）' : ''}}</text>
 					<uv-icon name="checkbox-mark" size="18" color="#E95624" v-if="item.check"></uv-icon>
 				</view>
 			</jueliList>
 		</view>
 		
 		<view style="margin:100rpx 50rpx;">
-			<uv-button shape="circle" text="确定发放" @click="sendFunc" color="#E95624"/>
+			<uv-button shape="circle" text="确定发放" :disabled="sending" @click="sendFunc" color="#E95624"/>
 		</view>
 		
-		<uv-modal ref="modal" title="发放成功" content='优惠券已发放成功!'></uv-modal>
+		<uv-modal ref="modal" :title="modalTitle" :content="modalContent"></uv-modal>
 	</view>
 </template>
 
 <script setup>
 	import { onLoad } from '@dcloudio/uni-app'
-	import { ref, watch } from 'vue';
+	import { ref } from 'vue';
 	import { getUserList, sendCoupon } from '@/http/api.js'
 	import toolTip from '../../util/toast';
 	
 	const coupon = ref({})
 	const modal = ref()
+	const modalTitle = ref('发放成功')
+	const modalContent = ref('优惠券已发放成功!')
+	const sending = ref(false)
 	const searchData = ref({
-		phone: ''
+		phone: '',
+		limit: 20
 	})
 	const selectUser = ref([])
 	const userList = ref([])
@@ -56,55 +60,88 @@
 	onLoad(op => {
 		if(op.id) {
 			coupon.value['sysCouponId'] = op.id
-			coupon.value['couponTitle'] = decodeURIComponent(op.title)
+			try {
+				coupon.value['couponTitle'] = decodeURIComponent(op.title || '')
+			} catch (e) {
+				coupon.value['couponTitle'] = op.title || ''
+			}
 		}
 	})
 	
 	let timer = null
-	function onInputFunc(e) {
+	function triggerSearch() {
+		if(timer) {
+			clearTimeout(timer)
+			timer = null
+		}
+		searchData.value.phone = (searchData.value.phone || '').trim()
+		if(!searchData.value.phone) {
+			userList.value = []
+			return
+		}
+		jueliListRef.value && jueliListRef.value.search()
+	}
+
+	function onInputFunc() {
 		if(timer) clearTimeout(timer)
 		
 		timer = setTimeout(() => {
-			jueliListRef.value.searchFunc()
-			console.log(searchData.value['phone'])
-		}, 1000)
+			triggerSearch()
+		}, 500)
+	}
+
+	function syncCheckedState() {
+		userList.value.forEach(item => {
+			item.check = selectUser.value.some(v => String(v.userId) === String(item.userId))
+		})
 	}
 	
 	function selectFunc(item) {
-		item.check = !item.check
-		
-		if(item.check) {
-			selectUser.value.push(item)
-		}else{
-			selectUser.value.forEach((v, i) => {
-				if(v.userId == item.userId) {
-					selectUser.value.splice(i, 1)
-				}
+		const existIdx = selectUser.value.findIndex(v => String(v.userId) === String(item.userId))
+		if(existIdx === -1) {
+			item.check = true
+			selectUser.value.push({
+				userId: item.userId,
+				phone: item.phone,
+				nickname: item.nickname
 			})
+		}else{
+			item.check = false
+			selectUser.value.splice(existIdx, 1)
 		}
 	}
 	
 	function delFunc(id, index) {
-		console.log(id, index)
+		const existIdx = selectUser.value.findIndex(v => String(v.userId) === String(id))
+		if(existIdx !== -1) {
+			selectUser.value.splice(existIdx, 1)
+		}else if(index >= 0 && index < selectUser.value.length) {
+			selectUser.value.splice(index, 1)
+		}
 		userList.value.forEach(v => {
-			if(v.userId == id) {
-				v.check = !v.check
-				selectUser.value.splice(index, 1)
+			if(String(v.userId) === String(id)) {
+				v.check = false
 			}
 		})
 	}
 	
 	function sendFunc() {
+		if(sending.value) return
+		if(!coupon.value['sysCouponId']) return toolTip.error('优惠券信息缺失')
 		if(selectUser.value.length == 0) return toolTip.error('未选择发放用户')
 		
-		let userIds = []
-		selectUser.value.forEach(item => {userIds.push(item.userId)})
-		
-		// console.log(userIds.join(','))
-		// return
+		const userIds = selectUser.value.map(item => item.userId)
+		sending.value = true
 		sendCoupon({sysCouponId: coupon.value['sysCouponId'], userIds: userIds.join(',')}).then(res => {
+			const failCount = res && res.failCount ? Number(res.failCount) : 0
+			modalTitle.value = failCount > 0 ? '发放完成' : '发放成功'
+			modalContent.value = (res && res.msg) ? res.msg : '优惠券已发放成功!'
+			selectUser.value = []
+			userList.value.forEach(v => { v.check = false })
 			modal.value.open()
-		}).catch(() => {})
+		}).catch(() => {}).finally(() => {
+			sending.value = false
+		})
 	}
 	
 </script>

@@ -37,10 +37,6 @@ export const modifyPassword = (data) => {
 	return request({ method: 'post', url: '/sys/forgetPassword', data })
 }
 
-export const getAgreement = (data) => {
-	return request({ method: 'get', url: '/api/share/queryProtocol', data })
-}
-
 export const getTicket = (data) => {
 	return request({ method: 'get', url: '/sys/store/cardCountStats', data })
 }

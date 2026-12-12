@@ -16,13 +16,26 @@ public final class LessonCommissionCalculator {
         if (totalLessons <= 0 || paidAmount == null || paidAmount.signum() < 0) {
             throw new RRException("订单实收或总课时异常，无法结算");
         }
+        BigDecimal basis = paidAmount.divide(BigDecimal.valueOf(totalLessons), 8, RoundingMode.HALF_UP);
+        return calculateFromBasis(basis, 1, rule, gradeRate);
+    }
+
+    /**
+     * 基于单节待结本金（未结算总金额 ÷ 剩余课时）计算本次课程分成和等级提成。
+     * 当订单课时加减或结算金额修改时，单节本金动态调整，实现整单闭环。
+     */
+    public static Result calculateFromBasis(BigDecimal unitBasis, int lessonCount,
+                                            PtCoachFeeRuleEntity rule, BigDecimal gradeRate) {
+        if (lessonCount <= 0 || unitBasis == null || unitBasis.signum() < 0) {
+            throw new RRException("订单结算基数或课时异常，无法结算");
+        }
         if (!PrivateSettlementRules.validRate(gradeRate)) {
             throw new RRException("教练等级授课提成比例未配置或不正确");
         }
         if (rule == null) {
             throw new RRException("缺少该教练在上课门店的课程分成规则，请先配置");
         }
-        BigDecimal basis = paidAmount.divide(BigDecimal.valueOf(totalLessons), 8, RoundingMode.HALF_UP);
+        BigDecimal basis = unitBasis.multiply(BigDecimal.valueOf(lessonCount));
         BigDecimal courseRate = rule.getCommissionRate();
         if (courseRate != null && courseRate.signum() < 0) {
             throw new RRException("课程分成比例不正确");
@@ -34,9 +47,9 @@ public final class LessonCommissionCalculator {
             }
             course = basis.multiply(courseRate).divide(HUNDRED);
         } else if (rule.getLessonFee() != null && rule.getLessonFee().signum() > 0) {
-            // 既有固定课时费规则继续作为课程分成，等级奖励仍按单节实收计算。
+            // 既有固定课时费规则继续作为课程分成，等级奖励仍按单节待结基数计算。
             courseRate = null;
-            course = rule.getLessonFee();
+            course = rule.getLessonFee().multiply(BigDecimal.valueOf(lessonCount));
         } else {
             throw new RRException("课程分成规则的提成比例或固定课时费不正确");
         }

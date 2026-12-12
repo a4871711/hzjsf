@@ -39,6 +39,25 @@
       </span>
     </el-dialog>
 
+    <el-dialog title="修改结算金额" :visible.sync="settlementVisible" width="500px" :append-to-body="true" :close-on-click-modal="false" :close-on-press-escape="!settlementLoading" :show-close="!settlementLoading">
+      <div v-if="settlementRow" class="refund-tip">
+        <p>订单编号：<b>{{ settlementRow.orderNo }}</b></p>
+        <p>实付金额：<b>{{ money(settlementRow.paidAmount) }}</b>　当前结算金额：<b>{{ money(settlementRow.settlementAmount) }}</b></p>
+      </div>
+      <el-form label-width="100px" size="medium">
+        <el-form-item label="结算金额" required>
+          <el-input v-model="settlementValue" :disabled="settlementLoading" placeholder="0至99999999.99，可大于或小于商品售卖金额" style="width:320px">
+            <template slot="prepend">¥</template>
+          </el-input>
+          <div style="color:#909399;font-size:12px;line-height:18px;margin-top:6px">结算金额默认等于商品售卖金额，可修改，可大于或小于商品售卖金额；修改后将用于后续按节/周期结算。</div>
+        </el-form-item>
+      </el-form>
+      <span slot="footer">
+        <el-button :disabled="settlementLoading" @click="settlementVisible = false">取消</el-button>
+        <el-button type="primary" :loading="settlementLoading" @click="saveSettlementAmount">确认修改</el-button>
+      </span>
+    </el-dialog>
+
     <!-- 后台手工建单：直接生成已结清订单，不发起第三方支付。 -->
     <el-dialog title="新增购买记录" :visible.sync="createVisible" width="620px" :append-to-body="true">
       <el-alert
@@ -116,9 +135,15 @@
           </el-select>
         </el-form-item>
         <el-form-item label="实付金额" prop="paidAmount">
-          <el-input v-model="createForm.paidAmount" placeholder="0至99999999.99，最多两位小数" style="width:420px">
+          <el-input v-model="createForm.paidAmount" placeholder="0至99999999.99，最多两位小数" style="width:420px" @input="onCreatePaidAmountInput">
             <template slot="prepend">¥</template>
           </el-input>
+        </el-form-item>
+        <el-form-item label="结算金额" prop="settlementAmount">
+          <el-input v-model="createForm.settlementAmount" placeholder="默认商品售卖金额，可大于或小于售卖金额" style="width:420px" @input="onCreateSettlementAmountInput">
+            <template slot="prepend">¥</template>
+          </el-input>
+          <div style="color:#909399;font-size:12px;line-height:18px;margin-top:4px">默认等于商品售卖/实付金额，可修改，可大于或小于商品售卖金额</div>
         </el-form-item>
         <el-form-item label="支付方式" prop="payMethod">
           <el-select v-model="createForm.payMethod" placeholder="选择已实际收款的方式" style="width:420px">
@@ -127,6 +152,15 @@
             <el-option label="现金" :value="16" />
             <el-option label="门店二维码" :value="17" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="购买时间" prop="purchasedAt">
+          <el-date-picker
+            v-model="createForm.purchasedAt"
+            type="datetime"
+            value-format="yyyy-MM-dd HH:mm:ss"
+            placeholder="可选择昨天或过去的任意购买时间"
+            style="width:420px" />
+          <div style="color:#909399;font-size:12px;line-height:18px;margin-top:4px">后台创建订单可自由填写过去或当前的购买时间，订单创建时间自动记录系统生成时间</div>
         </el-form-item>
         <el-form-item label="备注">
           <el-input
@@ -214,8 +248,11 @@
           <el-col :span="12"><span class="lab">实付</span>{{ money(detail.paidAmount) }}</el-col>
         </el-row>
         <el-row class="detail-row">
+          <el-col :span="12"><span class="lab">结算金额</span>{{ money(detail.settlementAmount != null ? detail.settlementAmount : detail.paidAmount) }}</el-col>
           <el-col :span="12"><span class="lab">累计退款</span><span :class="{ 'text-danger': detail.refundAmount > 0 }">{{ money(detail.refundAmount) }}</span></el-col>
-          <el-col :span="12"><span class="lab">营销活动</span>{{ marketingText(detail.marketingType) }}<span v-if="detail.marketingActivityName">（{{ detail.marketingActivityName }}）</span></el-col>
+        </el-row>
+        <el-row class="detail-row">
+          <el-col :span="24"><span class="lab">营销活动</span>{{ marketingText(detail.marketingType) }}<span v-if="detail.marketingActivityName">（{{ detail.marketingActivityName }}）</span></el-col>
         </el-row>
 
         <template v-if="detail.installmentPlan">
@@ -255,8 +292,8 @@
 
         <div class="detail-section-title">时间</div>
         <el-row class="detail-row">
-          <el-col :span="12"><span class="lab">下单时间</span>{{ detail.createdAt || '—' }}</el-col>
-          <el-col :span="12"><span class="lab">支付时间</span>{{ detail.paidAt || '—' }}</el-col>
+          <el-col :span="12"><span class="lab">订单创建时间</span>{{ detail.createdAt || '—' }}</el-col>
+          <el-col :span="12"><span class="lab">购买/支付时间</span>{{ detail.paidAt || detail.createdAt || '—' }}</el-col>
         </el-row>
         <el-row class="detail-row">
           <el-col :span="12"><span class="lab">结清时间</span>{{ detail.settledAt || '—' }}</el-col>
@@ -350,6 +387,11 @@ export default {
       remarkLoading: false,
       remarkRow: null,
       remarkValue: '',
+      settlementVisible: false,
+      settlementLoading: false,
+      settlementRow: null,
+      settlementValue: '',
+      settlementAmountTouched: false,
       tableCols: [
         { label: "订单编号", prop: "orderNo", width: 180 },
         { label: "订单来源", prop: "orderSource", width: 90, formatter: e => e.sourceName || '—' },
@@ -363,20 +405,23 @@ export default {
         { label: "是否分期", prop: "installmentPeriod", width: 100, formatter: e => this.installmentText(e.installmentPeriod) },
         { label: "支付方式", prop: "payMethod", width: 90, formatter: e => this.payMethodText(e.payMethod) },
         { label: "本次实付", prop: "recordPaidAmount", width: 100, formatter: e => this.money(e.recordPaidAmount) },
+        { label: "结算金额", prop: "settlementAmount", width: 100, formatter: e => this.money(e.settlementAmount != null ? e.settlementAmount : e.paidAmount) },
         { label: "整单累计退款", prop: "refundAmount", width: 120, type: "html", html: e => e.refundAmount > 0 ? '<span style="color:#F56C6C">' + this.money(e.refundAmount) + '</span>' : this.money(e.refundAmount) },
         { label: "备注", prop: "remark", width: 180, formatter: e => e.remark || '—' },
         { label: "课时(剩余/总)", prop: "remainingLessons", width: 110, formatter: e => this.showBenefitLedger(e) ? (Number(e.lessonLimitType) === 2 ? '不限总课次' : e.remainingLessons + '/' + e.totalLessons) : '—' },
         { label: "到期日期", prop: "expireAt", width: 160, formatter: e => this.showBenefitLedger(e) ? (e.expireAt ? String(e.expireAt).slice(0, 10) : '长期') : '—' },
         { label: "订单状态", prop: "orderStatus", width: 90, type: "html", html: e => this.orderStatusTag(e.orderStatus) },
         { label: "客户端显示", prop: "clientHidden", width: 100, formatter: e => Number(e.clientHidden) === 1 ? "已隐藏" : "显示中" },
+        { label: "订单创建时间", prop: "createdAt", width: 160, formatter: e => e.createdAt || '—' },
         { label: "购买时间", prop: "recordPurchasedAt", width: 160, formatter: e => e.recordPurchasedAt || '—' },
         {
           label: "操作",
           type: "button",
-          width: 380,
+          width: 430,
           fixed: "right",
           btnList: [
             { label: "编辑备注", type: "primary", size: "mini", isShow: () => this.checkBtn('sys:privateOrder:save'), handle: row => this.openRemark(row) },
+            { label: "修改", type: "warning", size: "mini", isShow: (row) => this.checkBtn('sys:privateOrder:editSettlementAmount') && Number(row.orderSource) !== 1, handle: row => this.openSettlementAmount(row) },
             { label: "详情", type: "primary", size: "mini", handle: (row) => this.openDetail(row) },
             {
               label: row => this.refundButtonText(row),
@@ -435,7 +480,9 @@ export default {
         productId: '',
         coachId: '',
         paidAmount: '',
+        settlementAmount: '',
         payMethod: '',
+        purchasedAt: '',
         remark: ''
       },
       createRules: {
@@ -443,7 +490,9 @@ export default {
         storeId: [{ required: true, message: '请选择购买门店', trigger: 'change' }],
         productId: [{ required: true, message: '请选择私教商品', trigger: 'change' }],
         paidAmount: [{ required: true, message: '请输入实付金额', trigger: 'blur' }],
-        payMethod: [{ required: true, message: '请选择支付方式', trigger: 'change' }]
+        settlementAmount: [{ required: true, message: '请输入结算金额', trigger: 'blur' }],
+        payMethod: [{ required: true, message: '请选择支付方式', trigger: 'change' }],
+        purchasedAt: [{ required: true, message: '请选择购买时间', trigger: 'change' }]
       },
     };
   },
@@ -666,6 +715,12 @@ export default {
       this.storeOptions = opts;
       this.searchForm.find(item => item.prop === 'storeId').options = opts;
     },
+    nowDateTimeString() {
+      var d = new Date();
+      var pad = function (n) { return String(n).padStart(2, '0'); };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+        + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    },
     openCreate() {
       this.createForm = {
         memberId: '',
@@ -673,9 +728,12 @@ export default {
         productId: '',
         coachId: '',
         paidAmount: '',
+        settlementAmount: '',
         payMethod: '',
+        purchasedAt: this.nowDateTimeString(),
         remark: ''
       };
+      this.settlementAmountTouched = false;
       this.memberOptions = [];
       this.productOptions = [];
       this.coachOptions = [];
@@ -683,6 +741,14 @@ export default {
       this.$nextTick(() => {
         if (this.$refs.createForm) this.$refs.createForm.clearValidate();
       });
+    },
+    onCreatePaidAmountInput(val) {
+      if (!this.settlementAmountTouched) {
+        this.createForm.settlementAmount = val;
+      }
+    },
+    onCreateSettlementAmountInput() {
+      this.settlementAmountTouched = true;
     },
     async searchCreateMembers(keyword) {
       var value = (keyword || '').trim();
@@ -735,6 +801,8 @@ export default {
       this.createForm.productId = '';
       this.createForm.coachId = '';
       this.createForm.paidAmount = '';
+      this.createForm.settlementAmount = '';
+      this.settlementAmountTouched = false;
       this.productOptions = [];
       this.coachOptions = [];
       if (this.createForm.storeId) this.searchCreateProducts('');
@@ -743,7 +811,10 @@ export default {
       this.createForm.coachId = '';
       this.coachOptions = [];
       var product = this.productOptions.find(function (item) { return item.id == productId; });
-      this.createForm.paidAmount = product && product.salePrice != null ? String(product.salePrice) : '';
+      var defaultPrice = product && product.salePrice != null ? String(product.salePrice) : '';
+      this.createForm.paidAmount = defaultPrice;
+      this.createForm.settlementAmount = defaultPrice;
+      this.settlementAmountTouched = false;
       if (productId) this.searchCreateCoaches('');
     },
     onCreateProductVisible(visible) {
@@ -765,6 +836,12 @@ export default {
           this.$message.warning('实付金额须为0至99999999.99，且最多两位小数');
           return;
         }
+        var settlementText = String(this.createForm.settlementAmount).trim();
+        if (!/^\d+(\.\d{1,2})?$/.test(settlementText)
+            || Number(settlementText) < 0 || Number(settlementText) > 99999999.99) {
+          this.$message.warning('结算金额须为0至99999999.99，且最多两位小数');
+          return;
+        }
         this.createLoading = true;
         this.apis.privateOrder_save({
           memberId: this.createForm.memberId,
@@ -772,7 +849,9 @@ export default {
           productId: this.createForm.productId,
           coachId: this.createForm.coachId || null,
           paidAmount: amountText,
+          settlementAmount: settlementText,
           payMethod: this.createForm.payMethod,
+          purchasedAt: this.createForm.purchasedAt,
           remark: this.createForm.remark
         }).then((res) => {
           if (res && res.code === 0) {
@@ -785,6 +864,37 @@ export default {
           this.createLoading = false;
         });
       });
+    },
+    openSettlementAmount(row) {
+      this.settlementRow = row;
+      var current = row && row.settlementAmount != null ? row.settlementAmount : (row ? row.paidAmount : '');
+      this.settlementValue = current != null && current !== '' ? String(current) : '';
+      this.settlementVisible = true;
+    },
+    async saveSettlementAmount() {
+      if (this.settlementLoading || !this.settlementRow) return;
+      var amountText = String(this.settlementValue || '').trim();
+      if (!/^\d+(\.\d{1,2})?$/.test(amountText)
+          || Number(amountText) < 0 || Number(amountText) > 99999999.99) {
+        this.$message.warning('结算金额须为0至99999999.99，且最多两位小数');
+        return;
+      }
+      this.settlementLoading = true;
+      try {
+        var res = await this.apis.privateOrder_settlementAmount({
+          orderId: this.settlementRow.id,
+          settlementAmount: amountText
+        });
+        if (res && res.code === 0) {
+          this.$message.success('结算金额已修改');
+          this.settlementVisible = false;
+          await this.getData();
+        }
+      } catch (error) {
+        // 接口错误由公共拦截器提示
+      } finally {
+        this.settlementLoading = false;
+      }
     },
     openRemark(row) {
       this.remarkRow = row;

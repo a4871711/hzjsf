@@ -18,4 +18,6 @@ public interface PrivateSettlementService {
     void extendPausedCycles(List<Long> benefitIds, String endedAt);
     void adjustFinalCycle(List<Long> benefitIds, int offsetDays);
     void assertAdjustable(List<Long> benefitIds);
+    /** 修改订单结算金额后，同步重算尚未结算的包月/多周期分摊金额。 */
+    void syncOpenCycleAmounts(Long orderId);
 }

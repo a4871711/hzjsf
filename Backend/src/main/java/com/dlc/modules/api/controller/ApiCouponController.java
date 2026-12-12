@@ -1,5 +1,6 @@
 package com.dlc.modules.api.controller;
 
+import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.dlc.common.utils.CommonUtil;
@@ -155,8 +156,10 @@ public class ApiCouponController extends BaseController {
 	    	BigDecimal verifyAmount = null;
 	    	BigDecimal platformOriginalAmount = null;
 	    	String verifyCode = null;
+	    	String verifyCertId = null;
 	    	String verifyDealTitle = null;
 	    	Integer amountSource = null;
+	    	Integer settleSyncStatus = null;
 	    	//验券
 	    	if(StringUtils.isNotBlank(couponCode)) {
 	    		if(StringUtils.isBlank(storeAddrId)) {
@@ -197,6 +200,9 @@ public class ApiCouponController extends BaseController {
 	    			issueGoodsId = parseVerifyGoodsId(prepare.getSkuId(), prepare.getProductId());
 	    			verifyStoreAddrId = parsedStoreAddrId;
 	    			verifyCode = maskVerifyCode(couponCode);
+	    			verifyCertId = douyinVerifyResult != null && StringUtils.isNotBlank(douyinVerifyResult.getCertificateId())
+	    					? douyinVerifyResult.getCertificateId().trim() : null;
+	    			settleSyncStatus = StringUtils.isNotBlank(verifyCertId) ? 0 : 2;
 	    			verifyDealTitle = truncateTitle(StringUtils.isNotBlank(prepare.getSkuTitle())
 	    					? prepare.getSkuTitle() : sysCoupon.getCouponTitle());
 	    			platformOriginalAmount = prepare.getOriginalAmount();
@@ -340,8 +346,10 @@ public class ApiCouponController extends BaseController {
 	        	updateMap.put("verifyAmount", verifyAmount);
 	        	updateMap.put("platformOriginalAmount", platformOriginalAmount);
 	        	updateMap.put("verifyCode", verifyCode);
+	        	updateMap.put("verifyCertId", verifyCertId);
 	        	updateMap.put("verifyDealTitle", verifyDealTitle);
 	        	updateMap.put("amountSource", amountSource);
+	        	updateMap.put("settleSyncStatus", settleSyncStatus);
 	        }
 	        sysUserDao.insertCouponInfo(updateMap);
 
@@ -532,10 +540,31 @@ public class ApiCouponController extends BaseController {
     	return trimmed.substring(0, end);
     }
 
-    /** 兼容美团核销返回的 data 为 JSONObject 或 JSONArray（取首项） */
-    private static JSONObject extractFirstJsonObject(Object raw) {
+    private static final String[] MEITUAN_ACTUAL_KEYS = {"actualPrice", "actual_price", "payAmount", "pay_amount",
+    		"payPrice", "pay_price", "receiptPrice", "receipt_price", "actualAmount", "actual_amount"};
+    private static final String[] MEITUAN_DEAL_KEYS = {"dealPrice", "deal_price"};
+    private static final String[] MEITUAN_ORIGINAL_KEYS = {"dealMarketPrice", "deal_market_price", "marketPrice",
+    		"market_price", "originalAmount", "original_amount", "originalPrice", "original_price"};
+    private static final String[] MEITUAN_TITLE_KEYS = {"dealTitle", "deal_title", "dealName", "deal_name",
+    		"title", "skuTitle", "sku_title"};
+
+    /** 兼容美团核销返回的 data 为 JSONObject、JSONArray（取首项）或包裹 result 数组/对象 */
+    static JSONObject extractFirstJsonObject(Object raw) {
     	if(raw instanceof JSONObject) {
-    		return (JSONObject) raw;
+    		JSONObject obj = (JSONObject) raw;
+    		if(!obj.containsKey("paymentDetail") && !obj.containsKey("payment_detail")
+    				&& !obj.containsKey("dealPrice") && !obj.containsKey("deal_price")) {
+    			Object nested = obj.get("result");
+    			if(nested instanceof JSONArray) {
+    				JSONArray arr = (JSONArray) nested;
+    				if(!arr.isEmpty() && arr.get(0) instanceof JSONObject) {
+    					return arr.getJSONObject(0);
+    				}
+    			} else if(nested instanceof JSONObject) {
+    				return (JSONObject) nested;
+    			}
+    		}
+    		return obj;
     	}
     	if(raw instanceof JSONArray) {
     		JSONArray arr = (JSONArray) raw;
@@ -546,7 +575,7 @@ public class ApiCouponController extends BaseController {
     	return null;
     }
 
-    private static final class MeituanVerifyMeta {
+    static final class MeituanVerifyMeta {
     	BigDecimal payAmount;
     	BigDecimal originalAmount;
     	String dealTitle;
@@ -556,56 +585,57 @@ public class ApiCouponController extends BaseController {
      * 防御性提取美团 prepare / hexiao 返回的价格与商品标题，并打印关键字段便于线上核对。
      * 任何解析异常均吞掉并回退模板价/面值，绝不中断已核销的主流程。
      */
-    private MeituanVerifyMeta extractMeituanVerifyMeta(JSONObject prepareData, JSONObject hexiaoData, SysCouponEntity sysCoupon) {
+    static MeituanVerifyMeta extractMeituanVerifyMeta(JSONObject prepareData, JSONObject hexiaoData, SysCouponEntity sysCoupon) {
     	MeituanVerifyMeta meta = new MeituanVerifyMeta();
     	try {
     		BigDecimal refPrice = (sysCoupon != null && sysCoupon.getVerifyPrice() != null)
     				? sysCoupon.getVerifyPrice()
     				: (sysCoupon != null ? sysCoupon.getCouponPrice() : null);
 
-    		// 1) 实付价优先级：hexiao 实付 -> prepare 实付 -> hexiao 团购价 -> prepare 团购价 -> paymentDetail
-    		String[] actualKeys = {"actualPrice", "actual_price", "payAmount", "pay_amount",
-    				"payPrice", "pay_price", "receiptPrice", "receipt_price", "actualAmount", "actual_amount"};
-    		String[] dealKeys = {"dealPrice", "deal_price"};
-    		String[] originalKeys = {"dealMarketPrice", "deal_market_price", "marketPrice", "market_price",
-    				"originalAmount", "original_amount", "originalPrice", "original_price"};
-    		String[] titleKeys = {"dealTitle", "deal_title", "dealName", "deal_name", "title", "skuTitle", "sku_title"};
+    		BigDecimal hexiaoDealPrice = firstExtractedPrice(hexiaoData, MEITUAN_DEAL_KEYS, refPrice);
+    		BigDecimal prepareDealPrice = firstExtractedPrice(prepareData, MEITUAN_DEAL_KEYS, refPrice);
+    		BigDecimal fallbackDealPrice = hexiaoDealPrice != null ? hexiaoDealPrice : prepareDealPrice;
 
-    		BigDecimal pay = firstExtractedPrice(hexiaoData, actualKeys, refPrice);
+    		// 1) 核销金额优先级（方案A：按顾客真实支付口径，不加回抵用券/神券/立减，避免商家报名的神券活动被误算进实收）：
+    		//    hexiao 显式实付 -> prepare 显式实付 -> hexiao paymentDetail(真实支付渠道合计)
+    		//    -> prepare paymentDetail -> hexiao 团购售卖价(dealPrice) -> prepare 团购售卖价
+    		//    美团北极星接口顶层通常只有 dealPrice(售卖价)，支付与优惠拆分在 paymentDetail 里，
+    		//    因此 paymentDetail 必须排在 dealPrice 之前，避免售卖价截胡。
+    		BigDecimal pay = firstExtractedPrice(hexiaoData, MEITUAN_ACTUAL_KEYS, refPrice);
     		if(pay == null) {
-    			pay = firstExtractedPrice(prepareData, actualKeys, refPrice);
+    			pay = firstExtractedPrice(prepareData, MEITUAN_ACTUAL_KEYS, refPrice);
     		}
     		if(pay == null) {
-    			pay = firstExtractedPrice(hexiaoData, dealKeys, refPrice);
+    			pay = extractPaymentDetailAmount(hexiaoData, refPrice, fallbackDealPrice);
     		}
     		if(pay == null) {
-    			pay = firstExtractedPrice(prepareData, dealKeys, refPrice);
+    			pay = extractPaymentDetailAmount(prepareData, refPrice, fallbackDealPrice);
     		}
     		if(pay == null) {
-    			pay = extractPaymentDetailAmount(hexiaoData, refPrice);
+    			pay = hexiaoDealPrice;
     		}
     		if(pay == null) {
-    			pay = extractPaymentDetailAmount(prepareData, refPrice);
+    			pay = prepareDealPrice;
     		}
     		meta.payAmount = pay;
 
     		// 2) 平台原价/门市价
-    		BigDecimal orig = firstExtractedPrice(hexiaoData, originalKeys, refPrice);
+    		BigDecimal orig = firstExtractedPrice(hexiaoData, MEITUAN_ORIGINAL_KEYS, refPrice);
     		if(orig == null) {
-    			orig = firstExtractedPrice(prepareData, originalKeys, refPrice);
+    			orig = firstExtractedPrice(prepareData, MEITUAN_ORIGINAL_KEYS, refPrice);
     		}
     		if(orig == null) {
-    			orig = firstExtractedPrice(hexiaoData, dealKeys, refPrice);
+    			orig = hexiaoDealPrice;
     		}
     		if(orig == null) {
-    			orig = firstExtractedPrice(prepareData, dealKeys, refPrice);
+    			orig = prepareDealPrice;
     		}
     		meta.originalAmount = orig;
 
     		// 3) 商品名称
-    		String title = firstNonBlankString(hexiaoData, titleKeys);
+    		String title = firstNonBlankString(hexiaoData, MEITUAN_TITLE_KEYS);
     		if(StringUtils.isBlank(title)) {
-    			title = firstNonBlankString(prepareData, titleKeys);
+    			title = firstNonBlankString(prepareData, MEITUAN_TITLE_KEYS);
     		}
     		meta.dealTitle = title;
 
@@ -633,7 +663,16 @@ public class ApiCouponController extends BaseController {
     	return null;
     }
 
-    private static BigDecimal extractPaymentDetailAmount(JSONObject obj, BigDecimal refPrice) {
+    /**
+     * 解析美团 paymentDetail / payment_detail 中的顾客真实支付金额（方案A稳妥口径）：
+     * - 真实支付（10=C端美团支付，23/25/26/29=B端/POS/线下认款/分销支付）：计入；
+     * - 各类抵扣/立减/优惠（2=抵用券、5=积分、6=立减、8=商户抵用券、12=优惠代码、15=美团立减、
+     *   17=商家立减、18=美团商家立减、21=次卡、22=打折卡、24=全渠道会员券、28=商家折上折）：
+     *   因美团实时验券接口不区分神券出资方（商家报名的美团神券同样返回抵用券/立减类型），统一不加回；
+     *   若明细中未返回真实支付项、仅含抵扣优惠项且存在 dealPrice，则按 dealPrice - 单张优惠合计推算；
+     * - 若一单多券导致整单 paymentDetail 合计恰好为 dealPrice 的整数倍(>=2)，按张数折算为单张金额。
+     */
+    private static BigDecimal extractPaymentDetailAmount(JSONObject obj, BigDecimal refPrice, BigDecimal fallbackDealPrice) {
     	if(obj == null) {
     		return null;
     	}
@@ -641,31 +680,145 @@ public class ApiCouponController extends BaseController {
     	if(raw == null) {
     		return null;
     	}
+    	if(raw instanceof String) {
+    		String rawStr = ((String) raw).trim();
+    		if((rawStr.startsWith("[") && rawStr.endsWith("]")) || (rawStr.startsWith("{") && rawStr.endsWith("}"))) {
+    			try {
+    				raw = JSON.parse(rawStr);
+    			} catch (Exception ignored) {
+    				return null;
+    			}
+    		} else {
+    			return null;
+    		}
+    	}
+
+    	BigDecimal ownDealPrice = firstExtractedPrice(obj, MEITUAN_DEAL_KEYS, refPrice);
+    	BigDecimal dealPrice = ownDealPrice != null ? ownDealPrice : fallbackDealPrice;
+
     	if(raw instanceof JSONObject) {
     		JSONObject detail = (JSONObject) raw;
-    		String[] keys = {"actualPrice", "actual_price", "payAmount", "pay_amount", "amount"};
+    		if(detail.containsKey("amountType") || detail.containsKey("amount_type")) {
+    			JSONArray wrapped = new JSONArray();
+    			wrapped.add(detail);
+    			return extractPaymentDetailArrayAmount(wrapped, refPrice, dealPrice);
+    		}
+    		String[] keys = {"actualPrice", "actual_price", "payAmount", "pay_amount", "payPrice", "pay_price", "amount"};
     		return firstExtractedPrice(detail, keys, refPrice);
     	}
     	if(raw instanceof JSONArray) {
-    		JSONArray arr = (JSONArray) raw;
-    		BigDecimal sum = BigDecimal.ZERO;
-    		boolean found = false;
-    		for(int i = 0; i < arr.size(); i++) {
-    			Object item = arr.get(i);
-    			if(item instanceof JSONObject) {
-    				JSONObject d = (JSONObject) item;
-    				BigDecimal amt = firstExtractedPrice(d, new String[]{"amount", "payAmount", "pay_amount", "actualPrice"}, refPrice);
-    				if(amt != null && amt.compareTo(BigDecimal.ZERO) > 0) {
-    					sum = sum.add(amt);
-    					found = true;
-    				}
-    			}
-    		}
-    		if(found) {
-    			return sum.setScale(2, RoundingMode.HALF_UP);
-    		}
+    		return extractPaymentDetailArrayAmount((JSONArray) raw, refPrice, dealPrice);
     	}
     	return null;
+    }
+
+    private static BigDecimal extractPaymentDetailArrayAmount(JSONArray arr, BigDecimal refPrice, BigDecimal dealPrice) {
+    	if(arr == null || arr.isEmpty()) {
+    		return null;
+    	}
+    	String[] itemAmountKeys = {"amount", "payAmount", "pay_amount", "actualPrice", "actual_price"};
+    	BigDecimal realPaySum = BigDecimal.ZERO;
+    	boolean foundRealPay = false;
+    	BigDecimal discountSum = BigDecimal.ZERO;
+    	boolean foundDiscount = false;
+    	BigDecimal untypedSum = BigDecimal.ZERO;
+    	boolean foundUntyped = false;
+    	BigDecimal allDetailSum = BigDecimal.ZERO;
+    	boolean hasTypedItem = false;
+
+    	for(int i = 0; i < arr.size(); i++) {
+    		Object item = arr.get(i);
+    		if(!(item instanceof JSONObject)) {
+    			continue;
+    		}
+    		JSONObject d = (JSONObject) item;
+    		BigDecimal amt = firstExtractedPrice(d, itemAmountKeys, refPrice);
+    		if(amt == null) {
+    			continue;
+    		}
+    		allDetailSum = allDetailSum.add(amt);
+    		Integer amountType = parseMeituanAmountType(d);
+    		if(amountType != null) {
+    			hasTypedItem = true;
+    			int type = amountType.intValue();
+    			if(isMeituanRealPayAmountType(type)) {
+    				realPaySum = realPaySum.add(amt);
+    				foundRealPay = true;
+    			} else if(isMeituanDiscountAmountType(type)) {
+    				discountSum = discountSum.add(amt);
+    				foundDiscount = true;
+    			} else {
+    				log.warn("美团验券 paymentDetail 存在未分类的 amountType={}, amount={}", type, amt);
+    			}
+    		} else if(amt.compareTo(BigDecimal.ZERO) > 0) {
+    			untypedSum = untypedSum.add(amt);
+    			foundUntyped = true;
+    		}
+    	}
+
+    	if(foundRealPay) {
+    		return divideIfWholeOrderPayment(realPaySum, allDetailSum, dealPrice)
+    				.setScale(2, RoundingMode.HALF_UP);
+    	}
+    	if(hasTypedItem && foundDiscount) {
+    		if(dealPrice != null && dealPrice.compareTo(BigDecimal.ZERO) >= 0) {
+    			BigDecimal singleDiscount = divideIfWholeOrderPayment(discountSum, allDetailSum, dealPrice);
+    			if(singleDiscount.compareTo(dealPrice) <= 0) {
+    				return dealPrice.subtract(singleDiscount).setScale(2, RoundingMode.HALF_UP);
+    			}
+    		}
+    		return null;
+    	}
+    	if(!hasTypedItem && foundUntyped) {
+    		return untypedSum.setScale(2, RoundingMode.HALF_UP);
+    	}
+    	return null;
+    }
+
+    private static Integer parseMeituanAmountType(JSONObject item) {
+    	Object rawType = item.containsKey("amountType") ? item.get("amountType") : item.get("amount_type");
+    	if(rawType == null) {
+    		return null;
+    	}
+    	String str = String.valueOf(rawType).trim();
+    	if(str.isEmpty()) {
+    		return null;
+    	}
+    	try {
+    		return Integer.valueOf(str);
+    	} catch (NumberFormatException e) {
+    		return null;
+    	}
+    }
+
+    /** 真实支付渠道：10=C端美团支付、23=B端美团支付、25=POS支付、26=线下认款平台、29=美团分销支付 */
+    private static boolean isMeituanRealPayAmountType(int type) {
+    	return type == 10 || type == 23 || type == 25 || type == 26 || type == 29;
+    }
+
+    /** 各类抵扣/立减/优惠（统一不计入实收）：2=抵用券、5=积分、6=立减、8=商户抵用券、12=优惠代码、15=美团立减、17=商家立减、18=美团商家立减、21=次卡、22=打折卡、24=全渠道会员券、28=商家折上折 */
+    private static boolean isMeituanDiscountAmountType(int type) {
+    	return type == 2 || type == 5 || type == 6 || type == 8
+    			|| type == 12 || type == 15 || type == 17 || type == 18
+    			|| type == 21 || type == 22 || type == 24 || type == 28;
+    }
+
+    /** 若一单多券返回了整单 paymentDetail（所有明细合计≈N×dealPrice，N≥2），按张数折算单张实付 */
+    private static BigDecimal divideIfWholeOrderPayment(BigDecimal paySum, BigDecimal allDetailSum, BigDecimal dealPrice) {
+    	if(paySum == null || dealPrice == null || dealPrice.compareTo(BigDecimal.ZERO) <= 0
+    			|| allDetailSum == null || allDetailSum.compareTo(dealPrice) <= 0) {
+    		return paySum;
+    	}
+    	BigDecimal ratio = allDetailSum.divide(dealPrice, 4, RoundingMode.HALF_UP);
+    	BigDecimal voucherCount = ratio.setScale(0, RoundingMode.HALF_UP);
+    	if(voucherCount.intValue() >= 2) {
+    		BigDecimal expected = dealPrice.multiply(voucherCount);
+    		BigDecimal tolerance = new BigDecimal("0.02").multiply(voucherCount);
+    		if(allDetailSum.subtract(expected).abs().compareTo(tolerance) <= 0) {
+    			return paySum.divide(voucherCount, 2, RoundingMode.HALF_UP);
+    		}
+    	}
+    	return paySum;
     }
 
     /**
@@ -727,8 +880,9 @@ public class ApiCouponController extends BaseController {
     	if(obj == null || obj.isEmpty()) {
     		return "{}";
     	}
-    	String[] observeKeys = {"dealGroupId", "dealId", "dealTitle", "deal_title", "dealPrice", "deal_price",
-    			"actualPrice", "actual_price", "payAmount", "pay_amount", "dealMarketPrice", "deal_market_price",
+    	String[] observeKeys = {"dealGroupId", "dealId", "dealTitle", "deal_title", "dealName", "count",
+    			"dealPrice", "deal_price", "actualPrice", "actual_price", "payAmount", "pay_amount",
+    			"payPrice", "pay_price", "dealMarketPrice", "deal_market_price",
     			"paymentDetail", "payment_detail"};
     	JSONObject snap = new JSONObject();
     	for(String k : observeKeys) {

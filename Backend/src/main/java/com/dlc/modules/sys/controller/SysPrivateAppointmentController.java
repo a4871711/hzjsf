@@ -171,7 +171,8 @@ public class SysPrivateAppointmentController extends AbstractController {
     }
 
     /**
-     * 代预约可约时段查询:校验门店与教练权限后直接委托 CoachApiService.availableSlots。
+     * 代预约可约时段查询:校验门店与教练权限后委托 PrivateAppointmentService.coachBookAvailableSlots
+     * (按商品预约规则切片，不过滤商品上下架状态，确保已购下架课程可正常代预约)。
      */
     @RequestMapping("/availableSlots")
     @RequiresPermissions(value = {"sys:privateAppointment:coachBook", "sys:privateAppointment:list"}, logical = Logical.OR)

@@ -24,7 +24,7 @@
           <el-option v-for="op in storeOptions" :label="op.label" :value="op.value" :key="op.value"></el-option>
         </el-select>
       </el-form-item>
-      <el-form-item label="教练">
+      <el-form-item label="销售人">
         <el-select
           v-model="filters.coachId"
           filterable
@@ -44,7 +44,13 @@
         </el-select>
       </el-form-item>
       <el-form-item label="课程">
-        <el-input v-model="filters.productName" placeholder="课程/商品" style="width:140px"></el-input>
+        <el-input v-model.trim="filters.productName" clearable placeholder="课程/商品" style="width:140px"></el-input>
+      </el-form-item>
+      <el-form-item label="订单号">
+        <el-input v-model.trim="filters.orderNo" clearable placeholder="订单号" style="width:180px"></el-input>
+      </el-form-item>
+      <el-form-item label="会员手机号">
+        <el-input v-model.trim="filters.memberPhone" clearable placeholder="会员手机号" style="width:150px"></el-input>
       </el-form-item>
       <el-form-item>
         <el-button type="primary" icon="el-icon-search" @click="query">查询</el-button>
@@ -119,13 +125,13 @@
       </el-tab-pane>
 
       <el-tab-pane label="教练消课" name="coach">
-        <div class="pr-caliber">按节成本按当前课程与等级规则测算，包月成本按完整分项结算快照分配，赠课不计提。缺少配置或完整快照时明确列为待核对，毛利也暂不计算。实际已到账及历史补差见“教练结算报表”。</div>
+        <div class="pr-caliber">按节成本按当前课程与等级规则测算，包月成本按完整分项结算快照分配，赠课不计提。缺少配置或完整快照时明确列为待核对，毛利也暂不计算。实际已到账见“教练结算报表”。</div>
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="coachCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
 
       <el-tab-pane label="课程消课" name="course">
-        <div class="pr-caliber">按节成本按当前课程与等级规则测算，包月成本按完整分项结算快照分配，赠课不计提。缺少配置或完整快照时明确列为待核对，毛利也暂不计算。实际已到账及历史补差见“教练结算报表”。</div>
+        <div class="pr-caliber">按节成本按当前课程与等级规则测算，包月成本按完整分项结算快照分配，赠课不计提。缺少配置或完整快照时明确列为待核对，毛利也暂不计算。实际已到账见“教练结算报表”。</div>
         <r-table :isSelection="false" :isHandle="false" :isPagination="true"
           :tableData="tableData" :tableCols="courseCols" :tablePage="pagination" :loading="tableLoading" @refresh="pageTable" />
       </el-tab-pane>
@@ -165,7 +171,9 @@ export default {
       filters: {
         storeId: '',
         coachId: '',
-        productName: ''
+        productName: '',
+        orderNo: '',
+        memberPhone: ''
       },
       summary: {},
       tableLoading: false,
@@ -204,15 +212,17 @@ export default {
         { label: '毛利率', prop: 'grossRate', itemClass: () => 'pr-green', formatter: e => Number(e.costUnknownCount) > 0 || e.grossRate == null ? '待核对' : this.rate(e.grossRate) }
       ],
       detailCols: [
-        { label: '购买时间', prop: 'purchaseDate', width: 150 },
+        { label: '购买时间', prop: 'purchaseDate', width: 155 },
+        { label: '订单创建时间', prop: 'createdAt', width: 155 },
         { label: '购买门店', prop: 'storeName' },
         { label: '订单号', prop: 'orderNo', width: 180 },
         { label: '会员', prop: 'memberInfo' },
         { label: '会员类型', prop: 'memberType', width: 90 },
         { label: '商品', prop: 'productName' },
-        { label: '教练', prop: 'coachName' },
+        { label: '销售人', prop: 'coachName', formatter: e => e.coachName || '系统' },
         { label: '支付方式', prop: 'payMethod', width: 90, formatter: e => this.payMethodText(e.payMethod) },
         { label: '实收金额', prop: 'paidAmount', formatter: e => '¥' + this.money(e.paidAmount) },
+        { label: '结算金额', prop: 'settlementAmount', formatter: e => '¥' + this.money(e.settlementAmount != null ? e.settlementAmount : e.paidAmount) },
         { label: '退款登记', prop: 'refundAmount', itemClass: () => 'pr-danger', formatter: e => '¥' + this.money(e.refundAmount) },
         { label: '净收入', prop: 'netAmount', itemClass: () => 'pr-green', formatter: e => '¥' + this.money(e.netAmount) },
         { label: '订单状态', prop: 'orderStatus', width: 90, formatter: e => this.orderStatusText(e.orderStatus) }
@@ -313,7 +323,9 @@ export default {
         endDate: range[1] || '',
         storeId: this.filters.storeId,
         coachId: this.filters.coachId,
-        productName: this.filters.productName
+        productName: this.filters.productName,
+        orderNo: this.filters.orderNo,
+        memberPhone: this.filters.memberPhone
       }
     },
     coachOptionLabel (item) {

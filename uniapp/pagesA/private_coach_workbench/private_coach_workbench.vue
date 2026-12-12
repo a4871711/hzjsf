@@ -48,13 +48,43 @@
         </view>
 
 		<view class="course-section" v-if="isCoach">
-			<view class="section-head">
-				<text>课程 · {{ selectedDate }}</text>
-				<picker mode="date" :value="selectedDate" @change="changeCourseDate"><text>选择日期 ›</text></picker>
+			<view class="section-head course-head-row">
+				<text>课程 · 共 {{ todayAppointments.length }} 节</text>
+				<text class="reset-filter" v-if="isFiltered" @click="resetCourseFilter">重置今天</text>
+			</view>
+			<view class="course-filter-card">
+				<view class="date-range-row">
+					<picker class="date-chip-picker" mode="date" :value="startDate" @change="changeStartDate">
+						<view class="date-chip">
+							<text class="date-chip-label">开始</text>
+							<text class="date-chip-val">{{ startDate }}</text>
+						</view>
+					</picker>
+					<text class="date-sep">至</text>
+					<picker class="date-chip-picker" mode="date" :value="endDate" @change="changeEndDate">
+						<view class="date-chip">
+							<text class="date-chip-label">结束</text>
+							<text class="date-chip-val">{{ endDate }}</text>
+						</view>
+					</picker>
+				</view>
+				<view class="phone-search-row">
+					<input
+						class="phone-search-input"
+						type="number"
+						maxlength="20"
+						v-model.trim="memberPhone"
+						placeholder="请输入会员手机号码搜索"
+						confirm-type="search"
+						@confirm="searchCourses" />
+					<text class="phone-clear" v-if="memberPhone" @click="clearMemberPhone">清空</text>
+					<view class="phone-search-btn" @click="searchCourses">搜索</view>
+				</view>
 			</view>
 			<view class="course-card" v-for="item in todayAppointments" :key="item.appointmentNo"
 				@click="openAppointmentDetail(item)" hover-class="course-card-active">
 				<view class="course-time">
+					<text class="course-date-tag" v-if="showCardDate">{{ shortDate(item.appointmentDate) }}</text>
 					<text class="start-time">{{ item.startTime || '--:--' }}</text>
 					<text class="end-time">{{ item.endTime || '--:--' }}</text>
 				</view>
@@ -75,7 +105,7 @@
 				</view>
 				<text class="status" :class="item.statusClassName">{{ item.statusLabel }}</text>
 			</view>
-			<view class="empty" v-if="loaded && !todayAppointments.length">所选日期暂无私教课程</view>
+			<view class="empty" v-if="loaded && !todayAppointments.length">所选条件下暂无私教课程</view>
 		</view>
 
 		<view class="empty identity-empty" v-if="loaded && !isCoach">
@@ -132,7 +162,9 @@
 					expectedLessonFee: 0
 				},
 				todayAppointments: [],
-				selectedDate: '',
+				startDate: '',
+				endDate: '',
+				memberPhone: '',
 				workbenchRequestSeq: 0,
                 pendingAppointments: [],
                 confirmingId: null,
@@ -157,10 +189,17 @@
 			todayLabel() {
 				const now = new Date();
 				return `${now.getMonth() + 1}/${now.getDate()}`;
+			},
+			isFiltered() {
+				return this.startDate !== this.todayDate || this.endDate !== this.todayDate || !!this.memberPhone;
+			},
+			showCardDate() {
+				return this.startDate !== this.endDate || !!this.memberPhone;
 			}
 		},
 		onShow() {
-			if (!this.selectedDate) this.selectedDate = this.todayDate;
+			if (!this.startDate) this.startDate = this.todayDate;
+			if (!this.endDate) this.endDate = this.todayDate;
 			this.loadWorkbench();
 		},
 		onPullDownRefresh() {
@@ -216,9 +255,40 @@
 				this.signTimer = null;
 				this.signCode = '';
 			},
-			changeCourseDate(event) {
-				this.selectedDate = event.detail.value;
+			changeStartDate(event) {
+				const val = event && event.detail ? event.detail.value : '';
+				if (!val) return;
+				this.startDate = val;
+				if (this.endDate && this.startDate > this.endDate) {
+					this.endDate = this.startDate;
+				}
 				this.loadWorkbench(null, true);
+			},
+			changeEndDate(event) {
+				const val = event && event.detail ? event.detail.value : '';
+				if (!val) return;
+				this.endDate = val;
+				if (this.startDate && this.endDate < this.startDate) {
+					this.startDate = this.endDate;
+				}
+				this.loadWorkbench(null, true);
+			},
+			searchCourses() {
+				this.loadWorkbench(null, true);
+			},
+			clearMemberPhone() {
+				this.memberPhone = '';
+				this.loadWorkbench(null, true);
+			},
+			resetCourseFilter() {
+				this.startDate = this.todayDate;
+				this.endDate = this.todayDate;
+				this.memberPhone = '';
+				this.loadWorkbench(null, true);
+			},
+			shortDate(dateStr) {
+				if (!dateStr) return '';
+				return String(dateStr).length >= 10 ? String(dateStr).slice(5, 10) : String(dateStr);
 			},
 			canCancel(item) { return !!item && [1, 5].indexOf(Number(item.appointmentStatus)) >= 0; },
 			cancelAppointment(item) {
@@ -311,7 +381,11 @@
 				}
 				const requestSeq = ++this.workbenchRequestSeq;
 				this.loading = true;
-				getPrivateCoachWorkbench({ date: this.selectedDate || this.todayDate }).then((res) => {
+				const start = this.startDate || this.todayDate;
+				const end = this.endDate || start;
+				const params = { date: start, startDate: start, endDate: end };
+				if (this.memberPhone) params.memberPhone = this.memberPhone;
+				getPrivateCoachWorkbench(params).then((res) => {
 					if (requestSeq !== this.workbenchRequestSeq) return;
 					const data = res.data || {};
 					this.isCoach = !!data.isCoach;
@@ -427,9 +501,23 @@
 	.summary-divider { width: 1rpx; height: 62rpx; background: #EEEFF2; }
 	.course-section { margin: 36rpx 28rpx 0; }
 	.section-head { padding-bottom: 22rpx; color: #1C1D21; font-size: 32rpx; font-weight: 900; }
+	.course-head-row { display: flex; align-items: center; justify-content: space-between; }
+	.reset-filter { font-size: 23rpx; font-weight: 500; color: #FF5617; }
+	.course-filter-card { margin-bottom: 20rpx; padding: 20rpx; background: #FFF; border-radius: 20rpx; }
+	.date-range-row { display: flex; align-items: center; gap: 14rpx; }
+	.date-chip-picker { flex: 1; min-width: 0; }
+	.date-chip { display: flex; align-items: center; justify-content: space-between; padding: 14rpx 18rpx; background: #F5F6F8; border-radius: 14rpx; }
+	.date-chip-label { color: #8A8C94; font-size: 21rpx; }
+	.date-chip-val { color: #1C1D21; font-size: 24rpx; font-weight: 700; }
+	.date-sep { color: #9A9BA4; font-size: 22rpx; flex: 0 0 auto; }
+	.phone-search-row { display: flex; align-items: center; margin-top: 16rpx; padding: 8rpx 8rpx 8rpx 20rpx; background: #F5F6F8; border-radius: 36rpx; }
+	.phone-search-input { flex: 1; min-width: 0; height: 56rpx; font-size: 24rpx; color: #1C1D21; }
+	.phone-clear { margin: 0 14rpx; color: #9A9BA4; font-size: 22rpx; flex: 0 0 auto; }
+	.phone-search-btn { padding: 12rpx 26rpx; background: #FF5617; color: #FFF; border-radius: 30rpx; font-size: 23rpx; font-weight: 700; flex: 0 0 auto; }
 	.course-card { display: flex; align-items: center; min-height: 128rpx; margin-bottom: 18rpx; padding: 20rpx 24rpx; background: #FFF; border-radius: 22rpx; box-sizing: border-box; }
 	.course-card-active { opacity: .78; }
-	.course-time { display: flex; width: 92rpx; flex: 0 0 auto; flex-direction: column; align-items: center; }
+	.course-time { display: flex; width: 102rpx; flex: 0 0 auto; flex-direction: column; align-items: center; }
+	.course-date-tag { margin-bottom: 4rpx; padding: 2rpx 8rpx; border-radius: 8rpx; background: #FFF0E8; color: #FF5617; font-size: 19rpx; font-weight: 700; }
 	.start-time { color: #1C1D21; font-size: 30rpx; font-weight: 900; }
 	.end-time { margin-top: 6rpx; color: #A8A9B1; font-size: 22rpx; }
 	.course-line { width: 7rpx; height: 76rpx; margin: 0 22rpx 0 8rpx; flex: 0 0 auto; background: #FF5617; border-radius: 8rpx; }

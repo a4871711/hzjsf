@@ -28,9 +28,13 @@ import java.util.Set;
  */
 @Service("sysCoachFeeRuleService")
 public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
+    private static final long EXPERIENCE_PRODUCT_TYPE_ID = 1L;
+    private static final long PACKAGE_PRODUCT_TYPE_ID = 2L;
     private static final long MONTHLY_PRODUCT_TYPE_ID = 3L;
+    private static final long SPECIAL_PACKAGE_PRODUCT_TYPE_ID = 7L;
     private static final int LESSON_RULE_TYPE = 1;
     private static final int MONTHLY_RULE_TYPE = 3;
+    private static final int SPECIAL_PACKAGE_RULE_TYPE = 4;
 
     @Autowired
     private PtCoachFeeRuleDao ptCoachFeeRuleDao;
@@ -247,6 +251,7 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
                     row.setCommissionRate(entity.getCommissionRate());
                     row.setStandardLessonCount(entity.getStandardLessonCount());
                     row.setBelowStandardLessonFee(entity.getBelowStandardLessonFee());
+                    row.setSpecialCycleConfig(entity.getSpecialCycleConfig());
                     row.setEffectiveTime(entity.getEffectiveTime());
                     row.setStatus(status);
                     row.setCreatedBy(createdBy);
@@ -269,6 +274,9 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         }
         if (entity.getBelowStandardLessonFee() == null) {
             entity.setBelowStandardLessonFee(old.getBelowStandardLessonFee());
+        }
+        if (entity.getSpecialCycleConfig() == null) {
+            entity.setSpecialCycleConfig(old.getSpecialCycleConfig());
         }
         // 整组编辑页面始终提交 effectiveTime；null 明确表示用户改成“立即生效”，不能补回旧时间。
         if (entity.getStatus() == null) { entity.setStatus(old.getStatus()); }
@@ -295,6 +303,7 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
                     || !Objects.equals(first.getCommissionRate(), row.getCommissionRate())
                     || !Objects.equals(first.getStandardLessonCount(), row.getStandardLessonCount())
                     || !Objects.equals(first.getBelowStandardLessonFee(), row.getBelowStandardLessonFee())
+                    || !Objects.equals(first.getSpecialCycleConfig(), row.getSpecialCycleConfig())
                     || !Objects.equals(first.getEffectiveTime(), row.getEffectiveTime())
                     || !Objects.equals(first.getStatus(), row.getStatus())
                     || !Objects.equals(first.getCreatedBy(), row.getCreatedBy())
@@ -446,17 +455,27 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
         }
         if (!Integer.valueOf(1).equals(e.getRuleType())
                 && !Integer.valueOf(2).equals(e.getRuleType())
-                && !Integer.valueOf(3).equals(e.getRuleType())) {
+                && !Integer.valueOf(3).equals(e.getRuleType())
+                && !Integer.valueOf(SPECIAL_PACKAGE_RULE_TYPE).equals(e.getRuleType())) {
             throw new RRException("规则类型非法");
         }
+        e.setLessonFee(BigDecimal.ZERO);
+        e.setRuleName(e.getRuleName().trim());
+        if (Integer.valueOf(SPECIAL_PACKAGE_RULE_TYPE).equals(e.getRuleType())) {
+            e.setSpecialCycleConfig(
+                    com.dlc.modules.api.service.impl.SpecialPackageCommissionCalculator.normalizeJson(e.getSpecialCycleConfig()));
+            e.setCommissionRate(BigDecimal.ZERO.setScale(2, BigDecimal.ROUND_HALF_UP));
+            e.setStandardLessonCount(null);
+            e.setBelowStandardLessonFee(null);
+            return;
+        }
+        e.setSpecialCycleConfig(null);
         if (e.getCommissionRate() == null
                 || e.getCommissionRate().compareTo(BigDecimal.ZERO) <= 0
                 || e.getCommissionRate().compareTo(new BigDecimal("100")) > 0) {
             throw new RRException("提成比例必须在 (0,100] 之间");
         }
         // 新规则统一按比例结算，固定课时费字段仅保留用于读取历史数据。
-        e.setLessonFee(BigDecimal.ZERO);
-        e.setRuleName(e.getRuleName().trim());
         e.setCommissionRate(e.getCommissionRate().setScale(2, BigDecimal.ROUND_HALF_UP));
         if (Integer.valueOf(3).equals(e.getRuleType())) {
             if (e.getStandardLessonCount() == null || e.getStandardLessonCount() <= 0) {
@@ -486,13 +505,17 @@ public class SysCoachFeeRuleServiceImpl implements SysCoachFeeRuleService {
             }
         }
         if (Integer.valueOf(LESSON_RULE_TYPE).equals(ruleType)
-                && productTypeId == MONTHLY_PRODUCT_TYPE_ID
-                && ptCoachFeeRuleDao.countLegacyMonthlyLessonOrders() == 0) {
-            throw new RRException("包月服务请使用包月课时提成；仅存在未结束历史按节订单时可配置课时提成");
+                && productTypeId != PACKAGE_PRODUCT_TYPE_ID) {
+            throw new RRException("课时提成只能选择节次套餐商品类型");
         }
         if (Integer.valueOf(MONTHLY_RULE_TYPE).equals(ruleType)
                 && productTypeId != MONTHLY_PRODUCT_TYPE_ID) {
             throw new RRException("包月课时提成请选择包月服务商品类型");
+        }
+        if (Integer.valueOf(SPECIAL_PACKAGE_RULE_TYPE).equals(ruleType)
+                && productTypeId != EXPERIENCE_PRODUCT_TYPE_ID
+                && productTypeId != SPECIAL_PACKAGE_PRODUCT_TYPE_ID) {
+            throw new RRException("特殊节次套餐课时提成只能选择体验服务或特殊节次套餐商品类型");
         }
     }
 

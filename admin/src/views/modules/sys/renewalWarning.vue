@@ -24,7 +24,7 @@
           <el-table-column label="提醒对象" align="center">
             <template slot-scope="scope"><el-tag size="mini">教练</el-tag></template>
           </el-table-column>
-          <el-table-column label="适用门店" prop="applicableStores" align="center"
+          <el-table-column label="适用门店" prop="storeNames" align="center"
             :formatter="(row) => storeText(row)"></el-table-column>
           <el-table-column label="状态" align="center">
             <template slot-scope="scope">
@@ -99,7 +99,7 @@
     <!-- 跟进抽屉 -->
     <el-dialog title="跟进" :visible.sync="followVisible" width="680px" :close-on-click-modal="false">
       <el-descriptions :column="2" border size="small" style="margin-bottom:16px">
-        <el-descriptions-item label="会员信息">{{ curRow.memberInfo || curRow.memberNickname || '-' }}</el-descriptions-item>
+        <el-descriptions-item label="会员信息">{{ memberText(curRow) }}</el-descriptions-item>
         <el-descriptions-item label="关联教练">{{ curRow.coachName || '-' }}</el-descriptions-item>
         <el-descriptions-item label="所属门店">{{ curRow.storeName || '-' }}</el-descriptions-item>
         <el-descriptions-item label="私教商品">{{ curRow.productName || '-' }}</el-descriptions-item>
@@ -159,12 +159,12 @@ export default {
           ] }
       ],
       searchHandle: [
-        { label: '搜索', type: 'primary', handle: e => this.getRecord() }
+        { label: '搜索', type: 'primary', handle: e => { this.pagination.offset = 1; this.pagination.page = 1; this.getRecord() } }
       ],
       recordCols: [
-        { label: '会员信息', prop: 'memberInfo', formatter: e => (e.memberInfo || e.memberNickname || '-') },
+        { label: '会员信息', prop: 'memberName', formatter: e => this.memberText(e) },
         { label: '关联教练', prop: 'coachName' },
-        { label: '所属门店', prop: 'storeName' },
+        { label: '所属门店', prop: 'storeName', formatter: e => e.storeName || '-' },
         { label: '私教商品', prop: 'productName' },
         { label: '剩余课时', prop: 'remainingLessons', itemClass: e => this.lessonDanger(e) },
         { label: '剩余天数', prop: 'remainingDays', itemClass: e => this.daysDanger(e) },
@@ -225,8 +225,17 @@ export default {
     daysDanger (row) {
       return (Number(row.warningType) === 2 || Number(row.warningType) === 3) ? 'rw-danger' : ''
     },
+    memberText (row) {
+      if (!row) return '-'
+      if (row.memberInfo) return row.memberInfo
+      var parts = []
+      var name = row.memberName || row.memberNickname
+      if (name) parts.push(name)
+      if (row.memberMobile) parts.push(row.memberMobile)
+      return parts.length ? parts.join(' / ') : '-'
+    },
     storeText (row) {
-      var s = row.applicableStores
+      var s = row.storeNames || row.applicableStores
       if (!s || (Array.isArray(s) && !s.length)) return '全部门店'
       return Array.isArray(s) ? s.join('、') : s
     },

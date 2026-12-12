@@ -55,6 +55,8 @@ public class PtPrivateOrderEntity implements Serializable {
     private BigDecimal payableAmount;
     /** 实付金额(回调置值) */
     private BigDecimal paidAmount;
+    /** 结算金额（默认等于实付/售卖金额，可修改，可大于或小于商品售卖金额） */
+    private BigDecimal settlementAmount;
     /** 累计退款金额 */
     private BigDecimal refundAmount;
     /** 优惠合计=活动优惠+券抵扣 */
@@ -169,6 +171,9 @@ public class PtPrivateOrderEntity implements Serializable {
 
     public BigDecimal getPaidAmount() { return paidAmount; }
     public void setPaidAmount(BigDecimal paidAmount) { this.paidAmount = paidAmount; }
+
+    public BigDecimal getSettlementAmount() { return settlementAmount; }
+    public void setSettlementAmount(BigDecimal settlementAmount) { this.settlementAmount = settlementAmount; }
 
     public BigDecimal getRefundAmount() { return refundAmount; }
     public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }

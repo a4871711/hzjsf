@@ -181,4 +181,66 @@
         ORDER BY id DESC
     </select>
 
+    <sql id="AuditLogWhere">
+        1 = 1
+        <if test="recordType != null">
+            AND l.record_type = #{recordType}
+        </if>
+        <if test="actionType != null and actionType != ''">
+            AND l.action_type = #{actionType}
+        </if>
+        <if test="sdate != null and sdate != '' and edate != null and edate != ''">
+            AND l.created_at BETWEEN #{sdate} AND #{edate}
+        </if>
+        <if test="storeAddrIds != null and storeAddrIds.size() &gt; 0">
+            AND l.store_addr_id IN <include refid="StoreIdIn"/>
+        </if>
+        <if test="keyword != null and keyword != ''">
+            AND (
+                l.operator_name LIKE CONCAT('%', #{keyword}, '%')
+                OR l.change_summary LIKE CONCAT('%', #{keyword}, '%')
+                OR l.before_item_name LIKE CONCAT('%', #{keyword}, '%')
+                OR l.after_item_name LIKE CONCAT('%', #{keyword}, '%')
+            )
+        </if>
+    </sql>
+
+    <select id="queryAuditLogs" resultType="java.util.LinkedHashMap" parameterType="map">
+        SELECT
+            l.id,
+            l.income_id AS incomeId,
+            l.record_type AS recordType,
+            l.store_addr_id AS storeAddrId,
+            COALESCE(NULLIF(TRIM(sa.storeName), ''), s.storeName, '') AS storeName,
+            l.action_type AS actionType,
+            l.before_amount AS beforeAmount,
+            l.after_amount AS afterAmount,
+            l.before_pay_method AS beforePayMethod,
+            l.after_pay_method AS afterPayMethod,
+            l.before_item_name AS beforeItemName,
+            l.after_item_name AS afterItemName,
+            DATE_FORMAT(l.before_income_time, '%Y-%m-%d %H:%i:%s') AS beforeIncomeTime,
+            DATE_FORMAT(l.after_income_time, '%Y-%m-%d %H:%i:%s') AS afterIncomeTime,
+            l.before_remark AS beforeRemark,
+            l.after_remark AS afterRemark,
+            l.change_summary AS changeSummary,
+            l.operator_id AS operatorId,
+            l.operator_name AS operatorName,
+            DATE_FORMAT(l.created_at, '%Y-%m-%d %H:%i:%s') AS createdAt
+        FROM store_other_income_log l
+        LEFT JOIN store_address sa ON sa.storeAddrId = l.store_addr_id
+        LEFT JOIN store s ON s.storeId = sa.storeId
+        WHERE <include refid="AuditLogWhere"/>
+        ORDER BY l.created_at DESC, l.id DESC
+        <if test="offset != null and limit != null">
+            LIMIT #{offset}, #{limit}
+        </if>
+    </select>
+
+    <select id="countAuditLogs" resultType="long" parameterType="map">
+        SELECT COUNT(1)
+        FROM store_other_income_log l
+        WHERE <include refid="AuditLogWhere"/>
+    </select>
+
 </mapper>

@@ -53,6 +53,11 @@ public interface PtPrivateAppointmentDao {
     int countOccupied(@Param("coachId") Long coachId, @Param("appointmentDate") String appointmentDate,
                       @Param("startTime") String startTime, @Param("endTime") String endTime);
 
+    /** 该教练该日在其它门店与 [startTime,endTime) 重叠的已占用预约数(>0 时锁定至已预约门店，其它门店不展示且不可约) */
+    int countOccupiedOtherStore(@Param("coachId") Long coachId, @Param("appointmentDate") String appointmentDate,
+                                @Param("startTime") String startTime, @Param("endTime") String endTime,
+                                @Param("storeId") Long storeId);
+
     /** 同会员同日重叠时段的进行中预约数(>0 拦"同会员同时段重复约") */
     int countMemberOverlap(@Param("memberId") Long memberId, @Param("appointmentDate") String appointmentDate,
                            @Param("startTime") String startTime, @Param("endTime") String endTime);
@@ -107,6 +112,12 @@ public interface PtPrivateAppointmentDao {
     /** 教练首页指定日期私教课程，包含已预约、已取消、已完成和爽约。 */
     List<PtPrivateAppointmentEntity> queryByCoachDate(@Param("coachId") Long coachId,
                                                        @Param("date") String date);
+
+    /** 教练首页按日期范围与会员手机号查询私教课程。 */
+    List<PtPrivateAppointmentEntity> queryByCoachRange(@Param("coachId") Long coachId,
+                                                        @Param("startDate") String startDate,
+                                                        @Param("endDate") String endDate,
+                                                        @Param("memberPhone") String memberPhone);
 
     /** 当前处于预约开门时间窗内的预约，优先最近开课的一条。 */
     PtPrivateAppointmentEntity queryCurrentDoorAppointment(@Param("memberId") Long memberId, @Param("now") String now);

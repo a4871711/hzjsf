@@ -25,7 +25,7 @@
 			<view class="subtitle">{{ product.productSubtitle || product.productIntro || '专业私教课程' }}</view>
 			<view class="tag-row">
 				<text class="tag tag-primary">{{ product.typeName || '私教课程' }}</text>
-				<text class="tag">{{ serviceTypeText(product.serviceType) }}</text>
+				<text class="tag">{{ serviceTypeText(product.serviceType, product.bookingCapacity) }}</text>
 				<text class="tag" v-if="product.categoryName">{{ product.categoryName }}</text>
 			</view>
 		</view>
@@ -238,8 +238,10 @@
 						url: '/pagesA/private_order_confirm/private_order_confirm?' + query.join('&')
 					});
 				},
-			serviceTypeText(value) {
-				return Number(value) === 2 ? '一对多' : '一对一';
+			serviceTypeText(value, capacity) {
+				if (Number(value) !== 2) return '一对一';
+				const cap = Number(capacity);
+				return cap > 1 ? ('一对' + cap) : '一对多';
 			},
 			validityText(value) {
 				return Number(value) === -1 ? '长期' : (Number(value || 0) + '天');

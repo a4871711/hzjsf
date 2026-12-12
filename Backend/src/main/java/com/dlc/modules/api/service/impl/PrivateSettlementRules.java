@@ -11,13 +11,20 @@ public final class PrivateSettlementRules {
     private PrivateSettlementRules() { }
     /** 商品分类与分成规则共用口径；阿里规约：显式校验，禁止冲突配置流入订单。 */
     public static int resolveProductMode(Long productTypeId, Integer mode) {
-        int expected = Long.valueOf(3L).equals(productTypeId) ? 2 : 1;
+        int expected;
+        if (Long.valueOf(3L).equals(productTypeId)) {
+            expected = 2;
+        } else if (Long.valueOf(1L).equals(productTypeId) || Long.valueOf(7L).equals(productTypeId)) {
+            expected = 3;
+        } else {
+            expected = 1;
+        }
         int resolved = mode == null ? expected : mode;
-        if (resolved != 1 && resolved != 2) {
+        if (resolved != 1 && resolved != 2 && resolved != 3) {
             throw new RRException("课程结算方式不正确");
         }
         if (productTypeId != null && resolved != expected) {
-            throw new RRException("商品类型与结算方式不一致：包月课程须按周期结算，其他课程须按节结算");
+            throw new RRException("商品类型与结算方式不一致：包月服务须按周期结算，体验服务和特殊节次套餐须按特殊节次阶梯周期结算，其他课程须按节结算");
         }
         return resolved;
     }

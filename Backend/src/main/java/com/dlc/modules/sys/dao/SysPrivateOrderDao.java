@@ -67,6 +67,9 @@ public interface SysPrivateOrderDao {
     int updateRemark(@Param("id") Long id, @Param("remark") String remark,
                      @Param("operatorId") Long operatorId, @Param("storeIds") String storeIds);
 
+    int updateSettlementAmount(@Param("id") Long id, @Param("settlementAmount") BigDecimal settlementAmount,
+                               @Param("operatorId") Long operatorId, @Param("storeIds") String storeIds);
+
     /** 锁内读取退款登记目标；门店越权与不存在统一返回 null。 */
     PtPrivateOrderEntity queryOrderForRefund(@Param("id") Long id,
                                              @Param("storeIds") String storeIds);

@@ -218,6 +218,12 @@
     <task:scheduled-tasks scheduler="cardCancellationScheduler">
         <task:scheduled ref="updateOrderStatusTask" method="retryCardCancellations" cron="35 * * * * ?"/>
     </task:scheduled-tasks>
+    <bean id="douyinSettleSyncTask" class="com.dlc.modules.api.schedule.DouyinSettleSyncTask"/>
+    <task:scheduler id="douyinSettleSyncScheduler" pool-size="1"/>
+    <task:scheduled-tasks scheduler="douyinSettleSyncScheduler">
+        <!-- 每10分钟扫描核销满45分钟的抖音券，调用分账明细接口回填预计收入(fund_amount.goods) -->
+        <task:scheduled ref="douyinSettleSyncTask" method="syncExpectedIncome" cron="20 0/10 * * * ?"/>
+    </task:scheduled-tasks>
     <bean id="deleteFaceRecordTask" class="com.dlc.modules.api.schedule.DeleteFaceRecordTask"></bean>
     <bean id="updateClassStatusTask" class="com.dlc.modules.api.schedule.UpdateClassStatusTask"></bean>
     <bean id="papAutoPayTask" class="com.dlc.modules.api.schedule.AutoPayTask"></bean>

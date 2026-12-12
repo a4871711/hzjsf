@@ -56,7 +56,8 @@
 
 	const page = ref({
 		page: 1,
-		size: props.pageSize
+		size: props.pageSize,
+		limit: props.pageSize
 	})
 	const refreshState = ref(false)
 
@@ -86,33 +87,39 @@
 	}
 
 	function queryList() {
-		Object.assign(page.value, props.searchData)
-		
-		// console.log('aaaaaaaaaaaa，')
+		const currentPage = page.value.page
+		const reqParams = Object.assign({}, page.value, props.searchData)
+		if (!reqParams.limit) {
+			reqParams.limit = reqParams.size || props.pageSize
+		}
 
-		props.queryFunc(page.value).then(res => {
+		props.queryFunc(reqParams).then(res => {
 			refreshState.value = false
-			
-			if (res.list.length == 0){
-				
-				return toolTip.message('没有更多数据~')
-			} 
-			
+			const list = (res && Array.isArray(res.list)) ? res.list : []
+
+			if (list.length == 0){
+				if (currentPage === 1) {
+					emit('update:dataList', [])
+					emit('change', [])
+				}
+				return toolTip.message(currentPage === 1 ? '暂无匹配数据~' : '没有更多数据~')
+			}
+
 			if(props.fieName) {
-				res.list.forEach(v => {
+				list.forEach(v => {
 					v[props.fieName] = false
 				})
 			}
-			// console.log(res, 7777)
-			emit('update:dataList', props.dataList.concat(res.list))
-			emit('change', res.list)
-			page.value.page++
+			const nextList = currentPage === 1 ? list : props.dataList.concat(list)
+			emit('update:dataList', nextList)
+			emit('change', nextList)
+			page.value.page = currentPage + 1
 		}).catch(() => {
 			refreshState.value = false
 		})
 	}
 
-	defineExpose({ search, refresh })
+	defineExpose({ search, searchFunc: search, refresh })
 </script>
 
 <style lang="less" scoped>

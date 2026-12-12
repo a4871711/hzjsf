@@ -141,15 +141,25 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         if (PrivateContractDates.expired(benefit.getExpireAt(), targetDate)) {
             return java.util.Collections.emptyList();
         }
+        return buildAvailableSlots(product, coachId, storeId, targetDate, date);
+    }
+
+    private List<PtAvailableSlotVo> buildAvailableSlots(PtProduct product, Long coachId, Long storeId,
+                                                        LocalDate targetDate, String date) {
         List<PtScheduleWindowVo> windows = ptPrivateAppointmentDao.querySchedules(
                 product.getId(), coachId, targetDate.getDayOfWeek().getValue(), storeId);
         List<PtAvailableSlotVo> result = new ArrayList<>();
         int cap = capacityOf(product);
         LocalDateTime cutoff = LocalDateTime.now().plusHours(latestBookingHoursOf(product));
         for (SlotPoint sp : sliceWindows(windows, product, targetDate, cutoff)) {
+            String conflictStart = conflictStartTime(sp.startTime, product);
+            String conflictEnd = conflictEndTime(sp.endTime, product);
+            // 多门店锁店：若教练在其它门店该时段已有有效预约，则当前门店不再展示该时段
+            if (ptPrivateAppointmentDao.countOccupiedOtherStore(coachId, date, conflictStart, conflictEnd, sp.storeId) > 0) {
+                continue;
+            }
             // 快捷时段和自定义时间共用“课程时长 + 预约间隔”冲突口径，避免列表显示可约但提交失败。
-            int used = ptPrivateAppointmentDao.countOccupied(coachId, date,
-                    conflictStartTime(sp.startTime, product), conflictEndTime(sp.endTime, product));
+            int used = ptPrivateAppointmentDao.countOccupied(coachId, date, conflictStart, conflictEnd);
             int remain = cap - used;
             if (remain > 0) {
                 PtAvailableSlotVo vo = new PtAvailableSlotVo();
@@ -281,13 +291,49 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
 
     @Override
     public Map<String, Object> coachWorkbench(Long userId, String date) {
-        String selectedDate = date == null || date.trim().isEmpty() ? LocalDate.now().format(DATE_FMT) : date.trim();
+        return coachWorkbench(userId, date, null, null, null);
+    }
+
+    @Override
+    public Map<String, Object> coachWorkbench(Long userId, String date, String startDate, String endDate, String memberPhone) {
+        String todayStr = LocalDate.now().format(DATE_FMT);
+        String fallbackDate = (date == null || date.trim().isEmpty()) ? todayStr : date.trim();
+        String normStart = (startDate == null || startDate.trim().isEmpty()) ? null : startDate.trim();
+        String normEnd = (endDate == null || endDate.trim().isEmpty()) ? null : endDate.trim();
+        if (normStart == null && normEnd == null) {
+            normStart = fallbackDate;
+            normEnd = fallbackDate;
+        } else if (normStart == null) {
+            normStart = normEnd;
+        } else if (normEnd == null) {
+            normEnd = normStart;
+        }
+        LocalDate parsedStart;
+        LocalDate parsedEnd;
         try {
-            LocalDate.parse(selectedDate, DATE_FMT);
+            parsedStart = LocalDate.parse(normStart, DATE_FMT);
+            parsedEnd = LocalDate.parse(normEnd, DATE_FMT);
         } catch (java.time.format.DateTimeParseException e) {
             throw new RRException("上课日期格式不正确");
         }
+        if (parsedStart.isAfter(parsedEnd)) {
+            throw new RRException("开始日期不能晚于结束日期");
+        }
+        if (ChronoUnit.DAYS.between(parsedStart, parsedEnd) > 366) {
+            throw new RRException("查询日期范围不能超过一年");
+        }
+        String normPhone = memberPhone == null ? null : memberPhone.trim();
+        if (normPhone != null && normPhone.isEmpty()) {
+            normPhone = null;
+        }
+        if (normPhone != null && normPhone.length() > 30) {
+            throw new RRException("会员手机号长度不能超过30位");
+        }
+
         Map<String, Object> result = new HashMap<>();
+        result.put("startDate", normStart);
+        result.put("endDate", normEnd);
+        result.put("memberPhone", normPhone == null ? "" : normPhone);
         Map<String, Object> coach = coachApiDao.queryBoundCoachByUserId(userId);
         if (coach == null) {
             result.put("isCoach", false);
@@ -295,6 +341,7 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
             result.put("stats", java.util.Collections.emptyMap());
             result.put("todayAppointments", java.util.Collections.emptyList());
             result.put("appointments", java.util.Collections.emptyList());
+            result.put("totalCount", 0);
             return result;
         }
         // coachId 必须由 token 对应的 userId 反查得到，不信任客户端入参。
@@ -303,10 +350,12 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         result.put("coach", coach);
         result.put("stats", coachApiDao.queryCoachHomeStats(coachId));
         result.put("pendingAppointments", ptPrivateAppointmentDao.queryPendingByCoach(coachId));
-        List<PtPrivateAppointmentEntity> todayAppointments = ptPrivateAppointmentDao.queryByCoachDate(coachId, selectedDate);
-        result.put("todayAppointments", todayAppointments);
+        List<PtPrivateAppointmentEntity> matchedAppointments =
+                ptPrivateAppointmentDao.queryByCoachRange(coachId, normStart, normEnd, normPhone);
+        result.put("todayAppointments", matchedAppointments);
         // 保留旧字段，避免已接入 coachWorkbench 的调用方因响应字段消失而报错。
-        result.put("appointments", todayAppointments);
+        result.put("appointments", matchedAppointments);
+        result.put("totalCount", matchedAppointments == null ? 0 : matchedAppointments.size());
         return result;
     }
 
@@ -336,8 +385,9 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         // 仅正常核销触发生效，不能放入公共扣课方法，否则爽约扣课也会提前生效。
         boolean newSettlement = privateSettlementService.completeLesson(apt);
         PtPrivateOrderEntity order = newSettlement ? ptPrivateOrderDao.queryObject(apt.getOrderId()) : null;
-        // 新版按节课也有七天等待期，首次签课须提前生效；周期课由结算周期激活，赠课保留继承的有效期。
-        if (!newSettlement || (order != null && Integer.valueOf(1).equals(order.getSettlementMode())
+        // 新版按节课及特殊节次套餐也有七天等待期，首次签课须提前生效；周期课由结算周期激活，赠课保留继承的有效期。
+        if (!newSettlement || (order != null
+                && (Integer.valueOf(1).equals(order.getSettlementMode()) || Integer.valueOf(3).equals(order.getSettlementMode()))
                 && !Integer.valueOf(1).equals(order.getOrderSource()))) {
             memberPrivateBenefitService.activateOnFirstCompletion(apt.getBenefitId());
         }
@@ -422,6 +472,27 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         }
         // 后台取消不受无责窗口限制(窗口只约束会员自助取消)
         doCancel(apt, cancelReason, CANCEL_ADMIN, operatorId);
+    }
+
+    @Override
+    public List<PtAvailableSlotVo> coachBookAvailableSlots(Long productId, Long coachId, Long storeId, String date) {
+        if (productId == null || coachId == null || storeId == null || date == null || date.trim().isEmpty()) {
+            throw new RRException(CodeAndMsg.ERROR_LACK_PARAM);
+        }
+        // 后台代约面向会员已购课程，读取商品预约规则时不过滤上下架状态。
+        PtProduct product = loadProductRule(productId);
+        if (!coachApiDao.queryProductStoreIds(productId).contains(storeId)) {
+            throw new RRException("该门店不在商品适用门店范围内");
+        }
+        if (!coachApiDao.queryCoachStoreIds(coachId).contains(storeId)) {
+            throw new RRException("该教练不属于所选门店");
+        }
+        if (coachApiDao.countBookableCoach(productId, null, coachId) == 0) {
+            throw new RRException("该教练当前不可预约此商品");
+        }
+        String normalizedDate = date.trim();
+        LocalDate targetDate = parseDate(normalizedDate);
+        return buildAvailableSlots(product, coachId, storeId, targetDate, normalizedDate);
     }
 
     @Override
@@ -566,21 +637,41 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         LocalDate targetDate = parseDate(date);
         LocalTime reqStart = parseTime(startTime);
         LocalTime reqEnd = parseTime(endTime);
-
-        // 允许用户在教练启用排班窗口内精确到分钟调整开始时间，但课程时长不允许改变。
-        List<PtScheduleWindowVo> windows = ptPrivateAppointmentDao.querySchedules(
-                product.getId(), coachId, targetDate.getDayOfWeek().getValue(), storeId);
-        int durationMinutes = durationMinutesOf(product);
-        if (!isCustomTimeWithinSchedule(windows, storeId, reqStart, reqEnd, durationMinutes)) {
-            throw new RRException("所选时间必须完整处于教练上课时间内，且课程时长不能修改");
+        if (!reqStart.isBefore(reqEnd)) {
+            throw new RRException("结束时间必须晚于开始时间");
         }
-        // 距开课不足 latest_booking_hours 不可约(与 slots 列表过滤同参数)
+        LocalDateTime now = LocalDateTime.now();
         LocalDateTime classStart = LocalDateTime.of(targetDate, reqStart);
+        boolean adminBackfill = sourceType == SOURCE_ADMIN && classStart.isBefore(now);
+
+        if (adminBackfill) {
+            // 后台教练代约支持补录已过去的任意时间段（仅后台允许，教练端/会员端禁止）
+            if (!coachApiDao.queryProductStoreIds(product.getId()).contains(storeId)) {
+                throw new RRException("该门店不在商品适用门店范围内");
+            }
+            if (!coachApiDao.queryCoachStoreIds(coachId).contains(storeId)) {
+                throw new RRException("该教练不属于所选门店");
+            }
+        } else {
+            // 允许用户在教练启用排班窗口内精确到分钟调整开始时间，但课程时长不允许改变。
+            List<PtScheduleWindowVo> windows = ptPrivateAppointmentDao.querySchedules(
+                    product.getId(), coachId, targetDate.getDayOfWeek().getValue(), storeId);
+            int durationMinutes = durationMinutesOf(product);
+            if (!isCustomTimeWithinSchedule(windows, storeId, reqStart, reqEnd, durationMinutes)) {
+                throw new RRException("所选时间必须完整处于教练上课时间内，且课程时长不能修改");
+            }
+        }
         if (PrivateContractDates.expired(benefit.getExpireAt(), targetDate)) {
             throw new RRException("该上课日期超出课程有效期，请先续期");
         }
-        if (LocalDateTime.now().plusHours(latestBookingHoursOf(product)).isAfter(classStart)) {
-            throw new RRException(CodeAndMsg.ERROR_SLOT_ILLEGAL);
+        if (!adminBackfill) {
+            // 教练端与会员端严禁预约已过去的时间段，并遵守商品最晚提前预约限制
+            if (!classStart.isAfter(now)) {
+                throw new RRException("不可预约已过去的时间段");
+            }
+            if (now.plusHours(latestBookingHoursOf(product)).isAfter(classStart)) {
+                throw new RRException(CodeAndMsg.ERROR_SLOT_ILLEGAL);
+            }
         }
 
         String normStart = reqStart.format(TIME_FMT);
@@ -603,7 +694,7 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         if (periodAnchor == null || PrivateContractDates.date(periodAnchor).isAfter(LocalDate.now())) {
             periodAnchor = benefit.getCreatedAt();
         }
-        LocalDate periodStart = lessonLimitPeriodStart(periodAnchor, targetDate, periodDays);
+        LocalDate periodStart = lessonLimitPeriodStart(periodAnchor, targetDate, periodDays, adminBackfill);
         LocalDate periodEndExclusive = periodStart.plusDays(periodDays);
         int periodUsedLessons = 0;
         List<Integer> occupiedLessons = ptPrivateAppointmentDao.listBenefitPeriodLessonsForUpdate(
@@ -632,9 +723,14 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         // 路线A(主):锁同教练同日行,串行化后 COUNT 才可信;间隙锁保证"当日无记录"时也能拦并发插入
         ptPrivateAppointmentDao.lockCoachDay(coachId, date);
         int cap = capacityOf(product);
+        String conflictStart = conflictStartTime(reqStart, product);
+        String conflictEnd = conflictEndTime(reqEnd, product);
+        // 多门店排班锁店：若该时段教练已在其它门店有预约，仅可在已预约门店继续约课
+        if (ptPrivateAppointmentDao.countOccupiedOtherStore(coachId, date, conflictStart, conflictEnd, storeId) > 0) {
+            throw new RRException("该教练在所选时段已在其他门店有预约，仅可在已预约门店约课");
+        }
         // 自定义时间不能绕过商品的预约间隔：冲突检查向前、向后各扩展 gap 分钟。
-        int used = ptPrivateAppointmentDao.countOccupied(coachId, date,
-                conflictStartTime(reqStart, product), conflictEndTime(reqEnd, product));
+        int used = ptPrivateAppointmentDao.countOccupied(coachId, date, conflictStart, conflictEnd);
         if (used >= cap) {
             throw new RRException(CodeAndMsg.ERROR_SLOT_TAKEN);
         }
@@ -777,6 +873,10 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
      * 第一期为 [8 月 10 日, 9 月 9 日)，9 月 9 日进入下一期。
      */
     static LocalDate lessonLimitPeriodStart(Date effectiveAt, LocalDate targetDate, int periodDays) {
+        return lessonLimitPeriodStart(effectiveAt, targetDate, periodDays, false);
+    }
+
+    static LocalDate lessonLimitPeriodStart(Date effectiveAt, LocalDate targetDate, int periodDays, boolean allowBeforeEffective) {
         if (effectiveAt == null) {
             throw new RRException("权益生效时间缺失，无法计算预约周期");
         }
@@ -786,7 +886,10 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         LocalDate effectiveDate = new java.sql.Date(effectiveAt.getTime()).toLocalDate();
         long offsetDays = ChronoUnit.DAYS.between(effectiveDate, targetDate);
         if (offsetDays < 0) {
-            throw new RRException("预约日期不能早于权益生效日期");
+            if (!allowBeforeEffective) {
+                throw new RRException("预约日期不能早于权益生效日期");
+            }
+            return effectiveDate.plusDays(Math.floorDiv(offsetDays, periodDays) * periodDays);
         }
         return effectiveDate.plusDays((offsetDays / periodDays) * periodDays);
     }

@@ -495,25 +495,44 @@
 
     <select id="queryCoachIncomeList" resultType="java.util.LinkedHashMap">
         SELECT t.id,t.tradeType,t.amount,t.origMoney,t.percent,t.transactionNumber,t.orderNo,
-               t.status,t.reason,t.transactionTime,t.incomeType, (<include refid="com.dlc.modules.sys.dao.SysPrivateSettlementDao.IncomeStoreId"/>) AS storeId,
-               incomeStore.storeName AS storeName
+               t.status,t.reason,t.transactionTime,t.incomeType,t.lessonKind,
+               (<include refid="com.dlc.modules.sys.dao.SysPrivateSettlementDao.IncomeStoreId"/>) AS storeId,
+               incomeStore.storeName AS storeName,
+               COALESCE(NULLIF(TRIM(io.member_mobile), ''), mu.phone, '') AS memberMobile,
+               CASE WHEN la2.id IS NOT NULL THEN CONCAT(
+                   DATE_FORMAT(la2.appointment_date, '%Y-%m-%d'), ' ',
+                   DATE_FORMAT(la2.start_time, '%H:%i'),
+                   CASE WHEN la2.end_time IS NOT NULL THEN CONCAT('-', DATE_FORMAT(la2.end_time, '%H:%i')) ELSE '' END
+               ) ELSE '' END AS classTime,
+               COALESCE(
+                   DATE_FORMAT(COALESCE(cy.start_at, io.settlement_started_at, mb.effective_at), '%Y-%m-%d %H:%i:%s'),
+                   ''
+               ) AS courseStartTime
         FROM (SELECT id, tradeType,
                CASE WHEN tradeType = 2 THEN -money ELSE money END AS amount,
                origMoney, percent, transactionNumber, orderNo, status, reason,
                DATE_FORMAT(COALESCE(transactionTime, createTime), '%Y-%m-%d %H:%i:%s') AS transactionTime,
                CASE WHEN transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_' THEN 'lesson'
-                    WHEN transactionNumber REGEXP '^PT_OTHER_' THEN 'other' ELSE 'sale' END AS incomeType
+                    WHEN transactionNumber REGEXP '^PT_OTHER_' THEN 'other' ELSE 'sale' END AS incomeType,
+               CASE WHEN transactionNumber REGEXP '^PT_LESSON_' THEN 'single'
+                    WHEN transactionNumber REGEXP '^PT_MONTHLY_' THEN 'monthly' ELSE '' END AS lessonKind
         FROM coach_trade_detail
         WHERE coachId = #{coachId}
           AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY|SALE|OTHER)_'
           AND COALESCE(transactionTime, createTime) &gt;= #{monthStart}
           AND COALESCE(transactionTime, createTime) &lt; #{nextMonthStart}
         <if test="type == 'lesson'">AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'</if>
+        <if test="type == 'lesson_single'">AND transactionNumber REGEXP '^PT_LESSON_'</if>
+        <if test="type == 'lesson_monthly'">AND transactionNumber REGEXP '^PT_MONTHLY_'</if>
         <if test="type == 'sale'">AND transactionNumber REGEXP '^PT_SALE_'</if>
         <if test="type == 'other'">AND transactionNumber REGEXP '^PT_OTHER_'</if>
         ORDER BY COALESCE(transactionTime, createTime) DESC, id DESC
         LIMIT #{offset}, #{limit}) t
         <include refid="com.dlc.modules.sys.dao.SysPrivateSettlementDao.IncomeStoreJoins"/>
+        LEFT JOIN user_info mu ON mu.userId = io.member_id
+        LEFT JOIN pt_private_appointment la2 ON la2.id = COALESCE(la.id, sd.appointment_id, rd.appointment_id)
+        LEFT JOIN pt_private_settlement_cycle cy ON cy.id = COALESCE(sd.cycle_id, rd.cycle_id, md.cycle_id)
+        LEFT JOIN pt_member_private_benefit mb ON mb.id = COALESCE(sd.benefit_id, rd.benefit_id, md.benefit_id)
         ORDER BY t.transactionTime DESC,t.id DESC
     </select>
 
@@ -525,6 +544,8 @@
           AND COALESCE(transactionTime, createTime) &gt;= #{monthStart}
           AND COALESCE(transactionTime, createTime) &lt; #{nextMonthStart}
         <if test="type == 'lesson'">AND transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'</if>
+        <if test="type == 'lesson_single'">AND transactionNumber REGEXP '^PT_LESSON_'</if>
+        <if test="type == 'lesson_monthly'">AND transactionNumber REGEXP '^PT_MONTHLY_'</if>
         <if test="type == 'sale'">AND transactionNumber REGEXP '^PT_SALE_'</if>
         <if test="type == 'other'">AND transactionNumber REGEXP '^PT_OTHER_'</if>
     </select>

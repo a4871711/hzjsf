@@ -260,15 +260,7 @@ public class SysUserServiceImpl implements SysUserService {
         updateMap.put("limitPrice", limitPrice);
         updateMap.put("couponTitle", couponTitle);
         updateMap.put("storeAddrIds", storeAddrIds);
-        if(ShiroUtils.getUserEntity().getType().equals(1) ){
-            Long storeId = ShiroUtils.getUserEntity().getStoreId();
-            SysStoreEntity store = sysStoreDao.queryObject(storeId);
-            updateMap.put("operateStoreId", storeId);
-            updateMap.put("operateStore", store.getStoreName() );
-        }else{
-            updateMap.put("operateStoreId", 0);
-            updateMap.put("operateStore", null);
-        }
+        fillOperateStore(updateMap);
         updateMap.put("sysUserId", ShiroUtils.getUserId());
         for(Long userId : userIds){
             updateMap.put("userId", userId);
@@ -316,7 +308,8 @@ public class SysUserServiceImpl implements SysUserService {
         }
         
         Map<String, Object> updateMap = new HashMap<String, Object>();
-        Date vDate = DateUtils.addDate(new Date(), sysCoupon.getValidity().intValue());
+        int validityDays = sysCoupon.getValidity() == null ? 0 : sysCoupon.getValidity().intValue();
+        Date vDate = DateUtils.addDate(new Date(), validityDays);
         updateMap.put("couponMoney", sysCoupon.getCouponPrice());
         updateMap.put("validDay", vDate);
         updateMap.put("limitPrice", sysCoupon.getLimitPrice());
@@ -326,15 +319,7 @@ public class SysUserServiceImpl implements SysUserService {
         updateMap.put("fitCardIds", sysCoupon.getFitCardIds());
         updateMap.put("privateProductIds", sysCoupon.getPrivateProductIds());
         updateMap.put("couponNew", sysCoupon.getCouponNew());
-        if(ShiroUtils.getUserEntity().getType().equals(1) ){
-            Long storeId = ShiroUtils.getUserEntity().getStoreId();
-            SysStoreEntity store = sysStoreDao.queryObject(storeId);
-            updateMap.put("operateStoreId", storeId);
-            updateMap.put("operateStore", store.getStoreName() );
-        }else{
-            updateMap.put("operateStoreId", 0);
-            updateMap.put("operateStore", null);
-        }
+        fillOperateStore(updateMap);
         updateMap.put("sysUserId", ShiroUtils.getUserId());
 
         boolean isNewUserCoupon = sysCoupon.getCouponNew() != null && sysCoupon.getCouponNew().equals(1L);
@@ -383,6 +368,34 @@ public class SysUserServiceImpl implements SysUserService {
 
         return buildCouponBatchSendResult(successUserIds.size(), failDetails);
 	}
+
+    private void fillOperateStore(Map<String, Object> updateMap) {
+        SysUserEntity currentUser = ShiroUtils.getUserEntity();
+        Long operateStoreId = 0L;
+        String operateStore = null;
+        if (currentUser != null && Integer.valueOf(1).equals(currentUser.getType())) {
+            Long storeId = currentUser.getStoreId();
+            if (storeId == null && StringUtils.isNotBlank(currentUser.getStoreIds())) {
+                String[] storeIdArr = currentUser.getStoreIds().split(",");
+                for (String item : storeIdArr) {
+                    String trimmed = item == null ? "" : item.trim();
+                    if (StringUtils.isNotBlank(trimmed) && StringUtils.isNumeric(trimmed)) {
+                        storeId = Long.valueOf(trimmed);
+                        break;
+                    }
+                }
+            }
+            if (storeId != null) {
+                SysStoreEntity store = sysStoreDao.queryObject(storeId);
+                if (store != null) {
+                    operateStoreId = storeId;
+                    operateStore = store.getStoreName();
+                }
+            }
+        }
+        updateMap.put("operateStoreId", operateStoreId);
+        updateMap.put("operateStore", operateStore);
+    }
 
     private Map<String, Object> buildCouponSendFailDetail(Long userId, String reason) {
         Map<String, Object> detail = new HashMap<String, Object>();
