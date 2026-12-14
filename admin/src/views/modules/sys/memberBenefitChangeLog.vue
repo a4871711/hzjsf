@@ -24,9 +24,14 @@
       <el-table-column label="操作人" min-width="120">
         <template slot-scope="scope">{{ scope.row.operatorName || '已删除账号' }}（ID: {{ scope.row.operatorId }}）</template>
       </el-table-column>
-      <el-table-column label="变更内容" min-width="280">
+      <el-table-column label="变更内容" min-width="340">
         <template slot-scope="scope">
-          <div v-for="(change, index) in scope.row.changes" :key="index" class="change-line">{{ change }}</div>
+          <div v-for="(change, index) in scope.row.changes" :key="index" class="change-line">
+            <span class="change-label">{{ change.label }}</span>
+            <template v-if="!change.plain"><span class="change-old" :class="{ 'is-empty': change.oldEmpty }">{{ change.oldText }}</span>
+            <i class="el-icon-right change-arrow"></i>
+            <span class="change-new" :class="{ 'is-empty': change.newEmpty }">{{ change.newText }}</span></template>
+          </div>
         </template>
       </el-table-column>
     </el-table>
@@ -38,9 +43,9 @@
 <script>
 const fieldNames = {
   status: '合同状态', totalLessons: '总课时', remainingLessons: '剩余课时',
-  storeId: '所属门店ID', coachId: '默认服务人ID', salesCoachId: '销售人ID',
-  serviceCoachIds: '服务人员ID', expireAt: '到期时间', pauseStartedAt: '请假开始时间', pauseEndsAt: '请假结束时间',
-  settlementAdjustDays: '最后一期调整天数'
+  storeId: '所属门店', coachId: '默认服务人', salesCoachId: '销售人',
+  serviceCoachIds: '服务人员', expireAt: '到期时间', pauseStartedAt: '请假开始', pauseEndsAt: '请假结束',
+  settlementAdjustDays: '末期调整天数'
 };
 export default {
   data() {
@@ -74,22 +79,33 @@ export default {
         if (seq === this.requestSeq) this.loading = false;
       }
     },
-    displayValue(key, value) {
+    isEmpty(value) { return value == null || value === '' || (Array.isArray(value) && !value.length); },
+    plain(text) { return { label: text, oldText: '', newText: '', plain: true }; },
+    displayValue(key, value, names) {
       if (value == null || value === '') return '未设置';
       if (key === 'status') return ({ 1: '生效中', 2: '已用完', 3: '已过期', 4: '已退款', 5: '请假中' })[value] || String(value);
+      const type = ({ coachId: 'coach', salesCoachId: 'coach', serviceCoachIds: 'coach', storeId: 'store' })[key];
+      const nameOf = id => (names && names[type + ':' + id]) || ('ID:' + id);
+      if (type && Array.isArray(value)) return value.length ? value.map(nameOf).join('、') : '无';
+      if (type) return nameOf(value);
       if (Array.isArray(value)) return value.length ? value.join('、') : '无';
+      if (key === 'settlementAdjustDays') return value + ' 天';
       return typeof value === 'object' ? JSON.stringify(value) : String(value);
     },
     changes(row) {
       try {
         const before = JSON.parse(row.oldValue || '{}');
         const after = JSON.parse(row.newValue || '{}');
-        if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return ['记录格式异常'];
+        if (!before || !after || typeof before !== 'object' || typeof after !== 'object') return [this.plain('记录格式异常')];
         const keys = Array.from(new Set(Object.keys(before).concat(Object.keys(after))));
         const lines = keys.filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
-          .map(key => (fieldNames[key] || key) + '：' + this.displayValue(key, before[key]) + ' → ' + this.displayValue(key, after[key]));
-        return lines.length ? lines : ['无字段变化'];
-      } catch (e) { return ['记录格式异常']; }
+          .map(key => ({
+            label: fieldNames[key] || key,
+            oldText: this.displayValue(key, before[key], row.idNames), oldEmpty: this.isEmpty(before[key]),
+            newText: this.displayValue(key, after[key], row.idNames), newEmpty: this.isEmpty(after[key])
+          }));
+        return lines.length ? lines : [this.plain('无字段变化')];
+      } catch (e) { return [this.plain('记录格式异常')]; }
     }
   }
 };
@@ -98,5 +114,10 @@ export default {
 <style scoped>
 .page-tip { color: #909399; line-height: 1.6; }
 .pagination { margin-top: 20px; }
-.change-line { line-height: 24px; word-break: break-word; }
+.change-line { line-height: 26px; word-break: break-word; }
+.change-label { display: inline-block; min-width: 88px; padding: 0 8px; margin-right: 8px; line-height: 20px; font-size: 12px; color: #606266; background: #f4f4f5; border-radius: 3px; text-align: center; }
+.change-old { color: #909399; text-decoration: line-through; }
+.change-new { color: #409eff; font-weight: 600; }
+.change-old.is-empty, .change-new.is-empty { text-decoration: none; font-weight: normal; color: #c0c4cc; }
+.change-arrow { margin: 0 6px; color: #c0c4cc; }
 </style>

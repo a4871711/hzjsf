@@ -140,6 +140,7 @@ public class PrivateSettlementServiceImpl implements PrivateSettlementService {
         detail.put("settledBasis",consumedBasis);
         detail.put("orderSettledBasisTotal",settledAfter);
         detail.put("orderUnsettledBasis",unsettledAfter);
+        putLessonSnapshot(detail,benefit,order,remainingBefore,thisLessons);
         dao.insertDetail(detail);
         BigDecimal combinedRate=calculated.getCourseRate()==null?null:calculated.getCourseRate().add(rate);
         saveTrade(order,apt.getCoachId(),calculated.getTotal(),calculated.getBasis(),combinedRate,tradeNo,"按节课程分成+等级提成");
@@ -189,6 +190,9 @@ public class PrivateSettlementServiceImpl implements PrivateSettlementService {
         detail.put("cycleNo",match.getCycleNo());
         detail.put("cycleLessonSeq",lessonSeq);
         detail.put("remark",remark);
+        int specialRemaining=(benefit.getRemainingLessons()==null?0:benefit.getRemainingLessons())
+                +(benefit.getFrozenLessons()==null?0:benefit.getFrozenLessons());
+        putLessonSnapshot(detail,benefit,order,Math.max(specialRemaining,thisLessons),thisLessons);
         dao.insertDetail(detail);
         saveTrade(order,apt.getCoachId(),fee,fee,null,tradeNo,"特殊节次套餐授课提成："+remark);
         return true;
@@ -495,6 +499,14 @@ public class PrivateSettlementServiceImpl implements PrivateSettlementService {
 
     private BigDecimal settlementBasis(PtPrivateOrderEntity order) {
         return order.getSettlementAmount()!=null ? money(order.getSettlementAmount()) : money(order.getPaidAmount());
+    }
+
+    /** 结算当时的总课时与本节后剩余课时快照；后台再增减课时，历史明细不随之变化。 */
+    private void putLessonSnapshot(Map<String,Object> detail,PtMemberPrivateBenefitEntity benefit,PtPrivateOrderEntity order,
+                                   int remainingBefore,int thisLessons) {
+        Integer total=benefit.getTotalLessons()!=null ? benefit.getTotalLessons() : order.getLessonCount();
+        detail.put("orderTotalLessons",total);
+        detail.put("remainingLessonsAfter",Math.max(remainingBefore-thisLessons,0));
     }
 
     private LocalDate toLocalDate(Date d) {

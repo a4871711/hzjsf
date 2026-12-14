@@ -17,14 +17,14 @@
 				:disabled="loadingStores || !selectedCoach || !stores.length" @change="onStoreChange">
 				<view class="picker-row"><text>上课门店</text><view>{{ storePickerText }}</view></view>
 			</picker>
-			<picker mode="date" :value="date" :start="today" :end="maxDate" @change="onDateChange">
+			<picker mode="date" :value="date" :start="coachBooking ? pastStart : today" :end="maxDate" @change="onDateChange">
 				<view class="picker-row no-border"><text>上课日期</text><view>{{ date }} ›</view></view>
 			</picker>
 		</view>
 
 		<view class="section">
 			<view class="section-title">选择可约时段</view>
-			<view class="slot-tip">先选择快捷时段，再可精确到分钟调整开始时间。</view>
+			<view class="slot-tip">先选择快捷时段，再可精确到分钟调整开始时间。<text v-if="coachBooking">教练代约可补录已过去的时间：选择 09:00 起的补录时段后，再调整开始时间。</text></view>
 			<view class="slots" v-if="slots.length">
 				<view class="slot" :class="{ active: slotIndex === index }" v-for="(item,index) in slots" :key="index"
 					@click="selectSlot(index)">
@@ -85,6 +85,7 @@
 				storeIndex: 0,
 				date: '',
 				today: '',
+				pastStart: '',
 				maxDate: '',
 				slots: [],
 				slotIndex: -1,
@@ -120,7 +121,7 @@
 			customPickerStart() {
 				const slot = this.selectedBaseSlot;
 				const scheduleStart = slot ? (slot.scheduleStartTime || slot.startTime) : '00:00';
-				if (this.date === this.today) {
+				if (!this.coachBooking && this.date === this.today) {
 					const now = new Date();
 					const nowMin = now.getHours() * 60 + now.getMinutes() + 1;
 					const schedMin = this.timeToMinutes(scheduleStart);
@@ -163,7 +164,10 @@
 			this.lessonLimitPeriodDays = Number(options.lessonLimitPeriodDays || 1);
 			this.maxLessonsPerDay = Number(options.maxLessonsPerDay || 1);
 			this.today = this.formatDate(new Date());
-			this.date = options.date && options.date >= this.today ? options.date : this.today;
+			this.date = options.date && (this.coachBooking || options.date >= this.today) ? options.date : this.today;
+			const past = new Date();
+			past.setFullYear(past.getFullYear() - 1);
+			this.pastStart = this.formatDate(past);
 			const max = new Date();
 			max.setDate(max.getDate() + 90);
 			this.maxDate = this.formatDate(max);
@@ -310,7 +314,7 @@
 			},
 			onCustomTimeChange(e) {
 				const startTime = e && e.detail ? e.detail.value : '';
-				if (this.isPastSlot(this.date, startTime)) {
+				if (!this.coachBooking && this.isPastSlot(this.date, startTime)) {
 					this.config.Toast('不可预约已过去的时间段');
 					return;
 				}
@@ -323,7 +327,7 @@
 			confirmBook() {
 				if (this.submitting || !this.selectedSlot || !this.selectedCoach || !this.selectedStore) return;
 				const slot = this.selectedSlot;
-				if (this.isPastSlot(slot.date || this.date, slot.startTime)) {
+				if (!this.coachBooking && this.isPastSlot(slot.date || this.date, slot.startTime)) {
 					this.config.Toast('不可预约已过去的时间段');
 					return;
 				}

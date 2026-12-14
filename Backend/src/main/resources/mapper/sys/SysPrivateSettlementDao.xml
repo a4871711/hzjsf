@@ -86,8 +86,10 @@
         WHERE a.order_id=o.id AND a.deleted=0 AND a.appointment_status=3
         <if test="coachId != null">AND a.coach_id=#{coachId}</if>),0) AS usedLessons,
       IFNULL((SELECT SUM(CASE WHEN t.tradeType=2 THEN -t.money ELSE t.money END) FROM coach_trade_detail t
-        WHERE t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'
+        WHERE t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_(LESSON_|MONTHLY_|SALE_[0-9])'
         <if test="coachId != null">AND t.coachId=#{coachId}</if>),0) AS settledAmount,
+      IFNULL((SELECT SUM(CASE WHEN t.tradeType=2 THEN -t.money ELSE t.money END) FROM coach_trade_detail t
+        WHERE t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_SALE_[0-9]'),0) AS orderSalesPaid,
       (SELECT gl.lesson_commission_rate FROM pt_coach gc
         INNER JOIN pt_coach_level gl ON gl.level_name=gc.coach_level AND gl.deleted=0 AND gl.status=1
         WHERE gc.id=<choose><when test="coachId != null">#{coachId}</when><otherwise>b.coach_id</otherwise></choose>
@@ -124,51 +126,21 @@
   <sql id="Orders">
     SELECT q.*,
       CASE WHEN q.closed=1 THEN '结算结束' ELSE '结算中' END AS settlementStatus,
+      <!-- 剩余未结算总金额＝结算金额−已结算总金额；已结算总金额＝整单已到账销售提成＋已消耗本金（按节为各节本金，包月为已结周期金额），不受教练筛选影响。 -->
       CASE WHEN q.closed=1 THEN 0
-        WHEN q.settlementVersion=0 THEN NULL
-        <if test="coachId != null">
-          WHEN q.assignedCoachId IS NULL OR q.assignedCoachId != #{coachId} THEN NULL
-        </if>
-        WHEN q.mode=3 THEN CASE WHEN (q.remainingLessons+q.frozenLessons) &lt;= 0 THEN 0 ELSE NULL END
-        WHEN q.mode=2 AND q.assignedCoachId IS NOT NULL AND q.assignedCoachId&gt;0
-          AND q.estimateMonthlyRate BETWEEN 0 AND 100 AND q.estimateGradeRate BETWEEN 0 AND 100
-          THEN ROUND((CASE WHEN q.cycleCount &gt; 0 THEN q.pendingSalesAmount ELSE q.settlementAmount END)
-            *(q.estimateMonthlyRate+q.estimateGradeRate)/100,2)
-        WHEN q.mode=1 AND (q.remainingLessons+q.frozenLessons) &lt;= 0 THEN 0
-        WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
-          AND q.estimateLessonRate &gt; 0 AND q.estimateLessonRate &lt;= 100
-          THEN ROUND(GREATEST(q.settlementAmount-q.orderSettledBasis,0)
-            *(q.estimateLessonRate+q.estimateGradeRate)/100,2)
-        WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
-          AND IFNULL(q.estimateLessonRate,0)=0 AND q.estimateLessonFee &gt; 0
-          THEN ROUND(q.estimateLessonFee*(q.remainingLessons+q.frozenLessons)
-            +GREATEST(q.settlementAmount-q.orderSettledBasis,0)*q.estimateGradeRate/100,2)
-        ELSE NULL END AS unsettledAmount
+        WHEN q.mode=2 THEN GREATEST((CASE WHEN q.cycleCount &gt; 0 THEN q.pendingSalesAmount ELSE q.settlementAmount END)-q.orderSalesPaid,0)
+        WHEN q.mode=1 THEN GREATEST(q.settlementAmount-q.orderSettledBasis-q.orderSalesPaid,0)
+        ELSE NULL END AS remainingUnsettledAmount
     FROM (<include refid="RawOrders"/>) q
   </sql>
   <select id="queryOrders" resultType="java.util.LinkedHashMap">
     SELECT q.*,
       CASE WHEN q.closed=1 THEN '结算结束' ELSE '结算中' END AS settlementStatus,
+      <!-- 剩余未结算总金额＝结算金额−已结算总金额；已结算总金额＝整单已到账销售提成＋已消耗本金（按节为各节本金，包月为已结周期金额），不受教练筛选影响。 -->
       CASE WHEN q.closed=1 THEN 0
-        WHEN q.settlementVersion=0 THEN NULL
-        <if test="coachId != null">
-          WHEN q.assignedCoachId IS NULL OR q.assignedCoachId != #{coachId} THEN NULL
-        </if>
-        WHEN q.mode=3 THEN CASE WHEN (q.remainingLessons+q.frozenLessons) &lt;= 0 THEN 0 ELSE NULL END
-        WHEN q.mode=2 AND q.assignedCoachId IS NOT NULL AND q.assignedCoachId&gt;0
-          AND q.estimateMonthlyRate BETWEEN 0 AND 100 AND q.estimateGradeRate BETWEEN 0 AND 100
-          THEN ROUND((CASE WHEN q.cycleCount &gt; 0 THEN q.pendingSalesAmount ELSE q.settlementAmount END)
-            *(q.estimateMonthlyRate+q.estimateGradeRate)/100,2)
-        WHEN q.mode=1 AND (q.remainingLessons+q.frozenLessons) &lt;= 0 THEN 0
-        WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
-          AND q.estimateLessonRate &gt; 0 AND q.estimateLessonRate &lt;= 100
-          THEN ROUND(GREATEST(q.settlementAmount-q.orderSettledBasis,0)
-            *(q.estimateLessonRate+q.estimateGradeRate)/100,2)
-        WHEN q.mode=1 AND q.purchasedLessons &gt; 0 AND q.estimateGradeRate BETWEEN 0 AND 100
-          AND IFNULL(q.estimateLessonRate,0)=0 AND q.estimateLessonFee &gt; 0
-          THEN ROUND(q.estimateLessonFee*(q.remainingLessons+q.frozenLessons)
-            +GREATEST(q.settlementAmount-q.orderSettledBasis,0)*q.estimateGradeRate/100,2)
-        ELSE NULL END AS unsettledAmount
+        WHEN q.mode=2 THEN GREATEST((CASE WHEN q.cycleCount &gt; 0 THEN q.pendingSalesAmount ELSE q.settlementAmount END)-q.orderSalesPaid,0)
+        WHEN q.mode=1 THEN GREATEST(q.settlementAmount-q.orderSettledBasis-q.orderSalesPaid,0)
+        ELSE NULL END AS remainingUnsettledAmount
     FROM (
       SELECT <include refid="CommonColumns"/>,<include refid="OrderMode"/> AS mode,
         COALESCE(NULLIF(TRIM(sc.coach_name),''),'系统') AS salesCoachName,
@@ -187,8 +159,10 @@
           WHERE a.order_id=o.id AND a.deleted=0 AND a.appointment_status=3
           <if test="coachId != null">AND a.coach_id=#{coachId}</if>),0) AS usedLessons,
         IFNULL((SELECT SUM(CASE WHEN t.tradeType=2 THEN -t.money ELSE t.money END) FROM coach_trade_detail t
-          WHERE t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_(LESSON|MONTHLY)_'
+          WHERE t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_(LESSON_|MONTHLY_|SALE_[0-9])'
           <if test="coachId != null">AND t.coachId=#{coachId}</if>),0) AS settledAmount,
+        IFNULL((SELECT SUM(CASE WHEN t.tradeType=2 THEN -t.money ELSE t.money END) FROM coach_trade_detail t
+          WHERE t.orderNo=o.order_no AND t.status=1 AND t.transactionNumber REGEXP '^PT_SALE_[0-9]'),0) AS orderSalesPaid,
         (SELECT gl.lesson_commission_rate FROM pt_coach gc
           INNER JOIN pt_coach_level gl ON gl.level_name=gc.coach_level AND gl.deleted=0 AND gl.status=1
           WHERE gc.id=<choose><when test="coachId != null">#{coachId}</when><otherwise>b.coach_id</otherwise></choose>
@@ -238,8 +212,7 @@
   <select id="summary" resultType="java.util.LinkedHashMap">
     SELECT IFNULL(SUM(x.usedLessons),0) AS totalLessons,
       ROUND(IFNULL(SUM(x.settledAmount),0),2) AS settledAmount,
-      ROUND(IFNULL(SUM(x.unsettledAmount),0),2) AS unsettledAmount,
-      IFNULL(SUM(x.unsettledAmount IS NULL),0) AS unsettledUnknownCount,
+      ROUND(IFNULL(SUM(x.remainingUnsettledAmount),0),2) AS remainingUnsettledAmount,
       IFNULL(SUM(x.settlementVersion=0),0) AS legacyOrderCount,
       ROUND(IFNULL(SUM(x.refundAmount),0),2) AS refundAmount
     FROM (<include refid="Orders"/>) x
@@ -305,15 +278,38 @@
       <if test="classBeginDate != null">AND a.appointment_date &gt;= #{classBeginDate}</if>
       <if test="classEndDate != null">AND a.appointment_date &lt;= #{classEndDate}</if>
   </sql>
+  <!-- 截至本节已结算总金额：本单已到账销售提成（到账时间不晚于本节结算时间）＋本单截至本节（按结算时间、id，含本节）累计消耗的课程本金。 -->
+  <sql id="LessonPaidToDate">
+    (IFNULL((SELECT SUM(CASE WHEN st.tradeType=2 THEN -st.money ELSE st.money END) FROM coach_trade_detail st
+        WHERE st.orderNo=p.orderNo AND st.status=1 AND st.transactionNumber REGEXP '^PT_SALE_[0-9]'
+          AND COALESCE(st.transactionTime,st.createTime) &lt;= d.settled_at),0)
+     + IFNULL((SELECT SUM(
+          CASE
+            WHEN d2.settled_basis IS NOT NULL THEN d2.settled_basis
+            WHEN d2.course_rate IS NOT NULL AND d2.course_rate &gt; 0 AND d2.course_amount IS NOT NULL
+              THEN ROUND(d2.course_amount / (d2.course_rate / 100), 2)
+            WHEN d2.grade_rate IS NOT NULL AND d2.grade_rate &gt; 0 AND d2.grade_amount IS NOT NULL
+              THEN ROUND(d2.grade_amount / (d2.grade_rate / 100), 2)
+            ELSE 0 END) FROM pt_private_settlement_detail d2
+        WHERE d2.order_id=d.order_id AND d2.settlement_type=1
+          AND (d2.settled_at &lt; d.settled_at OR (d2.settled_at=d.settled_at AND d2.id &lt;= d.id))),0))
+  </sql>
   <select id="lessonDetails" resultType="java.util.LinkedHashMap">
     SELECT p.orderId,p.orderNo,p.memberName,p.memberMobile,p.createdAt,p.purchaseAt,p.memberType,p.serviceType,p.productName,
       sa.storeName AS purchaseStoreName,p.settlementVersion,
       p.paidAmount,p.settlementAmount,
-      COALESCE(d.order_settled_basis_total, p.orderSettledBasis) AS settledBasisTotal,
-      COALESCE(d.order_unsettled_basis, GREATEST(p.settlementAmount - p.orderSettledBasis, 0)) AS unsettledBasis,
+      <!-- 已结算总金额＝截至本节已到账销售提成＋截至本节累计消耗本金；未结算总金额＝结算金额−已结算总金额。 -->
+      CASE WHEN d.id IS NULL THEN NULL ELSE ROUND(<include refid="LessonPaidToDate"/>,2) END AS settledBasisTotal,
+      CASE WHEN d.id IS NULL THEN NULL ELSE GREATEST(ROUND(p.settlementAmount-<include refid="LessonPaidToDate"/>,2),0) END AS unsettledBasis,
       p.id,c.coach_name AS coachName,ls.storeName AS lessonStoreName,
       p.appointmentNo,p.appointmentAt,p.classAt,
-      p.totalLessons,b.remaining_lessons AS remainingLessons,p.usedLessons,
+      COALESCE(d.order_total_lessons,b.total_lessons,p.totalLessons) AS totalLessons,
+      <!-- 优先取结算时写入的快照；无快照（迁移前未回填的记录）时按当前总课时 − 截至本节累计完成课时推算。 -->
+      CASE WHEN d.remaining_lessons_after IS NOT NULL THEN d.remaining_lessons_after
+        WHEN b.id IS NULL THEN NULL ELSE GREATEST(b.total_lessons-(SELECT IFNULL(SUM(a2.lesson_count),0)
+        FROM pt_private_appointment a2 WHERE a2.order_id=p.orderId AND a2.deleted=0 AND a2.appointment_status=3
+          AND (a2.finish_at &lt; p.finishAt OR (a2.finish_at=p.finishAt AND a2.id &lt;= p.id))),0) END AS remainingLessons,
+      p.usedLessons,
       d.course_rate AS courseRate,d.grade_rate AS gradeRate,
       d.course_amount AS courseAmount,
       CASE WHEN d.id IS NOT NULL THEN IFNULL(d.grade_amount,d.actual_amount) ELSE NULL END AS gradeAmount,
@@ -329,7 +325,7 @@
       SELECT a.id,a.order_id AS orderId,a.coach_id AS coachId,a.store_id AS lessonStoreId,
         a.appointment_no AS appointmentNo,DATE_FORMAT(a.created_at,'%Y-%m-%d %H:%i:%s') AS appointmentAt,
         DATE_FORMAT(TIMESTAMP(a.appointment_date,a.start_time),'%Y-%m-%d %H:%i:%s') AS classAt,
-        a.appointment_date AS appointmentDate,a.start_time AS startTime,a.lesson_count AS usedLessons,
+        a.appointment_date AS appointmentDate,a.start_time AS startTime,a.lesson_count AS usedLessons,a.finish_at AS finishAt,
         o.order_no AS orderNo,o.member_name AS memberName,o.member_mobile AS memberMobile,
         DATE_FORMAT(o.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt,
         DATE_FORMAT(COALESCE(o.paid_at,o.created_at),'%Y-%m-%d %H:%i:%s') AS purchaseAt,
@@ -393,7 +389,13 @@
       p.paidAmount,p.settlementAmount,
       p.id,c.coach_name AS coachName,ls.storeName AS lessonStoreName,
       p.appointmentNo,p.appointmentAt,p.classAt,
-      p.totalLessons,b.remaining_lessons AS remainingLessons,p.usedLessons,
+      COALESCE(d.order_total_lessons,b.total_lessons,p.totalLessons) AS totalLessons,
+      <!-- 优先取结算时写入的快照；无快照（迁移前未回填的记录）时按当前总课时 − 截至本节累计完成课时推算。 -->
+      CASE WHEN d.remaining_lessons_after IS NOT NULL THEN d.remaining_lessons_after
+        WHEN b.id IS NULL THEN NULL ELSE GREATEST(b.total_lessons-(SELECT IFNULL(SUM(a2.lesson_count),0)
+        FROM pt_private_appointment a2 WHERE a2.order_id=p.orderId AND a2.deleted=0 AND a2.appointment_status=3
+          AND (a2.finish_at &lt; p.finishAt OR (a2.finish_at=p.finishAt AND a2.id &lt;= p.id))),0) END AS remainingLessons,
+      p.usedLessons,
       d.cycle_no AS cycleNo,d.cycle_lesson_seq AS cycleLessonSeq,d.remark AS remark,
       COALESCE(d.actual_amount,lt.tradeAmount) AS actualAmount,
       DATE_FORMAT(COALESCE(d.settled_at,lt.tradeSettledAt),'%Y-%m-%d %H:%i:%s') AS settledAt,
@@ -402,7 +404,7 @@
       SELECT a.id,a.order_id AS orderId,a.coach_id AS coachId,a.store_id AS lessonStoreId,
         a.appointment_no AS appointmentNo,DATE_FORMAT(a.created_at,'%Y-%m-%d %H:%i:%s') AS appointmentAt,
         DATE_FORMAT(TIMESTAMP(a.appointment_date,a.start_time),'%Y-%m-%d %H:%i:%s') AS classAt,
-        a.lesson_count AS usedLessons,
+        a.lesson_count AS usedLessons,a.finish_at AS finishAt,
         o.order_no AS orderNo,o.member_name AS memberName,o.member_mobile AS memberMobile,
         DATE_FORMAT(o.created_at,'%Y-%m-%d %H:%i:%s') AS createdAt,
         DATE_FORMAT(COALESCE(o.paid_at,o.created_at),'%Y-%m-%d %H:%i:%s') AS purchaseAt,

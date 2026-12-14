@@ -165,7 +165,7 @@ public class SysExceptionWarningServiceImpl implements SysExceptionWarningServic
             if (i > 0) { idStr.append(','); }
             idStr.append(ids.get(i));
         }
-        List<SysStoreEntity> stores = sysStoreDao.queryObject(idStr.toString());
+        List<SysStoreEntity> stores = sysStoreDao.queryObjectByAddr(idStr.toString());
         if (stores == null || stores.isEmpty()) {
             return;
         }

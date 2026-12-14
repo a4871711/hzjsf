@@ -49,7 +49,13 @@ export default {
 		remark:'',
 		startTime:'',
 		endTime:'',
-		regTime: []
+		buyStartTime: '',
+		buyEndTime: '',
+		regStartTime: '',
+		regEndTime: '',
+		regTime: [],
+		buyTimeRange: [],
+		registerTimeRange: []
       },
       searchForm: [
         { type: "input", placeholder: "姓名", prop: "nickname", width: 200 },
@@ -82,14 +88,21 @@ export default {
 			{value: 2, 'label': '企业卡'}
 		]},
         //{ type: "input", placeholder: "备注", prop: "remark", width: 200 },
-        { type: "daterange", placeholder: "到期时间", prop: "regTime", width: 200, change:e=> {
-			console.log(e)
+        { type: "daterange", placeholder: "购卡时间", prop: "buyTimeRange", width: 260, startPlaceholder: '购卡开始日期', endPlaceholder: '购卡结束日期', change: e => {
+			this.searchData.buyStartTime = e ? e[0] + ' 00:00:00' : ''
+			this.searchData.buyEndTime = e ? e[1] + ' 23:59:59' : ''
+		} },
+        { type: "daterange", placeholder: "到期时间", prop: "regTime", width: 260, startPlaceholder: '到期开始日期', endPlaceholder: '到期结束日期', change:e=> {
 			if(e){
 				this.searchData.startTime = e[0] + ' 00:00:00'			
 				this.searchData.endTime = e[1] + ' 23:59:59'
 			}else{
 				this.searchData.startTime = this.searchData.endTime = ''
 			}
+		} },
+        { type: "daterange", placeholder: "注册时间", prop: "registerTimeRange", width: 260, startPlaceholder: '注册开始日期', endPlaceholder: '注册结束日期', change: e => {
+			this.searchData.regStartTime = e ? e[0] + ' 00:00:00' : ''
+			this.searchData.regEndTime = e ? e[1] + ' 23:59:59' : ''
 		} },
       ],
       searchHandle: [
@@ -359,6 +372,8 @@ export default {
           handle: e => {
 			const data = { ...this.searchData }
 			delete data.regTime
+			delete data.buyTimeRange
+			delete data.registerTimeRange
 			const parts = []
 			for (const key in data) {
 				const val = data[key]
@@ -558,7 +573,7 @@ export default {
       var res = await this.apis.user_list3(Object.assign({
         page: this.pagination.offset,
         limit: this.pagination.limit        
-      }, this.searchData, {regTime: null}));
+      }, this.searchData, {regTime: null, buyTimeRange: null, registerTimeRange: null}));
       var list = res.page.list || [];
 	  let statusList = [
 			{value: 0, 'label': '待确认'},

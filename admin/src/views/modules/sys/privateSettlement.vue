@@ -49,9 +49,9 @@
     <el-row :gutter="16" class="summary-row">
       <el-col :span="8"><div class="summary-card"><strong>{{ summaryReady ? (summary.totalLessons || 0) : '—' }}</strong><span>上课总量（节，按结算时间）</span></div></el-col>
       <el-col :span="8"><div class="summary-card"><strong>{{ summaryReady ? '¥' + money(summary.settledAmount) : '—' }}</strong><span>授课实际已结算金额（按结算时间）</span></div></el-col>
-      <el-col :span="8"><div class="summary-card"><strong>{{ summaryReady ? '约 ¥' + money(summary.unsettledAmount) : '—' }}</strong><span>预计未结算金额<span v-if="summary.unsettledUnknownCount">（另有 {{ summary.unsettledUnknownCount }} 单暂无法估算）</span></span></div></el-col>
+      <el-col :span="8"><div class="summary-card"><strong>{{ summaryReady ? '¥' + money(summary.remainingUnsettledAmount) : '—' }}</strong><span>剩余未结算总金额</span></div></el-col>
     </el-row>
-    <p class="dialog-note">按节结算闭环：单节本金＝未结算总金额÷剩余课时，课程分成＝单节本金×课程比例，等级提成＝单节本金×教练等级比例，课时增减或结算金额修改后自动重新均摊。包月本期结算金额＝订单结算金额（多周期拆分总和＝订单结算金额）。销售提成到账＝订单结算金额×实际配置比例。特殊节次套餐（含体验服务）按阶梯周期单节固定金额结算，有效期变更并入最后一个结算周期。</p>
+    <p class="dialog-note">按节结算闭环：单节本金＝（结算金额−已消耗本金）÷剩余课时，已结算总金额＝已到账销售提成＋累计已消耗本金，未结算总金额＝结算金额−已结算总金额，课程分成＝单节本金×课程比例，等级提成＝单节本金×教练等级比例，课时增减或结算金额修改后自动重新均摊。包月本期结算金额＝订单结算金额（多周期拆分总和＝订单结算金额）。销售提成到账＝订单结算金额×实际配置比例。特殊节次套餐（含体验服务）按阶梯周期单节固定金额结算，有效期变更并入最后一个结算周期。</p>
 
     <el-tabs v-model="activeTab" @tab-click="changeTab">
       <el-tab-pane v-for="tab in tabs" :key="tab.value" :name="tab.value" :label="tab.label" />
@@ -61,7 +61,7 @@
       <el-button v-if="checkBtn('sys:privateSettlement:income')" size="small" type="primary" @click="openIncome">新增其它收入</el-button>
     </div>
     <el-alert v-if="loadError" type="error" :closable="false" show-icon :title="loadError" />
-    <r-table v-else :key="activeTab" :isSelection="false" :isHandle="false" :isPagination="true" :tableData="rows" :tableCols="columns" :tablePage="pagination" :loading="loading" @refresh="loadPage" />
+    <r-table v-else :key="activeTab" :isSelection="false" :isHandle="false" :isPagination="true" :tableData="rows" :tableCols="columns" :tablePage="pagination" :loading="loading" rowKey="_rowKey" @refresh="loadPage" />
 
     <el-dialog :title="incomeForm.id ? '修改其它收入' : '新增其它收入'" :visible.sync="incomeVisible" width="570px" :close-on-click-modal="false">
       <el-form label-width="140px" size="small">
@@ -188,7 +188,7 @@ export default {
           { label: '预约时间', prop: 'appointmentAt', width: 155 },
           { label: '上课时间', prop: 'classAt', width: 155 },
           { label: '订单总课时', prop: 'totalLessons', width: 100 },
-          { label: '剩余课时', prop: 'remainingLessons', width: 90 },
+          { label: '本节后剩余课时', prop: 'remainingLessons', width: 115 },
           { label: '本次消耗课时', prop: 'usedLessons', width: 110 },
           { label: '课程分成金额', prop: 'courseAmount', width: 175, formatter: row => this.commissionText(row, 'course') },
           { label: '等级提成金额', prop: 'gradeAmount', width: 175, formatter: row => this.commissionText(row, 'grade') },
@@ -206,7 +206,7 @@ export default {
           { label: '总课时', prop: 'totalLessons', width: 90 },
           { label: '剩余课时', prop: 'remainingLessons', width: 90 },
           amount('已结算总金额', 'settledAmount'),
-          amount('预计未结算金额', 'unsettledAmount'),
+          amount('剩余未结算总金额', 'remainingUnsettledAmount'),
           ended
         ])
       }
@@ -234,7 +234,7 @@ export default {
           { label: '剩余天数', prop: 'remainingDays', width: 90 },
           { label: '已结/总周期', prop: 'settledCycles', width: 110, formatter: row => Number(row.cycleCount) > 0 ? row.settledCycles + '/' + row.cycleCount : Number(row.settlementVersion) === 0 ? '历史待核对' : '待开课' },
           amount('实际已结算金额', 'settledAmount'),
-          amount('预计未结算金额', 'unsettledAmount'),
+          amount('剩余未结算总金额', 'remainingUnsettledAmount'),
           ended
         ])
       }
@@ -249,7 +249,7 @@ export default {
           { label: '所属结算周期', prop: 'cycleNo', width: 115, formatter: row => row.cycleNo ? ('第' + row.cycleNo + '周期') : '-' },
           { label: '周期内课序', prop: 'cycleLessonSeq', width: 105, formatter: row => row.cycleLessonSeq ? ('第' + row.cycleLessonSeq + '节') : '-' },
           { label: '订单总课时', prop: 'totalLessons', width: 100 },
-          { label: '剩余课时', prop: 'remainingLessons', width: 90 },
+          { label: '本节后剩余课时', prop: 'remainingLessons', width: 115 },
           { label: '本次消耗课时', prop: 'usedLessons', width: 110 },
           amount('本次结算金额', 'actualAmount'),
           { label: '结算状态', prop: 'settlementStatus', width: 140 },
@@ -422,7 +422,9 @@ export default {
         const res = await this.apis['privateSettlement_' + tab](params)
         if (seq !== this.requestSeq) return
         if (!res || !res.page) throw new Error('结算数据返回异常，请重新登录后查询')
-        this.rows = (res.page && res.page.list) || []
+        // 历史包月/按节行 id 为 NULL，r-table 默认按 id 作 row-key 会让翻页时表格行错乱、遮罩一直转圈；改用前端唯一 key
+        const keyPrefix = tab + '-' + this.pagination.offset + '-'
+        this.rows = ((res.page && res.page.list) || []).map((row, index) => Object.assign({ _rowKey: keyPrefix + index }, row))
         this.pagination.total = (res.page && res.page.totalCount) || 0
       } catch (e) {
         if (seq === this.requestSeq) {

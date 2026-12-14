@@ -564,6 +564,19 @@
             <if test="endTime != null and !''.equals(endTime)">
                 AND d.validityDate <![CDATA[<=]]> #{endTime}
             </if>
+            <!-- 购卡时间 d.createTime / 注册时间 u.createdDate（与到期时间 startTime/endTime 互相独立） -->
+            <if test="buyStartTime != null and !''.equals(buyStartTime)">
+                AND d.createTime <![CDATA[>=]]> #{buyStartTime}
+            </if>
+            <if test="buyEndTime != null and !''.equals(buyEndTime)">
+                AND d.createTime <![CDATA[<=]]> #{buyEndTime}
+            </if>
+            <if test="regStartTime != null and !''.equals(regStartTime)">
+                AND u.createdDate <![CDATA[>=]]> #{regStartTime}
+            </if>
+            <if test="regEndTime != null and !''.equals(regEndTime)">
+                AND u.createdDate <![CDATA[<=]]> #{regEndTime}
+            </if>
             <if test="autoPay!=null and autoPay=='0'">
                 AND d.autoPay =#{autoPay}
             </if>
@@ -635,6 +648,19 @@
             </if>
             <if test="endTime != null and !''.equals(endTime)">
                 AND d.validityDate <![CDATA[<=]]> #{endTime}
+            </if>
+            <!-- 购卡时间 d.createTime / 注册时间 u.createdDate（与到期时间 startTime/endTime 互相独立） -->
+            <if test="buyStartTime != null and !''.equals(buyStartTime)">
+                AND d.createTime <![CDATA[>=]]> #{buyStartTime}
+            </if>
+            <if test="buyEndTime != null and !''.equals(buyEndTime)">
+                AND d.createTime <![CDATA[<=]]> #{buyEndTime}
+            </if>
+            <if test="regStartTime != null and !''.equals(regStartTime)">
+                AND u.createdDate <![CDATA[>=]]> #{regStartTime}
+            </if>
+            <if test="regEndTime != null and !''.equals(regEndTime)">
+                AND u.createdDate <![CDATA[<=]]> #{regEndTime}
             </if>
             <if test="autoPay!=null and autoPay!='' and autoPay=='0'">
                 AND d.autoPay =#{autoPay}
@@ -710,6 +736,19 @@
             </if>
             <if test="endTime != null and !''.equals(endTime)">
                 AND d.validityDate <![CDATA[<=]]> #{endTime}
+            </if>
+            <!-- 购卡时间 d.createTime / 注册时间 u.createdDate（与到期时间 startTime/endTime 互相独立） -->
+            <if test="buyStartTime != null and !''.equals(buyStartTime)">
+                AND d.createTime <![CDATA[>=]]> #{buyStartTime}
+            </if>
+            <if test="buyEndTime != null and !''.equals(buyEndTime)">
+                AND d.createTime <![CDATA[<=]]> #{buyEndTime}
+            </if>
+            <if test="regStartTime != null and !''.equals(regStartTime)">
+                AND u.createdDate <![CDATA[>=]]> #{regStartTime}
+            </if>
+            <if test="regEndTime != null and !''.equals(regEndTime)">
+                AND u.createdDate <![CDATA[<=]]> #{regEndTime}
             </if>
             <if test="autoPay!=null and autoPay!='' and autoPay=='0'">
                 AND d.autoPay =#{autoPay}

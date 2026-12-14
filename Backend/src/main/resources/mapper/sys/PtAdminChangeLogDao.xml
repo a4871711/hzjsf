@@ -42,4 +42,12 @@
     FROM pt_admin_change_log WHERE target_type=#{targetType} AND target_id=#{targetId}
     ORDER BY id DESC LIMIT 100
   </select>
+  <select id="queryCoachNames" resultType="java.util.LinkedHashMap">
+    SELECT id, coach_name AS name FROM pt_coach WHERE id IN
+    <foreach collection="ids" item="i" open="(" separator="," close=")">#{i}</foreach>
+  </select>
+  <select id="queryStoreNames" resultType="java.util.LinkedHashMap">
+    SELECT storeAddrId AS id, storeName AS name FROM store_address WHERE storeAddrId IN
+    <foreach collection="ids" item="i" open="(" separator="," close=")">#{i}</foreach>
+  </select>
 </mapper>

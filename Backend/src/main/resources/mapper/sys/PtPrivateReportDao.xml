@@ -8,7 +8,7 @@
        3) 赠送订单不属于销售收入;只纳入首付已付、已结清、已退款且已经产生实收的正常购买订单。
      消课口径:
        1) 已完成预约(appointment_status=3)按 finish_at 落统计日;beginDate/endDate 必填,门店隔离 storeIds。
-       2) 单次收入 = 净实收(o.paid_amount-o.refund_amount) / 订单总课时(o.lesson_count) * 本次完成课时(a.lesson_count)。
+       2) 单次收入 = 净实收(o.paid_amount-o.refund_amount) / 订单总课时(权益total_lessons，缺失回退o.lesson_count) * 本次完成课时(a.lesson_count)。
           【先算后汇总】: 逐 appointment 行算 unitIncome 再 SUM,严禁"先 SUM 金额/课时再除"(多订单口径会串味)。
        3) 应计提成成本按当前规则测算：新版按节为实收单价*(课程分成+等级提成)，赠课不计提；
           旧版计算及固定 lesson_fee 保持兼容。包月采用完整分项结算快照分配成本；缺少配置或完整快照的行列入待核对，毛利不输出。
@@ -43,9 +43,14 @@
         LIMIT 20
     </select>
 
+    <!-- 订单总课时：优先取权益当前总课时(含后台增减、赠课)，缺失或为0时回退订单购买课时，避免改课时后单节单价仍按旧课时折算。 -->
+    <sql id="OrderLessons">
+        COALESCE(NULLIF((SELECT bl.total_lessons FROM pt_member_private_benefit bl WHERE bl.order_id=o.id ORDER BY bl.id LIMIT 1),0), o.lesson_count)
+    </sql>
+
     <!-- 单行净实收折算(先算): 净实收/订单总课时*本次完成课时 -->
     <sql id="RowIncome">
-        ( (o.paid_amount - o.refund_amount) / o.lesson_count * a.lesson_count )
+        ( (o.paid_amount - o.refund_amount) / <include refid="OrderLessons"/> * a.lesson_count )
     </sql>
 
     <!-- 应计成本按当前规则测算；实际到账另看结算报表。新版按节使用实收单价*(课程+等级)，赠课不计提。
@@ -114,9 +119,9 @@
                      WHEN o.settlement_version=1 AND o.settlement_mode=1 THEN
                        CASE WHEN <include refid="LessonGradeRate"/> BETWEEN 0 AND 100 THEN
                          CASE WHEN IFNULL(fr.commission_rate,0) &gt; 0 THEN
-                           ROUND(ROUND(COALESCE(o.settlement_amount, o.paid_amount)/o.lesson_count,8)
+                           ROUND(ROUND(COALESCE(o.settlement_amount, o.paid_amount)/<include refid="OrderLessons"/>,8)
                              *(fr.commission_rate+<include refid="LessonGradeRate"/>)/100,2)
-                         ELSE ROUND(IFNULL(fr.lesson_fee,0)+ROUND(COALESCE(o.settlement_amount, o.paid_amount)/o.lesson_count,8)
+                         ELSE ROUND(IFNULL(fr.lesson_fee,0)+ROUND(COALESCE(o.settlement_amount, o.paid_amount)/<include refid="OrderLessons"/>,8)
                              *<include refid="LessonGradeRate"/>/100,2) END
                        ELSE 0 END
                      WHEN IFNULL(fr.commission_rate, 0) &gt; 0

@@ -216,7 +216,28 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
     public List<PtAvailableSlotVo> coachBookingSlots(Long userId, Long benefitId, Long coachId, Long storeId, String date) {
         PtMemberPrivateBenefitEntity benefit = checkCoachBookingBenefit(userId, benefitId);
         validateDelegateTeachingCoach(benefit, coachId);
-        return availableBenefitSlots(benefit, coachId, storeId, date);
+        List<PtAvailableSlotVo> slots = availableBenefitSlots(benefit, coachId, storeId, date);
+        // 教练代约支持补录已过去的时间：今天及以前追加一个可自由调整开始时间的补录时段（排班校验在 doBook 中对过去时间豁免）。
+        LocalDate targetDate = parseDate(date);
+        if (!targetDate.isAfter(LocalDate.now())
+                && !PrivateContractDates.expired(benefit.getExpireAt(), targetDate)
+                && coachApiDao.queryProductStoreIds(benefit.getProductId()).contains(storeId)
+                && coachApiDao.queryCoachStoreIds(coachId).contains(storeId)) {
+            int duration = durationMinutesOf(loadProductRule(benefit.getProductId()));
+            LocalTime start = LocalTime.of(9, 0);
+            PtAvailableSlotVo vo = new PtAvailableSlotVo();
+            vo.setStoreId(storeId);
+            vo.setDate(date);
+            vo.setStartTime(start.format(TIME_FMT));
+            vo.setEndTime(start.plusMinutes(duration).format(TIME_FMT));
+            vo.setScheduleStartTime("00:00");
+            vo.setScheduleEndTime("23:59");
+            vo.setCapacity(1);
+            vo.setRemaining(1);
+            slots = new ArrayList<>(slots);
+            slots.add(vo);
+        }
+        return slots;
     }
 
     @Override
@@ -642,10 +663,11 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
         }
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime classStart = LocalDateTime.of(targetDate, reqStart);
-        boolean adminBackfill = sourceType == SOURCE_ADMIN && classStart.isBefore(now);
+        // 管理端代预约（后台 / 管理端小程序，SOURCE_ADMIN）不能预约已过去的时间段；仅教练端代约保留补录。
+        boolean adminBackfill = sourceType == SOURCE_COACH && classStart.isBefore(now);
 
         if (adminBackfill) {
-            // 后台教练代约支持补录已过去的任意时间段（仅后台允许，教练端/会员端禁止）
+            // 教练端代约支持补录已过去的任意时间段（管理端代预约与会员自助禁止）
             if (!coachApiDao.queryProductStoreIds(product.getId()).contains(storeId)) {
                 throw new RRException("该门店不在商品适用门店范围内");
             }
@@ -665,7 +687,7 @@ public class PrivateAppointmentServiceImpl implements PrivateAppointmentService 
             throw new RRException("该上课日期超出课程有效期，请先续期");
         }
         if (!adminBackfill) {
-            // 教练端与会员端严禁预约已过去的时间段，并遵守商品最晚提前预约限制
+            // 会员自助与管理端代预约严禁预约已过去的时间段，并遵守商品最晚提前预约限制
             if (!classStart.isAfter(now)) {
                 throw new RRException("不可预约已过去的时间段");
             }

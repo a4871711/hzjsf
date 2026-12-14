@@ -282,7 +282,7 @@
           </el-form-item>
           <el-form-item label="预约日期" required>
             <el-date-picker v-model="bookForm.appointmentDate" type="date" value-format="yyyy-MM-dd"
-              placeholder="选择日期" style="width:260px"></el-date-picker>
+              :picker-options="bookDateOptions" placeholder="选择日期" style="width:260px"></el-date-picker>
           </el-form-item>
           <el-form-item label="开始时间" required>
             <el-time-picker
@@ -455,6 +455,14 @@ export default {
       memberSearchSeq: 0,
       productSearchSeq: 0,
       bookForm: { coachId: '', memberId: '', productId: '', storeId: '', appointmentDate: '', startTime: '', endTime: '' },
+      bookDateOptions: {
+        // 只能选今天及以后
+        disabledDate (time) {
+          var today = new Date();
+          today.setHours(0, 0, 0, 0);
+          return time.getTime() < today.getTime();
+        }
+      },
     };
   },
   mounted() {
@@ -866,6 +874,12 @@ export default {
       }
       if (f.startTime >= f.endTime) {
         this.$message.warning('结束时间必须晚于开始时间');
+        return;
+      }
+      // 管理端代预约不能预约已经过去的时间（后端同样校验）
+      var startAt = new Date(f.appointmentDate.replace(/-/g, '/') + ' ' + f.startTime + ':00');
+      if (!(startAt.getTime() > Date.now())) {
+        this.$message.warning('不能预约已经过去的时间，请重新选择日期或开始时间');
         return;
       }
       this.bookLoading = true;

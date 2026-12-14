@@ -49,7 +49,7 @@
 
 		<view class="course-section" v-if="isCoach">
 			<view class="section-head course-head-row">
-				<text>课程 · 共 {{ todayAppointments.length }} 节</text>
+				<text>课程 · 共 {{ courseList.length }} 节</text>
 				<text class="reset-filter" v-if="isFiltered" @click="resetCourseFilter">重置今天</text>
 			</view>
 			<view class="course-filter-card">
@@ -81,7 +81,7 @@
 					<view class="phone-search-btn" @click="searchCourses">搜索</view>
 				</view>
 			</view>
-			<view class="course-card" v-for="item in todayAppointments" :key="item.appointmentNo"
+			<view class="course-card" v-for="item in courseList" :key="item.appointmentNo"
 				@click="openAppointmentDetail(item)" hover-class="course-card-active">
 				<view class="course-time">
 					<text class="course-date-tag" v-if="showCardDate">{{ shortDate(item.appointmentDate) }}</text>
@@ -105,7 +105,7 @@
 				</view>
 				<text class="status" :class="item.statusClassName">{{ item.statusLabel }}</text>
 			</view>
-			<view class="empty" v-if="loaded && !todayAppointments.length">所选条件下暂无私教课程</view>
+			<view class="empty" v-if="loaded && !courseList.length">所选条件下暂无私教课程</view>
 		</view>
 
 		<view class="empty identity-empty" v-if="loaded && !isCoach">
@@ -189,6 +189,10 @@
 			todayLabel() {
 				const now = new Date();
 				return `${now.getMonth() + 1}/${now.getDate()}`;
+			},
+			// 修改日期范围或按手机号筛选时，只展示已签课的课程；默认的今日视图保持完整。
+			courseList() {
+				return this.isFiltered ? this.todayAppointments.filter(item => Number(item.appointmentStatus) === 3) : this.todayAppointments;
 			},
 			isFiltered() {
 				return this.startDate !== this.todayDate || this.endDate !== this.todayDate || !!this.memberPhone;

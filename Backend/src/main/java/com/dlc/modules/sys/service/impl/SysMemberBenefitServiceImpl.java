@@ -49,7 +49,51 @@ public class SysMemberBenefitServiceImpl implements SysMemberBenefitService {
 
     @Override
     public List<Map<String, Object>> queryChangeLogPage(Map<String, Object> params) {
-        return ptAdminChangeLogDao.queryBenefitLogs(params);
+        List<Map<String, Object>> rows = ptAdminChangeLogDao.queryBenefitLogs(params);
+        attachNames(rows);
+        return rows;
+    }
+
+    /** 把变更内容里的服务人/销售人/门店 ID 解析成名称，放入每行的 idNames（key 形如 coach:2、store:5）。 */
+    private void attachNames(List<Map<String, Object>> rows) {
+        Set<Long> coachIds = new LinkedHashSet<>();
+        Set<Long> storeIds = new LinkedHashSet<>();
+        for (Map<String, Object> row : rows) {
+            for (String k : new String[]{"oldValue", "newValue"}) {
+                Object raw = row.get(k);
+                if (!(raw instanceof String)) continue;
+                Map<String, Object> m;
+                try { m = JSON.parseObject((String) raw); } catch (Exception e) { continue; }
+                if (m == null) continue;
+                collectIds(m.get("coachId"), coachIds);
+                collectIds(m.get("salesCoachId"), coachIds);
+                collectIds(m.get("serviceCoachIds"), coachIds);
+                collectIds(m.get("storeId"), storeIds);
+            }
+        }
+        Map<String, String> names = new LinkedHashMap<>();
+        if (!coachIds.isEmpty()) {
+            for (Map<String, Object> r : ptAdminChangeLogDao.queryCoachNames(coachIds)) {
+                names.put("coach:" + r.get("id"), r.get("name") == null ? null : String.valueOf(r.get("name")));
+            }
+        }
+        if (!storeIds.isEmpty()) {
+            for (Map<String, Object> r : ptAdminChangeLogDao.queryStoreNames(storeIds)) {
+                names.put("store:" + r.get("id"), r.get("name") == null ? null : String.valueOf(r.get("name")));
+            }
+        }
+        for (Map<String, Object> row : rows) {
+            row.put("idNames", names);
+        }
+    }
+
+    private void collectIds(Object value, Set<Long> out) {
+        if (value == null) return;
+        if (value instanceof Iterable) {
+            for (Object o : (Iterable<?>) value) collectIds(o, out);
+            return;
+        }
+        try { out.add(Long.valueOf(String.valueOf(value))); } catch (NumberFormatException ignore) { }
     }
 
     @Override

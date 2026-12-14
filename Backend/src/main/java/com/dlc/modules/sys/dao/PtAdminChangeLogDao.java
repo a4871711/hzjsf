@@ -21,4 +21,8 @@ public interface PtAdminChangeLogDao {
 
     List<Map<String, Object>> list(@Param("targetType") String targetType,
                                    @Param("targetId") Long targetId);
+
+    List<Map<String, Object>> queryCoachNames(@Param("ids") java.util.Collection<Long> ids);
+
+    List<Map<String, Object>> queryStoreNames(@Param("ids") java.util.Collection<Long> ids);
 }

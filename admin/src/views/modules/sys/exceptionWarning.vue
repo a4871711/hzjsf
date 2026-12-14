@@ -204,7 +204,11 @@ export default {
       return '-'
     },
     storeText (row) {
+      if (row.storeNames) return row.storeNames.split(',').join('、')
       var s = row.applicableStoreIds
+      if (typeof s === 'string') {
+        try { s = JSON.parse(s) } catch (e) { s = [] }
+      }
       if (!s || (Array.isArray(s) && !s.length)) return '全部门店'
       if (Array.isArray(s)) {
         var self = this
@@ -285,7 +289,7 @@ export default {
       try {
         var res = await this.apis.exceptionWarning_ruleInfo({ id: row.id })
         var rule = (res && res.rule) || {}
-        form.applicableStoreIds = rule.applicableStoreIds || []
+        form.applicableStoreIds = rule.applicableStoreIdList || []
       } catch (e) { form.applicableStoreIds = [] }
       this.ruleForm = form
       this.ruleVisible = true
@@ -301,7 +305,8 @@ export default {
         warningType: f.warningType,
         periodDays: f.periodDays,
         triggerThreshold: f.triggerThreshold,
-        applicableStoreIds: f.applicableStoreIds || [],
+        // 后端持久列 applicableStoreIds 是 JSON 字符串，数组须走非持久字段 applicableStoreIdList
+        applicableStoreIdList: f.applicableStoreIds || [],
         status: f.status,
         remark: f.remark
       }

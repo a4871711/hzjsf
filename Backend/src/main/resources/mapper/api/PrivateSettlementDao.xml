@@ -27,12 +27,13 @@
     INSERT INTO pt_private_settlement_detail(order_id,benefit_id,cycle_id,appointment_id,coach_id,store_id,
       lesson_count,settlement_type,grade_rate,theoretical_amount,actual_amount,trade_no,remark,settled_at,
       course_rate,course_amount,grade_amount,settled_basis,order_settled_basis_total,order_unsettled_basis,
-      cycle_no,cycle_lesson_seq)
+      order_total_lessons,remaining_lessons_after,cycle_no,cycle_lesson_seq)
     VALUES(#{orderId},#{benefitId},#{cycleId},#{appointmentId},#{coachId},#{storeId},#{lessonCount},
       #{settlementType},#{gradeRate},#{theoreticalAmount},#{theoreticalAmount},#{tradeNo},
       #{remark,jdbcType=VARCHAR},NOW(),
       #{courseRate,jdbcType=DECIMAL},#{courseAmount,jdbcType=DECIMAL},#{gradeAmount,jdbcType=DECIMAL},
       #{settledBasis,jdbcType=DECIMAL},#{orderSettledBasisTotal,jdbcType=DECIMAL},#{orderUnsettledBasis,jdbcType=DECIMAL},
+      #{orderTotalLessons,jdbcType=INTEGER},#{remainingLessonsAfter,jdbcType=INTEGER},
       #{cycleNo,jdbcType=INTEGER},#{cycleLessonSeq,jdbcType=INTEGER})
   </insert>
   <select id="gradeRate" resultType="java.math.BigDecimal">
